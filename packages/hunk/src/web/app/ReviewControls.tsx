@@ -70,17 +70,30 @@ export interface ReviewActionsProps {
   sessionEnded?: boolean;
 }
 
-/** The refresh and copy-link icon buttons. */
-export function ReviewActions(props: ReviewActionsProps) {
+/** Shows the clipboard result briefly on the control that initiated the copy. */
+export function useCopyLinkFeedback(onCopyLink: ReviewActionsProps["onCopyLink"]) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const copyLabel =
     copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy link";
+
+  /** Copies the link and clears the result after two seconds. */
+  async function copy() {
+    setCopied((await onCopyLink()) ? "copied" : "failed");
+    setTimeout(() => setCopied("idle"), 2_000);
+  }
+
+  return { copied, copyLabel, copy };
+}
+
+/** The refresh and copy-link icon buttons. */
+export function ReviewActions(props: ReviewActionsProps) {
+  const { copied, copyLabel, copy } = useCopyLinkFeedback(props.onCopyLink);
 
   return (
     <>
       <button
         type="button"
-        className="tool-button icon-button"
+        className="tool-button icon-button toolbar-action"
         data-testid="refresh"
         aria-busy={props.refreshing}
         disabled={props.refreshing || props.sessionEnded}
@@ -96,14 +109,11 @@ export function ReviewActions(props: ReviewActionsProps) {
       </button>
       <button
         type="button"
-        className="tool-button icon-button copy-button"
+        className="tool-button icon-button toolbar-action copy-button"
         data-testid="copy-link"
         data-state={copied}
         title="Copy a link that opens this review, including its access key"
-        onClick={async () => {
-          setCopied((await props.onCopyLink()) ? "copied" : "failed");
-          setTimeout(() => setCopied("idle"), 2_000);
-        }}
+        onClick={copy}
       >
         <Icon name={copied === "copied" ? "check" : copied === "failed" ? "cross" : "link"} />
         {/* The name doubles as the result: shown briefly after a copy, announced politely. */}

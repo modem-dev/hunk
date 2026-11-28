@@ -17,6 +17,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { parseReviewCapabilityFragment } from "../../packages/hunk/src/session/reviewHttpProtocol";
 import {
@@ -185,6 +186,68 @@ test("keeps the toolbar and the review bar on one row at desktop and narrow widt
   await expect(page.getByTestId("viewed-progress")).toBeVisible();
   await expect(page.getByTestId("next-unviewed")).toBeVisible();
   await expect(page.getByTestId("copy-notes")).toBeInViewport();
+});
+
+test("fits phone-width review controls and moves toolbar actions into View", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTestReview(page, "--rich", "flat", {
+    args: ["--agent-notes"],
+    context: {
+      "src/app/main.ts": { annotations: [{ newRange: [13, 13], summary: "Threshold raised." }] },
+    },
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const toolbar = await toolbarFit(page);
+  expect(toolbar.height).toBeLessThan(50);
+  expect(toolbar.spilled).toEqual([]);
+  const bar = await reviewBarFit(page);
+  expect(bar.height).toBeLessThan(40);
+  expect(bar.spilled).toEqual([]);
+  const next = await page.getByTestId("next-unviewed").boundingBox();
+  const copy = await page.getByTestId("copy-notes").boundingBox();
+  expect(next!.x + next!.width).toBeLessThanOrEqual(copy!.x);
+  await expect(page.getByTestId("bar-notes")).toBeVisible();
+  await expect(page.getByTestId("filter-input")).toBeInViewport();
+  await expect(page.getByTestId("toggle-side-panel")).toBeInViewport();
+
+  await page.getByTestId("view-menu-button").click();
+  const menu = page.getByRole("menu", { name: "View" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
+  const split = menu.getByRole("menuitemradio", { name: "Split" });
+  await split.click();
+  await expect(split).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Refresh" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(page.getByTestId("view-menu-button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new DOMException("Clipboard denied", "NotAllowedError");
+    };
+  });
+  await menu.getByRole("menuitem", { name: "Copy link" }).click();
+  const feedback = menu.locator('[aria-live="polite"]');
+  await expect(feedback).toHaveText("Copy failed");
+  await expect(feedback).toBeVisible();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {};
+  });
+  await menu.getByRole("menuitem", { name: "Copy failed" }).click();
+  await expect(feedback).toHaveText("Copied");
+  const audit = await new AxeBuilder({ page }).include(".toolbar").include(".review-bar").analyze();
+  expect(audit.violations).toEqual([]);
+  await menu.getByRole("menuitem", { name: "Commands" }).click();
+  await expect(page.getByTestId("command-palette")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await review!.endSession();
+  await expect(page.getByTestId("session-ended")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("view-menu-button").click();
+  await expect(menu.getByRole("menuitem", { name: "Refresh" })).toBeDisabled();
 });
 
 // Intent: the View menu behaves like a menu, and its shared row reaches every surface.
