@@ -8,7 +8,8 @@
  * leave alone — anything typed into a field and every browser or OS chord.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   openTestThemeMenu,
   openTestViewMenu,

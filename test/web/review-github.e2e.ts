@@ -6,7 +6,7 @@
  * headless `hunk patch` review a local patch gets, carrying the pull request's metadata. The
  * refresh button rereads the fetched patch, so the review and its metadata survive it unchanged.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
 let review: TestWebReview | undefined;

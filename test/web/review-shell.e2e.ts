@@ -18,7 +18,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { parseReviewCapabilityFragment } from "../../packages/hunk/src/session/reviewHttpProtocol";
 import {
   startTestWebReview,
