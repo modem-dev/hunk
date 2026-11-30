@@ -4,7 +4,8 @@
  * follows the browser's color scheme while an explicit theme and a per-browser theme
  * choice still win.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   chooseTestTheme,
   PATCH_FIXTURE,

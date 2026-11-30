@@ -11,7 +11,7 @@ Scripts are grouped by the workflow they support. Prefer the stable `bun run` al
 - `packaging/` — package assembly, validation, publication, and install checks
 - `quality/` — repository architecture, package-contract, and example conformance tests
 - `release/` — Changesets and release-channel validation
-- `test/` — default test-suite and compatibility runners
+- `test/` — default test-suite, compatibility, and coverage runners
 - `website/` — website catalogs, helpers, and link checks
 
 Keep tests next to the script or policy they cover.

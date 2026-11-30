@@ -11,7 +11,8 @@
  * Every step passes without a CSP violation or console error.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   openTestViewMenu,
   seedTestOpenSidePanel,

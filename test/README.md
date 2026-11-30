@@ -44,8 +44,37 @@ test/
 | `bun run test:integration`              | PTY-backed tests under `test/pty/`                                                                                                      |
 | `bun run test:tty-smoke`                | Opt-in real-TTY smoke tests under `test/smoke/`                                                                                         |
 | `bun run build:web && bun run test:web` | Playwright tests under `test/web/` (`*.e2e.ts`) against a daemon and session from source; builds the page first                         |
+| `bun run test:coverage`                 | The default suite with per-shard lcov output under `coverage/bun`                                                                       |
+| `bun run test:web:coverage`             | The Playwright suite with browser line coverage under `coverage/web`; builds the page with source maps first                            |
+| `bun run coverage:report`               | Merges recorded coverage, prints per-area line totals, and writes `coverage/lcov.info`                                                  |
 | `bun run test:install-vm`               | Opt-in Firecracker install compatibility scenarios under `test/cli/install-vm/`                                                         |
 | `bun run vm:shell [-- --with-hunk]`     | Disposable Ubuntu Firecracker shell, optionally with a fresh local Hunk build                                                           |
+
+## Line coverage
+
+CI requires at least 90% line coverage of the runtime source under `packages/*/src`. The total
+counts every runtime module, including ones no test imports, and combines two measurements:
+
+```sh
+bun run test:coverage       # the default suite; one lcov file per shard in coverage/bun
+bun run test:web:coverage   # the Playwright suite; browser V8 coverage in coverage/web
+bun run coverage:report     # merge both, print per-area totals, write coverage/lcov.info
+```
+
+`coverage:report` accepts `--min <percent>` (CI passes `--min 90`) and `--top <n>` for the
+number of least-covered files it lists. Each suite's coverage is optional locally: the report
+merges whatever `*.info` files exist under `coverage/`, so a run without the browser suite reports
+the browser client as uncovered. jj and Sapling tests skip when those tools are missing, which
+lowers their packages' totals; CI installs both. Code that runs only in spawned processes (CLI,
+session, PTY, and smoke tests) is not measured.
+
+CI runs both instrumented suites in their own jobs, beside the regular jobs that run the same
+suites uninstrumented. The regular jobs decide whether tests pass; an instrumented failure, which
+the slower execution can provoke, is reported as a warning and only lowers the measured total.
+The `test:coverage` script raises Bun's per-test timeout to 20 seconds for the same reason.
+
+Browser suites import `test` and `expect` from `test/web/webTest.ts`, which records coverage for
+every page when `HUNK_WEB_COVERAGE_DIR` is set; `test/web/webTest.test.ts` enforces that import.
 
 npm extension installation tests require npm/Node.js and use a disposable loopback registry
 with real tarballs, not public npm. To exercise both the source CLI and a compiled binary:

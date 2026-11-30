@@ -5,7 +5,8 @@
  * reflows every file, so those heights must be dropped in the same render, or the scrollbar
  * keeps the old layout's heights while the minimap (which reads fresh estimates) disagrees.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
 let review: TestWebReview | undefined;

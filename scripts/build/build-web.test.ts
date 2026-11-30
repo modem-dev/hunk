@@ -17,7 +17,13 @@ import { reviewAssetPath } from "../../packages/hunk/src/session/reviewHttpProto
 import { BUNDLED_SHIKI_THEME_IDS } from "../../packages/hunk/src/core/theme/catalog";
 import { TERMINAL_THEME_ID } from "../../packages/hunk/src/core/theme/terminalColors";
 import { THEMES } from "../../packages/hunk/src/ui/themes";
-import { buildWebThemeIndex, installBuild, renderReviewPageDocument } from "./build-web";
+import {
+  buildWebThemeIndex,
+  installBuild,
+  moveSourceMaps,
+  renderReviewPageDocument,
+} from "./build-web";
+import { REPO_ROOT } from "./package-paths";
 
 /** Write a fake page build listing `assets` into `directory`. */
 function writeTestBuild(directory: string, assets: string[]) {
@@ -106,6 +112,50 @@ describe("installBuild", () => {
       installBuild(path.join(root, "staging-c"), outdir);
       expect(await status("chunk-a.js")).toBe(404);
       expect(await status("chunk-b.js")).toBe(200);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("moveSourceMaps", () => {
+  // Intent: the coverage build's maps never reach the served directory, whose names the page
+  // server validates, and resolve to repository-relative sources wherever they are read.
+  test("moves each map out of the build with repository-relative sources", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "hunk-source-maps-"));
+    const staging = path.join(root, "web.staging");
+    const sourcemapDir = path.join(root, "sourcemaps");
+
+    try {
+      mkdirSync(staging, { recursive: true });
+      mkdirSync(sourcemapDir, { recursive: true });
+      writeFileSync(path.join(sourcemapDir, "stale-old.js.map"), "{}");
+      writeFileSync(path.join(staging, "main-abc.js"), "code");
+      writeFileSync(
+        path.join(staging, "main-abc.js.map"),
+        JSON.stringify({
+          version: 3,
+          sources: ["../packages/hunk/src/web/main.tsx", "../node_modules/react/index.js"],
+          sourcesContent: ["source", "source"],
+          mappings: "AAAA",
+        }),
+      );
+
+      moveSourceMaps(staging, sourcemapDir);
+
+      expect(readdirSync(staging)).toEqual(["main-abc.js"]);
+      expect(readdirSync(sourcemapDir)).toEqual(["main-abc.js.map"]);
+      const map = JSON.parse(readFileSync(path.join(sourcemapDir, "main-abc.js.map"), "utf8"));
+      const fromRepository = (relative: string) =>
+        path.relative(REPO_ROOT, path.join(root, relative)).replaceAll("\\", "/");
+      expect(map).toEqual({
+        version: 3,
+        sources: [
+          fromRepository("packages/hunk/src/web/main.tsx"),
+          fromRepository("node_modules/react/index.js"),
+        ],
+        mappings: "AAAA",
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

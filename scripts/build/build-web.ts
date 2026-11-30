@@ -15,7 +15,8 @@
  * and never committed.
  *
  * Options:
- *   --outdir <path>  Write the build here instead of `packages/hunk/dist/web`.
+ *   --outdir <path>         Write the build here instead of `packages/hunk/dist/web`.
+ *   --sourcemap-dir <path>  Also write each script's external source map here, for coverage.
  */
 
 import {
@@ -47,7 +48,7 @@ import {
   WEB_THEME_INDEX_META_NAME,
   type WebThemeIndex,
 } from "../../packages/hunk/src/web/theme/themeIndex";
-import { HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT } from "./package-paths";
+import { HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
 
 /** Entry module of the browser client. */
 export const WEB_ENTRYPOINT = path.join(HUNK_SOURCE_ROOT, "web", "main.tsx");
@@ -232,11 +233,42 @@ function writeFileReplacing(target: string, content: string) {
 
 export interface BuildWebAssetsOptions {
   outdir?: string;
+  /**
+   * Write `<script>.map` for every script into this directory, outside the served build.
+   *
+   * The browser coverage run (`scripts/test/run-web-coverage.ts`) maps V8 counts back to
+   * source through these. Each map's `sources` are rewritten relative to the repository root
+   * and its embedded source text is dropped, since the checkout already holds it.
+   */
+  sourcemapDir?: string;
+}
+
+/** Move a build's external source maps out of `staging` into `sourcemapDir`. */
+export function moveSourceMaps(staging: string, sourcemapDir: string) {
+  rmSync(sourcemapDir, { recursive: true, force: true });
+  mkdirSync(sourcemapDir, { recursive: true });
+
+  for (const name of readdirSync(staging)) {
+    if (!name.endsWith(".map")) continue;
+
+    const mapPath = path.join(staging, name);
+    const map = JSON.parse(readFileSync(mapPath, "utf8")) as {
+      sources: string[];
+      sourcesContent?: unknown;
+    };
+    map.sources = map.sources.map((source) =>
+      path.relative(REPO_ROOT, path.resolve(staging, source)).replaceAll("\\", "/"),
+    );
+    delete map.sourcesContent;
+    writeFileSync(path.join(sourcemapDir, name), JSON.stringify(map));
+    rmSync(mapPath);
+  }
 }
 
 /** Build the browser client into `outdir` and return its manifest. */
 export async function buildWebAssets({
   outdir = SOURCE_WEB_OUTDIR,
+  sourcemapDir,
 }: BuildWebAssetsOptions = {}): Promise<ReviewPageAssetManifest> {
   const staging = `${outdir}.staging-${process.pid}-${Date.now()}`;
   rmSync(staging, { recursive: true, force: true });
@@ -250,7 +282,7 @@ export async function buildWebAssets({
       format: "esm",
       splitting: true,
       minify: true,
-      sourcemap: "none",
+      sourcemap: sourcemapDir ? "external" : "none",
       naming: {
         entry: "[name]-[hash].[ext]",
         chunk: "[name]-[hash].[ext]",
@@ -263,6 +295,7 @@ export async function buildWebAssets({
       throw new AggregateError(result.logs, "The browser client failed to build.");
     }
 
+    if (sourcemapDir) moveSourceMaps(staging, sourcemapDir);
     const themeIndex = writeWebThemeIndex(staging);
     const names = readdirSync(staging).sort();
     for (const name of names) {
@@ -300,10 +333,11 @@ export async function buildWebAssets({
 if (import.meta.main) {
   const { values } = parseArgs({
     args: process.argv.slice(2),
-    options: { outdir: { type: "string" } },
+    options: { outdir: { type: "string" }, "sourcemap-dir": { type: "string" } },
     strict: true,
   });
   const outdir = values.outdir ? path.resolve(values.outdir) : SOURCE_WEB_OUTDIR;
-  const manifest = await buildWebAssets({ outdir });
+  const sourcemapDir = values["sourcemap-dir"] ? path.resolve(values["sourcemap-dir"]) : undefined;
+  const manifest = await buildWebAssets({ outdir, sourcemapDir });
   console.log(`Built ${outdir} (${manifest.assets.length} assets)`);
 }

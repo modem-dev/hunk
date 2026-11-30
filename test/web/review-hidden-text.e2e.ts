@@ -11,7 +11,8 @@
  * keep the code's text content byte-for-byte so copying stays faithful.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   HIDDEN_TEXT_NOTE_SUMMARY,
   HIDDEN_TEXT_PATHS,
