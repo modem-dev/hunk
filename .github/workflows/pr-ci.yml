@@ -72,7 +72,7 @@ jobs:
           node-version: 22
 
       - name: Install Jujutsu
-        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: jj-cli
 
@@ -150,7 +150,7 @@ jobs:
           node-version: 22
 
       - name: Install Jujutsu
-        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           tool: jj-cli
 
