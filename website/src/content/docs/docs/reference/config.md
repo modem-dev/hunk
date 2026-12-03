@@ -201,6 +201,14 @@ Show the top application menu bar.
 - **Accepted:** `true` or `false`
 - **Built-in default:** `true`
 
+#### `padding`
+
+Keep the outer gutter and one-row padding around the review stream. Set `false` to flush it against the menu bar, panes, and terminal edges.
+
+- **Type:** boolean
+- **Accepted:** `true` or `false`
+- **Built-in default:** `true`
+
 #### `animations`
 
 Animate panes as they open and close.

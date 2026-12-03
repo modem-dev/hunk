@@ -514,6 +514,15 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     description: "Show the top application menu bar.",
   },
   {
+    key: "padding",
+    property: "padding",
+    type: "boolean",
+    accepted: "`true` or `false`",
+    runtimeDefault: true,
+    description:
+      "Keep the outer gutter and one-row padding around the review stream. Set `false` to flush it against the menu bar, panes, and terminal edges.",
+  },
+  {
     key: "animations",
     property: "animations",
     type: "boolean",
@@ -1186,6 +1195,7 @@ function mergeOptions(base: CommonOptions, overrides: CommonOptions): CommonOpti
     wrapLines: overrides.wrapLines ?? base.wrapLines,
     hunkHeaders: overrides.hunkHeaders ?? base.hunkHeaders,
     menuBar: overrides.menuBar ?? base.menuBar,
+    padding: overrides.padding ?? base.padding,
     animations: overrides.animations ?? base.animations,
     sidebar: overrides.sidebar ?? base.sidebar,
     agentNotes: overrides.agentNotes ?? base.agentNotes,
@@ -1517,6 +1527,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     wrapLines: resolvedOptions.wrapLines ?? DEFAULT_VIEW_PREFERENCES.wrapLines,
     hunkHeaders: resolvedOptions.hunkHeaders ?? DEFAULT_VIEW_PREFERENCES.showHunkHeaders,
     menuBar: resolvedOptions.menuBar ?? DEFAULT_VIEW_PREFERENCES.showMenuBar,
+    padding: resolvedOptions.padding ?? true,
     animations: resolvedOptions.animations ?? true,
     sidebar: resolvedOptions.sidebar ?? "auto",
     agentNotes: resolvedOptions.agentNotes ?? DEFAULT_VIEW_PREFERENCES.showAgentNotes,

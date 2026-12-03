@@ -608,7 +608,8 @@ export function App({
     reviewGeneration: bootstrap,
   });
 
-  const bodyPadding = pagerMode ? 0 : BODY_PADDING;
+  const reviewPadding = bootstrap.input.options.padding ?? true;
+  const bodyPadding = pagerMode || !reviewPadding ? 0 : BODY_PADDING;
   const bodyWidth = Math.max(0, terminal.width - bodyPadding);
   const responsiveShowsSidebar = resolveResponsiveViewport(terminal.width) !== "tight";
   const canForceShowSidebar =
@@ -902,7 +903,8 @@ export function App({
   const diffPaneHeight = presentedPaneLayout.reviewBounds.height;
   // Diff content leaves two outer columns: the first carries the annotation range rail and the
   // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry.
-  const diffContentWidth = Math.max(0, diffPaneWidth - 2);
+  // Without padding the right safety column collapses, leaving only the annotation rail.
+  const diffContentWidth = Math.max(0, diffPaneWidth - (reviewPadding ? 2 : 1));
   // Use the presented bounds so pane toggles, drags, and animations share rendering geometry.
   const resolvedLayout = resolveResponsiveLayout(
     layoutMode,
@@ -1820,6 +1822,7 @@ export function App({
           terminalWidth={terminal.width}
           theme={activeTheme}
           topTitle={topTitle}
+          padding={reviewPadding}
           onHoverMenu={(menuId) => {
             if (activeMenuId) {
               openMenu(menuId);
@@ -1890,6 +1893,7 @@ export function App({
             semanticFileIdentities={semanticFileIdentities}
             lineHighlights={paintedLineHighlights}
             pagerMode={pagerMode}
+            padding={reviewPadding}
             scrollFocused={pagerMode && focusArea === "files"}
             screenTop={diffPaneScreenTop}
             showTopChrome={showMenuBar}

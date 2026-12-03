@@ -9,6 +9,7 @@ export function MenuBar({
   terminalWidth,
   theme,
   topTitle,
+  padding = true,
   onHoverMenu,
   onToggleMenu,
 }: {
@@ -17,6 +18,8 @@ export function MenuBar({
   terminalWidth: number;
   theme: AppTheme;
   topTitle: string;
+  /** Keep the outer one-column gutter that matches the body panes. */
+  padding?: boolean;
   onHoverMenu: (menuId: MenuId) => void;
   onToggleMenu: (menuId: MenuId) => void;
 }) {
@@ -40,12 +43,13 @@ export function MenuBar({
         ];
   const title = visibleMenuSpecs.length === 0 ? "F10 menu" : topTitle;
   return (
-    // The outer row paints the app background so the bar keeps the same
-    // one-column gutter the body panes have; only the inner band is chrome.
+    // Keep one column of inset so the menus line up with body content. With
+    // padding the inset is app background; without it the bar paints wall to
+    // wall and the inset belongs to the chrome.
     <box
       style={{
         height: 1,
-        backgroundColor: theme.background,
+        backgroundColor: padding ? theme.background : theme.panelAlt,
         flexDirection: "row",
         alignItems: "center",
         paddingLeft: 1,
@@ -61,7 +65,7 @@ export function MenuBar({
           alignItems: "center",
         }}
       >
-        {visibleMenuSpecs.map((menu) => {
+        {visibleMenuSpecs.map((menu, index) => {
           const active = activeMenuId === menu.id;
           return (
             <box
@@ -74,7 +78,9 @@ export function MenuBar({
               onMouseUp={() => onToggleMenu(menu.id)}
               onMouseOver={() => onHoverMenu(menu.id)}
             >
-              <text fg={active ? theme.text : theme.muted}>{` ${menu.label} `}</text>
+              <text fg={active ? theme.text : theme.muted}>
+                {`${padding || index > 0 ? " " : ""}${menu.label} `}
+              </text>
             </box>
           );
         })}

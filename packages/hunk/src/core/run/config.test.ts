@@ -877,6 +877,33 @@ describe("config resolution", () => {
     expect(overridden.input.options.transparentBackground).toBe(false);
   });
 
+  test("accepts padding config and CLI overrides", () => {
+    const home = createTempDir("hunk-config-home-");
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    writeFileSync(join(home, ".config", "hunk", "config.toml"), "padding = false\n");
+
+    const cwd = createTempDir("hunk-config-cwd-");
+    const configured = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: {},
+      },
+      { cwd, env: { HOME: home } },
+    );
+    const overridden = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: { padding: true },
+      },
+      { cwd, env: { HOME: home } },
+    );
+
+    expect(configured.input.options.padding).toBe(false);
+    expect(overridden.input.options.padding).toBe(true);
+  });
+
   test("loads global config from USERPROFILE when HOME is unavailable", () => {
     const profile = createTempDir("hunk-config-profile-");
     mkdirSync(join(profile, ".config", "hunk"), { recursive: true });
