@@ -478,6 +478,10 @@ export function DiffPane({
 }) {
   const renderTopChrome = showTopChrome ?? !pagerMode;
   const renderTopBorder = renderTopChrome && showTopBorder !== false;
+  // Always set both sides: mixing the paddingY shorthand with longhand values
+  // can leave a stale side when the view toggles in either direction.
+  const paddingTop = renderTopChrome && padding ? 1 : 0;
+  const paddingBottom = renderTopChrome ? (padding ? 1 : 0) : padding && !pagerMode ? 1 : 0;
   const renderer = useRenderer();
   const mouseWheelScrollAcceleration = useMemo(
     () => createReviewMouseWheelScrollAcceleration(wheelScrollLines),
@@ -2541,11 +2545,8 @@ export function DiffPane({
         backgroundColor: theme.panel,
         paddingX: 0,
         flexDirection: "column",
-        ...(renderTopChrome
-          ? padding
-            ? { paddingY: 1 }
-            : {}
-          : { paddingTop: 0, paddingBottom: padding && !pagerMode ? 1 : 0 }),
+        paddingTop,
+        paddingBottom,
       }}
       onMouseDown={(event) => {
         if (event.button === MouseButton.LEFT) onActivateSurface?.();
