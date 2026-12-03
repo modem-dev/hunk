@@ -110,6 +110,50 @@ describe("AppHost sidebar visibility preference", () => {
     expect(sidebarFrame(setup)).not.toContain("src/ui/");
   });
 
+  test("review padding off removes the files pane top inset but keeps its side gutter", async () => {
+    setup = await testRender(<AppHost bootstrap={createSidebarBootstrap(true)} />, {
+      width: 160,
+      height: 20,
+    });
+    await flush(setup);
+
+    let lines = sidebarFrame(setup).split("\n");
+    // Padding on: the files pane has a blank top row before its first directory row.
+    expect(lines[1]![0]).toBe(" ");
+    expect(lines[1]![1]).toBe("─");
+    expect(lines[2]!.trim()).toBe("");
+    expect(lines[3]).toContain("src/ui/");
+
+    await act(async () => {
+      setup!.mockInput.pressKey("F10");
+    });
+    await flush(setup);
+    await act(async () => {
+      setup!.mockInput.pressArrow("right");
+    });
+    await flush(setup);
+    for (let index = 0; index < 5; index += 1) {
+      await act(async () => {
+        setup!.mockInput.pressArrow("down");
+      });
+      await flush(setup);
+    }
+    await act(async () => {
+      setup!.mockInput.pressEnter();
+    });
+    await flush(setup);
+    await flush(setup);
+
+    lines = sidebarFrame(setup).split("\n");
+    // Padding off: the first directory row moves directly under the border, but the
+    // one-column side gutter and the menu bar inset stay.
+    expect(lines[0]!.startsWith("  File")).toBe(true);
+    expect(lines[1]![0]).toBe(" ");
+    expect(lines[1]![1]).toBe("─");
+    expect(lines[2]).toContain("src/ui/");
+    expect(lines[3]).toContain("alpha.ts");
+  });
+
   test("auto shows the compact sidebar on a medium-width viewport", async () => {
     setup = await testRender(<AppHost bootstrap={createSidebarBootstrap("auto")} />, MEDIUM);
     await flush(setup);

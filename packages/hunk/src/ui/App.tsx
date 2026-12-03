@@ -1740,6 +1740,7 @@ export function App({
           height={bounds.height}
           currentLine={pane.registered.pane.currentLine ? currentLinePaint : null}
           showTopChrome={showMenuBar}
+          padding={showPadding}
           keybindings={paneKeybindings}
           notify={(message, type) => extensions?.context.notify(message, type)}
           presentation={createExtensionPresentationControls(pane.registered.extensionId)}

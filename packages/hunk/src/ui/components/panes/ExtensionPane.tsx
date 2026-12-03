@@ -96,6 +96,8 @@ export interface ExtensionPaneHostProps {
   height: number;
   currentLine: ExtensionCurrentLinePaint | null;
   showTopChrome?: boolean;
+  /** Match the review stream's vertical padding on the files pane chrome. */
+  padding?: boolean;
   keybindings: ExtensionPaneKeybindings;
   notify: ExtensionNotifySink;
   onCopyText?: (text: string) => boolean;
@@ -122,6 +124,7 @@ function ExtensionPaneHostView({
   height,
   currentLine,
   showTopChrome = false,
+  padding = true,
   keybindings,
   notify,
   onCopyText,
@@ -199,6 +202,7 @@ function ExtensionPaneHostView({
     currentLine: registered.pane.currentLine ? currentLine : null,
   };
   const filesChrome = paneKey(registered) === HUNK_FILES_PANE_KEY;
+  const panePadding = padding ? 1 : 0;
   const onMouseDown = (event: TuiMouseEvent) => {
     if (event.button !== MouseButton.LEFT) return;
     onActivateSurface?.(paneKey(registered));
@@ -218,7 +222,8 @@ function ExtensionPaneHostView({
           ? {
               border: showTopChrome ? (["top"] as const) : [],
               borderColor: theme.border,
-              ...(showTopChrome ? { paddingTop: 1, paddingBottom: 1 } : { paddingBottom: 1 }),
+              paddingTop: showTopChrome ? panePadding : 0,
+              paddingBottom: panePadding,
             }
           : {}),
       }}
@@ -269,6 +274,7 @@ export const ExtensionPaneHost = memo(
     previous.width === next.width &&
     previous.height === next.height &&
     previous.showTopChrome === next.showTopChrome &&
+    previous.padding === next.padding &&
     previous.keybindings === next.keybindings &&
     previous.onActivateSurface === next.onActivateSurface &&
     (!next.registered.pane.currentLine || previous.currentLine === next.currentLine),
