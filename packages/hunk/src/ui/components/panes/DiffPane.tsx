@@ -481,7 +481,7 @@ export function DiffPane({
   // Always set both sides: mixing the paddingY shorthand with longhand values
   // can leave a stale side when the view toggles in either direction.
   const paddingTop = renderTopChrome && padding ? 1 : 0;
-  const paddingBottom = renderTopChrome ? (padding ? 1 : 0) : padding && !pagerMode ? 1 : 0;
+  const paddingBottom = padding && (renderTopChrome || !pagerMode) ? 1 : 0;
   const renderer = useRenderer();
   const mouseWheelScrollAcceleration = useMemo(
     () => createReviewMouseWheelScrollAcceleration(wheelScrollLines),
