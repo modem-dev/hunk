@@ -240,7 +240,8 @@ export function App({
 }) {
   const SIDEBAR_MIN_WIDTH = 22;
   const DIFF_MIN_WIDTH = 48;
-  const BODY_PADDING = 2;
+  /** The review never sits flush against the left or right terminal edge. */
+  const MIN_REVIEW_SIDE_PADDING = 1;
 
   const pagerMode = Boolean(bootstrap.input.options.pager);
   const tabWidth = bootstrap.initialTabWidth ?? DEFAULT_TAB_WIDTH;
@@ -360,6 +361,7 @@ export function App({
   }>({ id: 0, alignment: "center" });
   const [showHunkHeaders, setShowHunkHeaders] = useState(bootstrap.initialShowHunkHeaders ?? true);
   const [showMenuBar, setShowMenuBar] = useState(bootstrap.initialShowMenuBar ?? true);
+  const [showPadding, setShowPadding] = useState(bootstrap.initialPadding ?? true);
   const [showHelp, setShowHelp] = useState(false);
   const [showAgentSkill, setShowAgentSkill] = useState(false);
   const feedbackEnabled = bootstrap.feedbackEnabled ?? true;
@@ -418,6 +420,7 @@ export function App({
       wrapLines,
       showHunkHeaders,
       showMenuBar,
+      padding: showPadding,
       showAgentNotes,
       copyDecorations,
       cursorLine,
@@ -430,6 +433,7 @@ export function App({
       showHunkHeaders,
       showLineNumbers,
       showMenuBar,
+      showPadding,
       themeId,
       wrapLines,
     ],
@@ -608,7 +612,8 @@ export function App({
     reviewGeneration: bootstrap,
   });
 
-  const bodyPadding = pagerMode ? 0 : BODY_PADDING;
+  // Vertical padding is the only part the option controls; the lateral gutter stays.
+  const bodyPadding = pagerMode ? 0 : MIN_REVIEW_SIDE_PADDING * 2;
   const bodyWidth = Math.max(0, terminal.width - bodyPadding);
   const responsiveShowsSidebar = resolveResponsiveViewport(terminal.width) !== "tight";
   const canForceShowSidebar =
@@ -901,7 +906,8 @@ export function App({
   const diffPaneWidth = presentedPaneLayout.reviewBounds.width;
   const diffPaneHeight = presentedPaneLayout.reviewBounds.height;
   // Diff content leaves two outer columns: the first carries the annotation range rail and the
-  // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry.
+  // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry,
+  // and both stay reserved because the review keeps its side gutter in either padding mode.
   const diffContentWidth = Math.max(0, diffPaneWidth - 2);
   // Use the presented bounds so pane toggles, drags, and animations share rendering geometry.
   const resolvedLayout = resolveResponsiveLayout(
@@ -1180,6 +1186,13 @@ export function App({
     setShowMenuBar(nextShowMenuBar);
   };
 
+  /** Toggle the stream's vertical breathing room; the lateral gutter always stays. */
+  const togglePadding = () => {
+    const nextPadding = !currentViewPreferencesRef.current.padding;
+    publishViewPreferenceChanges({ padding: nextPadding });
+    setShowPadding(nextPadding);
+  };
+
   const { canRefreshCurrentInput, refreshCurrentInput, triggerRefreshCurrentInput } =
     useCurrentReviewRefreshController({
       input: bootstrap.input,
@@ -1195,6 +1208,7 @@ export function App({
         showHunkHeaders,
         showLineNumbers,
         showMenuBar,
+        showPadding,
         wrapLines,
       },
       watchRuntime,
@@ -1546,6 +1560,7 @@ export function App({
         toggleLineNumbers,
         toggleLineWrap,
         toggleMenuBar,
+        togglePadding,
         toggleFilesPane,
         triggerEditSelectedFile,
         triggerRefreshCurrentInput,
@@ -1608,6 +1623,7 @@ export function App({
     showHunkHeaders,
     showLineNumbers,
     showMenuBar,
+    showPadding,
     wrapLines,
   });
 
@@ -1724,6 +1740,7 @@ export function App({
           height={bounds.height}
           currentLine={pane.registered.pane.currentLine ? currentLinePaint : null}
           showTopChrome={showMenuBar}
+          padding={showPadding}
           keybindings={paneKeybindings}
           notify={(message, type) => extensions?.context.notify(message, type)}
           presentation={createExtensionPresentationControls(pane.registered.extensionId)}
@@ -1890,6 +1907,7 @@ export function App({
             semanticFileIdentities={semanticFileIdentities}
             lineHighlights={paintedLineHighlights}
             pagerMode={pagerMode}
+            padding={showPadding}
             scrollFocused={pagerMode && focusArea === "files"}
             screenTop={diffPaneScreenTop}
             showTopChrome={showMenuBar}

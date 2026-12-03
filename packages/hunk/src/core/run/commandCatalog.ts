@@ -504,6 +504,15 @@ const BUILTIN_COMMANDS = [
     closesMenu: true,
   },
   {
+    id: "hunk.view.togglePadding",
+    title: "Toggle review padding",
+    category: "view",
+    defaultKeys: [],
+    locus: "client-local",
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
     id: "hunk.view.toggleHunkHeaders",
     title: "Toggle hunk headers",
     category: "view",

@@ -27,6 +27,14 @@ const TEST_KEYBINDINGS: ExtensionPaneKeybindings = {
   getKeys: () => [],
 };
 
+/** Register a pane under the built-in files key (`hunk:files`) to exercise its chrome. */
+function registeredFilesView(component: (props: ExtensionPaneProps) => ReactNode) {
+  return {
+    extensionId: "hunk",
+    pane: { id: "files", placement: "left", width: { preferred: 34, min: 22 }, component },
+  } as unknown as RegisteredPane;
+}
+
 function createTestFiles() {
   return [
     createTestDiffFile({
@@ -103,6 +111,51 @@ describe("ExtensionPaneHost props", () => {
         expect(receivedGeneration).toBe("generation-a");
       },
     );
+  });
+});
+
+describe("ExtensionPaneHost files pane padding", () => {
+  test("follows the review padding preference without losing the top border", async () => {
+    const files = createTestFiles();
+    const captureForPadding = async (padding: boolean) => {
+      let frame = "";
+      await withPane(
+        <ExtensionPaneHost
+          registered={registeredFilesView(() => (
+            <text content="FILES CONTENT" />
+          ))}
+          files={files}
+          fileViews={toReadOnlyFileViews(files)}
+          selectedFileId={null}
+          selectedHunkIndex={null}
+          theme={resolveTheme("github-dark-default", null)}
+          width={30}
+          height={6}
+          placement="left"
+          currentLine={null}
+          showTopChrome={true}
+          padding={padding}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={() => {}}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />,
+        async (setup) => {
+          frame = setup.captureCharFrame();
+        },
+      );
+      return frame.split("\n");
+    };
+
+    const padded = await captureForPadding(true);
+    expect(padded[0]).toContain("─");
+    expect(padded[1]!.trim()).toBe("");
+    expect(padded[2]).toContain("FILES CONTENT");
+
+    const flush = await captureForPadding(false);
+    expect(flush[0]).toContain("─");
+    expect(flush[1]).toContain("FILES CONTENT");
   });
 });
 

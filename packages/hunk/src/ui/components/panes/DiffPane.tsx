@@ -318,6 +318,7 @@ export function DiffPane({
   draftNoteFocused = false,
   separatorWidth,
   pagerMode = false,
+  padding = true,
   scrollFocused = pagerMode,
   copyDecorations = false,
   screenTop = 0,
@@ -409,6 +410,8 @@ export function DiffPane({
   draftNoteFocused?: boolean;
   separatorWidth: number;
   pagerMode?: boolean;
+  /** Remove the review stream's top/bottom breathing room. */
+  padding?: boolean;
   /** Give the scrollbox keyboard focus only while the host review owns input. */
   scrollFocused?: boolean;
   copyDecorations?: boolean;
@@ -475,6 +478,10 @@ export function DiffPane({
 }) {
   const renderTopChrome = showTopChrome ?? !pagerMode;
   const renderTopBorder = renderTopChrome && showTopBorder !== false;
+  // Always set both sides: mixing the paddingY shorthand with longhand values
+  // can leave a stale side when the view toggles in either direction.
+  const paddingTop = renderTopChrome && padding ? 1 : 0;
+  const paddingBottom = padding && (renderTopChrome || !pagerMode) ? 1 : 0;
   const renderer = useRenderer();
   const mouseWheelScrollAcceleration = useMemo(
     () => createReviewMouseWheelScrollAcceleration(wheelScrollLines),
@@ -2538,9 +2545,8 @@ export function DiffPane({
         backgroundColor: theme.panel,
         paddingX: 0,
         flexDirection: "column",
-        ...(renderTopChrome
-          ? { paddingY: 1 }
-          : { paddingTop: 0, paddingBottom: pagerMode ? 0 : 1 }),
+        paddingTop,
+        paddingBottom,
       }}
       onMouseDown={(event) => {
         if (event.button === MouseButton.LEFT) onActivateSurface?.();

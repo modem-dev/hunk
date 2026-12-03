@@ -9,10 +9,11 @@ function renderMenuLine(
   theme: AppTheme,
   selected: boolean,
 ) {
+  // Plain rows and rows with a checkbox share the same one-column inset. The
+  // old two-space prefix made plain labels look indented compared with the
+  // right gutter, while checkbox labels already start on that same cell.
   const text =
-    entry.checked === undefined
-      ? `  ${entry.label}`
-      : `${entry.checked ? "[x]" : "[ ]"} ${entry.label}`;
+    entry.checked === undefined ? entry.label : `${entry.checked ? "[x]" : "[ ]"} ${entry.label}`;
   const hint = entry.hint ? entry.hint : "";
   // Terminal cells, not code units: a shifted-character chord can be any glyph.
   const hintWidth = measureTextWidth(hint);
@@ -61,6 +62,8 @@ export function MenuDropdown({
   onSelectItem: (entry: Extract<MenuEntry, { kind: "item" }>) => void;
 }) {
   const clampedWidth = Math.max(1, Math.min(activeMenuWidth, terminalWidth - 2));
+  // The border and one padding cell on each side sit outside a row's content.
+  const rowContentWidth = Math.max(0, clampedWidth - 4);
   const clampedLeft = Math.max(0, Math.min(activeMenuSpec.left, terminalWidth - clampedWidth));
   const visibleRowCount = Math.max(1, terminalHeight - top - 2);
   const windowStart = Math.max(
@@ -94,9 +97,7 @@ export function MenuDropdown({
             key={`${activeMenuId}:separator:${index}`}
             style={{ height: 1, paddingLeft: 1, paddingRight: 1 }}
           >
-            <text fg={theme.border}>
-              {padText("-".repeat(Math.max(0, clampedWidth - 4)), Math.max(0, clampedWidth - 2))}
-            </text>
+            <text fg={theme.border}>{padText("-".repeat(rowContentWidth), rowContentWidth)}</text>
           </box>
         ) : (
           <box
@@ -120,7 +121,7 @@ export function MenuDropdown({
           >
             {renderMenuLine(
               entry,
-              Math.max(1, clampedWidth - 2),
+              Math.max(1, rowContentWidth),
               theme,
               activeMenuItemIndex === index && !entry.disabled,
             )}

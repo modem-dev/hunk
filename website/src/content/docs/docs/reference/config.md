@@ -201,6 +201,14 @@ Show the top application menu bar.
 - **Accepted:** `true` or `false`
 - **Built-in default:** `true`
 
+#### `padding`
+
+Keep one-row top and bottom padding around the review stream. Set `false` to remove the vertical padding while keeping the one-column side gutter.
+
+- **Type:** boolean
+- **Accepted:** `true` or `false`
+- **Built-in default:** `true`
+
 #### `animations`
 
 Animate panes as they open and close.

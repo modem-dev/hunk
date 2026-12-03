@@ -22,6 +22,7 @@ function createTestPreferences(
     wrapLines: false,
     showHunkHeaders: true,
     showMenuBar: true,
+    padding: true,
     showAgentNotes: false,
     copyDecorations: false,
     cursorLine: "row",

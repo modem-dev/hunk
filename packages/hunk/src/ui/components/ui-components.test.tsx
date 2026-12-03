@@ -3712,6 +3712,37 @@ describe("UI components", () => {
     expect(frame).toContain("m");
   });
 
+  test("MenuDropdown keeps a one-column inset on plain, checked, and hinted rows", async () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const frame = await captureFrame(
+      <MenuDropdown
+        activeMenuId="file"
+        activeMenuEntries={[
+          { kind: "item", label: "Open file in editor", action: () => {} },
+          { kind: "item", label: "Split view", hint: "2", checked: true, action: () => {} },
+        ]}
+        activeMenuItemIndex={0}
+        activeMenuSpec={{ id: "file", left: 0, width: 6, label: "File" }}
+        activeMenuWidth={23}
+        terminalWidth={40}
+        theme={theme}
+        onHoverItem={() => {}}
+        onSelectItem={() => {}}
+      />,
+      40,
+      5,
+    );
+    const rows = frame.split("\n");
+    const plainRow = rows.find((row) => row.includes("Open file in editor")) ?? "";
+    const checkedRow = rows.find((row) => row.includes("Split view")) ?? "";
+
+    // Border + one padding cell + the label + one padding cell + border.
+    expect(plainRow.startsWith("│ Open file in editor │")).toBe(true);
+    // Checkbox text starts on the same padding cell and the hint keeps its right cell.
+    expect(checkedRow.startsWith("│ [x] Split view")).toBe(true);
+    expect(checkedRow.slice(0, 23).endsWith("2 │")).toBe(true);
+  });
+
   test("MenuDropdown repositions wide menus to stay inside the terminal", async () => {
     const theme = resolveTheme("github-dark-default", null);
     const frame = await captureFrame(
