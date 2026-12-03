@@ -8,11 +8,25 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { blendHex } from "../../lib/color";
 import type { AppTheme } from "../../themes";
 
 const HIDE_DELAY_MS = 2000;
 const SCROLLBAR_WIDTH = 1;
 const MIN_THUMB_HEIGHT = 2;
+/** How much of the accent survives in the idle thumb after blending toward the pane. */
+const IDLE_THUMB_ACCENT_MIX = 0.45;
+
+/**
+ * Blend the accent into the pane for an idle thumb.
+ *
+ * A foreground token such as `muted` reads as a bright stripe, while
+ * `accentMuted` can disappear into the track on some themes. The blend keeps
+ * the scrollbar tinted but lets the dragged accent stand out.
+ */
+export function idleScrollbarThumbColor(theme: AppTheme) {
+  return blendHex(theme.accent, theme.panel, IDLE_THUMB_ACCENT_MIX);
+}
 
 export interface VerticalScrollbarScheduler {
   setTimeout(callback: () => void, delayMs: number): unknown;
@@ -110,6 +124,7 @@ export const VerticalScrollbar = forwardRef<VerticalScrollbarHandle, VerticalScr
     // Don't show if content fits in viewport
     const viewportHeight = height;
     const shouldShow = contentHeight > viewportHeight && isVisible;
+    const idleThumbColor = idleScrollbarThumbColor(theme);
 
     // Calculate thumb metrics
     const trackHeight = viewportHeight;
@@ -223,7 +238,7 @@ export const VerticalScrollbar = forwardRef<VerticalScrollbarHandle, VerticalScr
             left: 0,
             width: SCROLLBAR_WIDTH,
             height: thumbHeight,
-            backgroundColor: isDraggingState ? theme.accent : theme.accentMuted,
+            backgroundColor: isDraggingState ? theme.accent : idleThumbColor,
           }}
           onMouseDown={handleMouseDown}
           onMouseDrag={handleMouseDrag}
