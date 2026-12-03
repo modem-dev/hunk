@@ -164,6 +164,7 @@ export interface BuildAppCommandsOptions {
   toggleLineNumbers: () => void;
   toggleLineWrap: () => void;
   toggleMenuBar: () => void;
+  togglePadding: () => void;
   toggleFilesPane: () => void;
   triggerEditSelectedFile: () => void;
   triggerRefreshCurrentInput: () => void;
@@ -300,6 +301,7 @@ function builtinCommandHandlers(
     "hunk.view.toggleLineNumbers": { run: () => options.toggleLineNumbers() },
     "hunk.view.toggleLineWrap": { run: () => options.toggleLineWrap() },
     "hunk.view.toggleMenuBar": { run: () => options.toggleMenuBar() },
+    "hunk.view.togglePadding": { run: () => options.togglePadding() },
     "hunk.view.toggleHunkHeaders": { run: () => options.toggleHunkHeaders() },
     "hunk.view.toggleCopyDecorations": { run: () => options.toggleCopyDecorations() },
     "hunk.review.toggleHunkGap": { run: () => options.toggleGapForSelectedHunk() },
@@ -417,6 +419,7 @@ const NOOP_COMMAND_OPTIONS: BuildAppCommandsOptions = (() => {
     toggleLineNumbers: noop,
     toggleLineWrap: noop,
     toggleMenuBar: noop,
+    togglePadding: noop,
     toggleFilesPane: noop,
     triggerEditSelectedFile: noop,
     triggerRefreshCurrentInput: noop,

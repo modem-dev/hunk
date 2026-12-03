@@ -122,6 +122,7 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.view.toggleCopyDecorations": terminalOnly(
     "Decides what a terminal copy includes; browser copies are native.",
   ),
+  "hunk.view.togglePadding": terminalOnly("Review padding is a terminal layout preference."),
   "hunk.review.toggleHunkGap": IMPLEMENTED,
   "hunk.review.editSelectedFile": hostOnly("Opens $EDITOR on the host."),
   "hunk.review.previousHunk": IMPLEMENTED,

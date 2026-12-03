@@ -360,6 +360,7 @@ export function App({
   }>({ id: 0, alignment: "center" });
   const [showHunkHeaders, setShowHunkHeaders] = useState(bootstrap.initialShowHunkHeaders ?? true);
   const [showMenuBar, setShowMenuBar] = useState(bootstrap.initialShowMenuBar ?? true);
+  const [showPadding, setShowPadding] = useState(bootstrap.initialPadding ?? true);
   const [showHelp, setShowHelp] = useState(false);
   const [showAgentSkill, setShowAgentSkill] = useState(false);
   const feedbackEnabled = bootstrap.feedbackEnabled ?? true;
@@ -418,6 +419,7 @@ export function App({
       wrapLines,
       showHunkHeaders,
       showMenuBar,
+      padding: showPadding,
       showAgentNotes,
       copyDecorations,
       cursorLine,
@@ -430,6 +432,7 @@ export function App({
       showHunkHeaders,
       showLineNumbers,
       showMenuBar,
+      showPadding,
       themeId,
       wrapLines,
     ],
@@ -608,8 +611,7 @@ export function App({
     reviewGeneration: bootstrap,
   });
 
-  const reviewPadding = bootstrap.input.options.padding ?? true;
-  const bodyPadding = pagerMode || !reviewPadding ? 0 : BODY_PADDING;
+  const bodyPadding = pagerMode || !showPadding ? 0 : BODY_PADDING;
   const bodyWidth = Math.max(0, terminal.width - bodyPadding);
   const responsiveShowsSidebar = resolveResponsiveViewport(terminal.width) !== "tight";
   const canForceShowSidebar =
@@ -904,7 +906,7 @@ export function App({
   // Diff content leaves two outer columns: the first carries the annotation range rail and the
   // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry.
   // Without padding the right safety column collapses, leaving only the annotation rail.
-  const diffContentWidth = Math.max(0, diffPaneWidth - (reviewPadding ? 2 : 1));
+  const diffContentWidth = Math.max(0, diffPaneWidth - (showPadding ? 2 : 1));
   // Use the presented bounds so pane toggles, drags, and animations share rendering geometry.
   const resolvedLayout = resolveResponsiveLayout(
     layoutMode,
@@ -1182,6 +1184,13 @@ export function App({
     setShowMenuBar(nextShowMenuBar);
   };
 
+  /** Toggle the outer review gutter and the stream's top/bottom breathing room. */
+  const togglePadding = () => {
+    const nextPadding = !currentViewPreferencesRef.current.padding;
+    publishViewPreferenceChanges({ padding: nextPadding });
+    setShowPadding(nextPadding);
+  };
+
   const { canRefreshCurrentInput, refreshCurrentInput, triggerRefreshCurrentInput } =
     useCurrentReviewRefreshController({
       input: bootstrap.input,
@@ -1197,6 +1206,7 @@ export function App({
         showHunkHeaders,
         showLineNumbers,
         showMenuBar,
+        showPadding,
         wrapLines,
       },
       watchRuntime,
@@ -1548,6 +1558,7 @@ export function App({
         toggleLineNumbers,
         toggleLineWrap,
         toggleMenuBar,
+        togglePadding,
         toggleFilesPane,
         triggerEditSelectedFile,
         triggerRefreshCurrentInput,
@@ -1610,6 +1621,7 @@ export function App({
     showHunkHeaders,
     showLineNumbers,
     showMenuBar,
+    showPadding,
     wrapLines,
   });
 
@@ -1822,7 +1834,7 @@ export function App({
           terminalWidth={terminal.width}
           theme={activeTheme}
           topTitle={topTitle}
-          padding={reviewPadding}
+          padding={showPadding}
           onHoverMenu={(menuId) => {
             if (activeMenuId) {
               openMenu(menuId);
@@ -1893,7 +1905,7 @@ export function App({
             semanticFileIdentities={semanticFileIdentities}
             lineHighlights={paintedLineHighlights}
             pagerMode={pagerMode}
-            padding={reviewPadding}
+            padding={showPadding}
             scrollFocused={pagerMode && focusArea === "files"}
             screenTop={diffPaneScreenTop}
             showTopChrome={showMenuBar}

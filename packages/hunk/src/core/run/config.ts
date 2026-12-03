@@ -93,6 +93,7 @@ export interface PersistedViewPreferences {
   wrapLines: boolean;
   showHunkHeaders: boolean;
   showMenuBar: boolean;
+  padding: boolean;
   showAgentNotes: boolean;
   copyDecorations: boolean;
   cursorLine: CursorLine;
@@ -109,6 +110,7 @@ const DEFAULT_VIEW_PREFERENCES: PersistedViewPreferences = {
   wrapLines: false,
   showHunkHeaders: true,
   showMenuBar: true,
+  padding: true,
   showAgentNotes: false,
   copyDecorations: false,
   cursorLine: "row",
@@ -125,6 +127,7 @@ export function persistedViewPreferencesFromOptions(
     wrapLines: options.wrapLines ?? DEFAULT_VIEW_PREFERENCES.wrapLines,
     showHunkHeaders: options.hunkHeaders ?? DEFAULT_VIEW_PREFERENCES.showHunkHeaders,
     showMenuBar: options.menuBar ?? DEFAULT_VIEW_PREFERENCES.showMenuBar,
+    padding: options.padding ?? DEFAULT_VIEW_PREFERENCES.padding,
     showAgentNotes: options.agentNotes ?? DEFAULT_VIEW_PREFERENCES.showAgentNotes,
     copyDecorations: options.copyDecorations ?? DEFAULT_VIEW_PREFERENCES.copyDecorations,
     cursorLine: options.cursorLine ?? DEFAULT_VIEW_PREFERENCES.cursorLine,
@@ -142,6 +145,7 @@ const PERSISTED_VIEW_PREFERENCE_KEYS: Array<{
   { configKey: "wrap_lines", value: (preferences) => preferences.wrapLines },
   { configKey: "hunk_headers", value: (preferences) => preferences.showHunkHeaders },
   { configKey: "menu_bar", value: (preferences) => preferences.showMenuBar },
+  { configKey: "padding", value: (preferences) => preferences.padding },
   { configKey: "agent_notes", value: (preferences) => preferences.showAgentNotes },
   { configKey: "copy_decorations", value: (preferences) => preferences.copyDecorations },
   { configKey: "cursor_line", value: (preferences) => preferences.cursorLine },

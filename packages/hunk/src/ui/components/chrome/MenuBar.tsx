@@ -65,7 +65,7 @@ export function MenuBar({
           alignItems: "center",
         }}
       >
-        {visibleMenuSpecs.map((menu, index) => {
+        {visibleMenuSpecs.map((menu) => {
           const active = activeMenuId === menu.id;
           return (
             <box
@@ -78,9 +78,7 @@ export function MenuBar({
               onMouseUp={() => onToggleMenu(menu.id)}
               onMouseOver={() => onHoverMenu(menu.id)}
             >
-              <text fg={active ? theme.text : theme.muted}>
-                {`${padding || index > 0 ? " " : ""}${menu.label} `}
-              </text>
+              <text fg={active ? theme.text : theme.muted}>{` ${menu.label} `}</text>
             </box>
           );
         })}
