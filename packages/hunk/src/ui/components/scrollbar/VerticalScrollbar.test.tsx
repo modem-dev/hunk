@@ -8,6 +8,7 @@ import type { DiffFile } from "../../../core/changeset/model";
 import { resolveTheme } from "../../themes";
 import {
   VerticalScrollbar,
+  idleScrollbarThumbColor,
   type VerticalScrollbarHandle,
   type VerticalScrollbarScheduler,
 } from "./VerticalScrollbar";
@@ -221,14 +222,14 @@ describe("Vertical scrollbar", () => {
 
     try {
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
 
       await act(async () => {
         handle.current?.show();
       });
       await flush(setup);
 
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -256,22 +257,22 @@ describe("Vertical scrollbar", () => {
 
     try {
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
 
       await act(async () => {
         handle.current?.show();
       });
       await flush(setup);
       expect(scheduler.tasks.get(1)?.delayMs).toBe(120);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
 
       await act(async () => scheduler.advance(119));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
 
       await act(async () => scheduler.advance(1));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -334,15 +335,15 @@ describe("Vertical scrollbar", () => {
       expect(scheduler.cleared).toEqual([1]);
       await act(async () => scheduler.forceFire(1));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
 
       await act(async () => scheduler.advance(119));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
 
       await act(async () => scheduler.advance(1));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -372,7 +373,7 @@ describe("Vertical scrollbar", () => {
       });
       await flush(setup);
 
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -415,11 +416,55 @@ describe("Vertical scrollbar", () => {
 
       await act(async () => scheduler.advance(119));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
 
       await act(async () => scheduler.advance(1));
       await flush(setup);
-      expect(frameHasBackground(setup, theme.accentMuted)).toBe(false);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("dragging the thumb raises it to the accent while idle stays blended", async () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const handle = createRef<VerticalScrollbarHandle>();
+    const { scrollRef } = createTestScrollRef();
+    const setup = await testRender(
+      <VerticalScrollbar
+        ref={handle}
+        scrollRef={scrollRef}
+        contentHeight={40}
+        theme={theme}
+        height={10}
+      />,
+      { width: 2, height: 10 },
+    );
+
+    try {
+      await flush(setup);
+      await act(async () => {
+        handle.current?.show();
+      });
+      await flush(setup);
+
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
+      expect(frameHasBackground(setup, theme.accent)).toBe(false);
+
+      await act(async () => {
+        await setup.mockMouse.pressDown(1, 0);
+      });
+      await flush(setup);
+
+      expect(frameHasBackground(setup, theme.accent)).toBe(true);
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(false);
+
+      await act(async () => {
+        await setup.mockMouse.release(1, 0);
+      });
+      await flush(setup);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
