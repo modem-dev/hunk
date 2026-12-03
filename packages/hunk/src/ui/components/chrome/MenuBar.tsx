@@ -9,7 +9,6 @@ export function MenuBar({
   terminalWidth,
   theme,
   topTitle,
-  padding = true,
   onHoverMenu,
   onToggleMenu,
 }: {
@@ -18,8 +17,6 @@ export function MenuBar({
   terminalWidth: number;
   theme: AppTheme;
   topTitle: string;
-  /** Keep the outer one-column gutter that matches the body panes. */
-  padding?: boolean;
   onHoverMenu: (menuId: MenuId) => void;
   onToggleMenu: (menuId: MenuId) => void;
 }) {
@@ -43,13 +40,12 @@ export function MenuBar({
         ];
   const title = visibleMenuSpecs.length === 0 ? "F10 menu" : topTitle;
   return (
-    // Keep one column of inset so the menus line up with body content. With
-    // padding the inset is app background; without it the bar paints wall to
-    // wall and the inset belongs to the chrome.
+    // The outer gutter keeps the bar aligned with the review's side padding;
+    // only the inner band is chrome.
     <box
       style={{
         height: 1,
-        backgroundColor: padding ? theme.background : theme.panelAlt,
+        backgroundColor: theme.background,
         flexDirection: "row",
         alignItems: "center",
         paddingLeft: 1,

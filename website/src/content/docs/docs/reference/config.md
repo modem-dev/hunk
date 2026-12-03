@@ -203,7 +203,7 @@ Show the top application menu bar.
 
 #### `padding`
 
-Keep the outer gutter and one-row padding around the review stream. Set `false` to flush it against the menu bar, panes, and terminal edges.
+Keep one-row top and bottom padding around the review stream. Set `false` to remove the vertical padding while keeping the one-column side gutter.
 
 - **Type:** boolean
 - **Accepted:** `true` or `false`

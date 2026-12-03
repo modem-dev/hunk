@@ -240,7 +240,8 @@ export function App({
 }) {
   const SIDEBAR_MIN_WIDTH = 22;
   const DIFF_MIN_WIDTH = 48;
-  const BODY_PADDING = 2;
+  /** The review never sits flush against the left or right terminal edge. */
+  const MIN_REVIEW_SIDE_PADDING = 1;
 
   const pagerMode = Boolean(bootstrap.input.options.pager);
   const tabWidth = bootstrap.initialTabWidth ?? DEFAULT_TAB_WIDTH;
@@ -611,7 +612,8 @@ export function App({
     reviewGeneration: bootstrap,
   });
 
-  const bodyPadding = pagerMode || !showPadding ? 0 : BODY_PADDING;
+  // Vertical padding is the only part the option controls; the lateral gutter stays.
+  const bodyPadding = pagerMode ? 0 : MIN_REVIEW_SIDE_PADDING * 2;
   const bodyWidth = Math.max(0, terminal.width - bodyPadding);
   const responsiveShowsSidebar = resolveResponsiveViewport(terminal.width) !== "tight";
   const canForceShowSidebar =
@@ -904,9 +906,9 @@ export function App({
   const diffPaneWidth = presentedPaneLayout.reviewBounds.width;
   const diffPaneHeight = presentedPaneLayout.reviewBounds.height;
   // Diff content leaves two outer columns: the first carries the annotation range rail and the
-  // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry.
-  // Without padding the right safety column collapses, leaving only the annotation rail.
-  const diffContentWidth = Math.max(0, diffPaneWidth - (showPadding ? 2 : 1));
+  // second remains safety space beside the pane edge. Neither belongs to copy or wrap geometry,
+  // and both stay reserved because the review keeps its side gutter in either padding mode.
+  const diffContentWidth = Math.max(0, diffPaneWidth - 2);
   // Use the presented bounds so pane toggles, drags, and animations share rendering geometry.
   const resolvedLayout = resolveResponsiveLayout(
     layoutMode,
@@ -1184,7 +1186,7 @@ export function App({
     setShowMenuBar(nextShowMenuBar);
   };
 
-  /** Toggle the outer review gutter and the stream's top/bottom breathing room. */
+  /** Toggle the stream's vertical breathing room; the lateral gutter always stays. */
   const togglePadding = () => {
     const nextPadding = !currentViewPreferencesRef.current.padding;
     publishViewPreferenceChanges({ padding: nextPadding });
@@ -1834,7 +1836,6 @@ export function App({
           terminalWidth={terminal.width}
           theme={activeTheme}
           topTitle={topTitle}
-          padding={showPadding}
           onHoverMenu={(menuId) => {
             if (activeMenuId) {
               openMenu(menuId);

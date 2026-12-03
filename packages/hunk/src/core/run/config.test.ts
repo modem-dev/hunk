@@ -902,9 +902,18 @@ describe("config resolution", () => {
       },
       { cwd, env: { HOME: home } },
     );
+    const defaulted = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: {},
+      },
+      { cwd, env: { HOME: createTempDir("hunk-config-home-") } },
+    );
 
     expect(configured.input.options.padding).toBe(false);
     expect(overridden.input.options.padding).toBe(true);
+    expect(defaulted.input.options.padding).toBe(true);
   });
 
   test("loads global config from USERPROFILE when HOME is unavailable", () => {
@@ -1271,6 +1280,7 @@ describe("config resolution", () => {
     expect(bootstrap.initialWheelScrollLines).toBe(4);
     expect(bootstrap.initialWrapLines).toBe(true);
     expect(bootstrap.initialShowMenuBar).toBe(false);
+    expect(bootstrap.initialPadding).toBe(true);
     expect(bootstrap.initialSidebar).toBe(true);
     expect(bootstrap.initialShowHunkHeaders).toBe(false);
     expect(bootstrap.initialShowAgentNotes).toBe(true);

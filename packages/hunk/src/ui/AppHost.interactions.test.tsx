@@ -809,23 +809,24 @@ describe("App interactions", () => {
     }
   });
 
-  test("review padding toggles the gap above the pinned header and below the stream", async () => {
-    const setup = await testRender(
-      <AppHost bootstrap={{ ...createLineScrollBootstrap(), initialPadding: false }} />,
-      { width: 120, height: 14 },
-    );
+  test("review padding defaults on and off keeps the side gutter", async () => {
+    const setup = await testRender(<AppHost bootstrap={createLineScrollBootstrap()} />, {
+      width: 120,
+      height: 14,
+    });
 
-    const togglePadding = async () => {
+    const openViewMenu = async () => {
       await act(async () => setup.mockInput.pressKey("F10"));
       await flush(setup);
       await act(async () => setup.mockInput.pressArrow("right"));
       await flush(setup);
+    };
+
+    const moveToReviewPadding = async () => {
       for (let index = 0; index < 5; index += 1) {
         await act(async () => setup.mockInput.pressArrow("down"));
         await flush(setup);
       }
-      await act(async () => setup.mockInput.pressEnter());
-      await flush(setup);
     };
 
     try {
@@ -833,32 +834,47 @@ describe("App interactions", () => {
       await flush(setup);
 
       let lines = setup.captureCharFrame().split("\n");
-      // Padding off: the pane border starts at the terminal edge and the pinned header
-      // follows immediately, with the stream reaching the last body row.
-      expect(lines[1]!.startsWith("─")).toBe(true);
-      expect(lines[2]).toContain("scroll.ts");
-      expect(lines[13]!.trim().length).toBeGreaterThan(0);
-
-      await togglePadding();
-      let frame = await waitForFrame(
-        setup,
-        (nextFrame) => nextFrame.split("\n")[3]?.includes("scroll.ts") ?? false,
-      );
-      lines = frame.split("\n");
-      // Padding on: a one-column gutter and a blank row above the pinned header return.
-      expect(lines[1]!.startsWith(" ")).toBe(true);
+      // Padding defaults on: one-column side gutters, a blank row above the pinned
+      // header, and the menu bar keeps its internal inset.
+      expect(lines[0]!.startsWith("  File")).toBe(true);
+      expect(lines[1]![0]).toBe(" ");
+      expect(lines[1]![1]).toBe("─");
       expect(lines[2]!.trim()).toBe("");
       expect(lines[3]).toContain("scroll.ts");
 
-      await togglePadding();
+      await openViewMenu();
+      let frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Review padding"));
+      expect(frame).toContain("[x] Review padding");
+
+      await moveToReviewPadding();
+      await act(async () => setup.mockInput.pressEnter());
+      await flush(setup);
+
       frame = await waitForFrame(
         setup,
         (nextFrame) => nextFrame.split("\n")[2]?.includes("scroll.ts") ?? false,
       );
       lines = frame.split("\n");
-      expect(lines[1]!.startsWith("─")).toBe(true);
+      // Padding off: the vertical row is gone, but the side gutter and menu bar inset stay.
+      expect(lines[0]!.startsWith("  File")).toBe(true);
+      expect(lines[1]![0]).toBe(" ");
+      expect(lines[1]![1]).toBe("─");
       expect(lines[2]).toContain("scroll.ts");
       expect(lines[13]!.trim().length).toBeGreaterThan(0);
+
+      await openViewMenu();
+      await moveToReviewPadding();
+      await act(async () => setup.mockInput.pressEnter());
+      await flush(setup);
+
+      frame = await waitForFrame(
+        setup,
+        (nextFrame) => nextFrame.split("\n")[3]?.includes("scroll.ts") ?? false,
+      );
+      lines = frame.split("\n");
+      expect(lines[1]![1]).toBe("─");
+      expect(lines[2]!.trim()).toBe("");
+      expect(lines[3]).toContain("scroll.ts");
     } finally {
       await act(async () => {
         setup.renderer.destroy();

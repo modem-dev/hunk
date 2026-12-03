@@ -522,9 +522,9 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     property: "padding",
     type: "boolean",
     accepted: "`true` or `false`",
-    runtimeDefault: true,
+    runtimeDefault: DEFAULT_VIEW_PREFERENCES.padding,
     description:
-      "Keep the outer gutter and one-row padding around the review stream. Set `false` to flush it against the menu bar, panes, and terminal edges.",
+      "Keep one-row top and bottom padding around the review stream. Set `false` to remove the vertical padding while keeping the one-column side gutter.",
   },
   {
     key: "animations",
@@ -1531,7 +1531,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     wrapLines: resolvedOptions.wrapLines ?? DEFAULT_VIEW_PREFERENCES.wrapLines,
     hunkHeaders: resolvedOptions.hunkHeaders ?? DEFAULT_VIEW_PREFERENCES.showHunkHeaders,
     menuBar: resolvedOptions.menuBar ?? DEFAULT_VIEW_PREFERENCES.showMenuBar,
-    padding: resolvedOptions.padding ?? true,
+    padding: resolvedOptions.padding ?? DEFAULT_VIEW_PREFERENCES.padding,
     animations: resolvedOptions.animations ?? true,
     sidebar: resolvedOptions.sidebar ?? "auto",
     agentNotes: resolvedOptions.agentNotes ?? DEFAULT_VIEW_PREFERENCES.showAgentNotes,
