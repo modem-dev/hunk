@@ -435,9 +435,18 @@ export function createGitVcsAdapter({
             gitExecutable,
             signal,
           });
-          const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
-          );
+          const largeTrackedFiles = [];
+          for (const file of parseGitNumstat(numstat)) {
+            if (
+              await shouldSkipLargeTrackedDiff(file, repoRoot, patchInput, {
+                colorMoved,
+                gitExecutable,
+                signal,
+              })
+            ) {
+              largeTrackedFiles.push(file);
+            }
+          }
 
           return {
             repoRoot,
