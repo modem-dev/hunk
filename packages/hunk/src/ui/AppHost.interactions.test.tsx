@@ -3262,7 +3262,7 @@ describe("App interactions", () => {
     }
   });
 
-  test("stepping the cursor retires a stale hover before the next draft opens", async () => {
+  test("keyboard draft targets the current line when hover moves to another row", async () => {
     const setup = await testRender(
       <AppHost bootstrap={createLineScrollBootstrap(false, "unified")} />,
       {
@@ -3291,7 +3291,7 @@ describe("App interactions", () => {
       });
       await waitForFrame(setup, (next) => next.includes("[+]"));
 
-      // Step the cursor down several lines; the pointer stays where it was.
+      // Step the cursor down several lines, then move the pointer onto another row.
       await act(async () => {
         await setup.mockInput.pressKeys(["\x1b[B", "\x1b[B", "\x1b[B"]);
       });
@@ -3301,7 +3301,18 @@ describe("App interactions", () => {
         await setup.renderOnce();
       });
 
-      // The draft must anchor at the stepped cursor, not the stale hover row.
+      const steppedFrame = setup.captureCharFrame();
+      const hoverRowY = steppedFrame
+        .split("\n")
+        .findIndex((line) => line.includes("export const line02 = 2;"));
+      expect(hoverRowY).toBeGreaterThanOrEqual(0);
+      await act(async () => {
+        await setup.mockMouse.moveTo(10, hoverRowY);
+        await setup.renderOnce();
+      });
+      await waitForFrame(setup, (next) => next.includes("[+]"));
+
+      // The keyboard draft must anchor at the selected line, not the hovered row.
       await act(async () => {
         await setup.mockInput.pressKey("c");
       });
