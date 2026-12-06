@@ -2,12 +2,23 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+interface WorkflowTrigger {
+  branches?: string[];
+  paths?: string[];
+}
+
 interface WorkflowJob {
   "runs-on": string;
   strategy?: {
     matrix: { include: Array<{ package_name: string; runner: string }> };
   };
-  steps: Array<{ name?: string; if?: string; run?: string; "timeout-minutes"?: number }>;
+  steps: Array<{
+    name?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    "timeout-minutes"?: number;
+  }>;
 }
 
 /** Read the real workflow so runner changes cannot silently invalidate CPU emulation. */
@@ -16,10 +27,26 @@ function readTestWorkflow(filename: string) {
     path.resolve(import.meta.dir, "../../.github/workflows", filename),
     "utf8",
   );
-  return Bun.YAML.parse(source) as { jobs: Record<string, WorkflowJob> };
+  return Bun.YAML.parse(source) as {
+    on: Record<string, WorkflowTrigger>;
+    jobs: Record<string, WorkflowJob>;
+  };
 }
 
 describe("baseline CPU workflow environments", () => {
+  test("runs the main workflow on proposed changes to the mirror setup", () => {
+    const workflow = readTestWorkflow("ci.yml");
+    const pullRequest = workflow.on.pull_request;
+    expect(workflow.on.push?.branches).toEqual(["main"]);
+    expect(pullRequest?.branches).toEqual(["main"]);
+    expect(pullRequest?.paths).toContain(".github/scripts/configure-ubuntu-apt-mirror.sh");
+    expect(pullRequest?.paths).toContain(".github/workflows/ci.yml");
+    const detect = workflow.jobs.changes!.steps.find((step) => step.name === "Detect code changes");
+    expect(detect?.env?.BASE_SHA).toBe(
+      "${{ github.event.pull_request.base.sha || github.event.before }}",
+    );
+  });
+
   test("main checks the binary on Nehalem with an older-CPU-compatible userland", () => {
     const job = readTestWorkflow("ci.yml").jobs["build-bin"]!;
     expect(job["runs-on"]).toBe("ubuntu-24.04");
