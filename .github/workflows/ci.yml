@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+  # Exercise the real Ubuntu 24.04 binary check before merging changes to its setup.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ci.yml
+      - .github/scripts/configure-ubuntu-apt-mirror.sh
 
 env:
   SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
@@ -25,7 +32,7 @@ jobs:
       - name: Detect code changes
         id: detect
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: .github/scripts/detect-code-changes.sh "$BASE_SHA" "$HEAD_SHA"
 

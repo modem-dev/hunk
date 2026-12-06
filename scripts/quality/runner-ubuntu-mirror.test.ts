@@ -14,6 +14,8 @@ const defaultMirrors = [
 const awsMirror = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1";
 const fallbackMirror = "https://mirrors.edge.kernel.org/ubuntu/\tpriority:4\n";
 const expectedMirrors = `${defaultMirrors}${fallbackMirror}`;
+const strictRefresh =
+  'Acquire::Retries "1";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Update::Error-Mode "any";\n';
 const roots: string[] = [];
 
 /** Model both hosted-runner deb822 stanzas without touching the host's apt files. */
@@ -66,7 +68,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
         expect(readFileSync(fixture.sourcePath, "utf8")).toBe(fixture.source);
         expect(readFileSync(join(fixture.root, "apt-mirrors.txt"), "utf8")).toBe(expectedMirrors);
         expect(readFileSync(join(fixture.root, "apt.conf.d", "zzz-hunk-ci"), "utf8")).toBe(
-          'Acquire::Retries "1";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Update::Error-Mode "any";\n',
+          strictRefresh,
         );
         expect(readFileSync(join(fixture.root, "apt.conf.d", "zz-retries"), "utf8")).toBe(
           'Acquire::Retries "1";\n',
@@ -153,15 +155,18 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
       ],
       ["empty mirror list", "# no mirrors\n"],
     ]) {
-      test(`refuses ${name} without overwriting the mirror list`, () => {
+      test(`leaves a runner list with ${name} untouched and still requires fresh indexes`, () => {
         const fixture = createTestAptFixture();
         writeFileSync(join(fixture.root, "apt-mirrors.txt"), mirrors!);
         const result = runTestBootstrap(fixture.root);
 
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain("unexpected Ubuntu mirror list or priorities");
+        expect(result.status).toBe(0);
+        expect(result.stderr).toContain("unrecognized runner list; leaving it unchanged");
         expect(readFileSync(join(fixture.root, "apt-mirrors.txt"), "utf8")).toBe(mirrors!);
-        expect(() => readFileSync(join(fixture.root, "apt.conf.d", "zzz-hunk-ci"))).toThrow();
+        expect(readFileSync(fixture.sourcePath, "utf8")).toBe(fixture.source);
+        expect(readFileSync(join(fixture.root, "apt.conf.d", "zzz-hunk-ci"), "utf8")).toBe(
+          strictRefresh,
+        );
       });
     }
 
@@ -180,6 +185,10 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
         "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\nCheck-Valid-Until: yes\n no",
       ],
       ["trusted source", "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\nTrusted: yes"],
+      ...["Allow-Insecure", "Allow-Weak", "Allow-Downgrade-To-Insecure"].map((field) => [
+        field,
+        `Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n${field}: yes`,
+      ]),
     ]) {
       test(`refuses ${name} in a source stanza`, () => {
         const fixture = createTestAptFixture();
@@ -187,6 +196,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
 
         expect(runTestBootstrap(fixture.root).status).toBe(1);
         expect(readFileSync(join(fixture.root, "apt-mirrors.txt"), "utf8")).toBe(defaultMirrors);
+        expect(existsSync(join(fixture.root, "apt.conf.d", "zzz-hunk-ci"))).toBe(false);
       });
     }
 
