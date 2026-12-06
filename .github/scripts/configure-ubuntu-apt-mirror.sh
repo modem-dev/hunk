@@ -55,31 +55,39 @@ awk '
   END { exit (!stanzas || invalid) }
 ' "$sources" || fail "unexpected Ubuntu source URI or archive trust configuration"
 
-# Require the image official entries and their explicit priorities; permit our own fourth entry
-# on repeat invocation. Unknown entries/metadata must fail before either file is changed.
-awk '
+# Hosted images put Azure or AWS first when cloud-init selected that mirror, and omit
+# priority 1 otherwise. Require the two public archives and reject unknown entries/metadata.
+fallback_present=$(awk '
   BEGIN {
+    FS = "\t"
+    archive = "https://archive.ubuntu.com/ubuntu/"
+    security = "https://security.ubuntu.com/ubuntu/"
+    fallback = "https://mirrors.edge.kernel.org/ubuntu/"
     expected["http://azure.archive.ubuntu.com/ubuntu/"] = "priority:1"
-    expected["https://archive.ubuntu.com/ubuntu/"] = "priority:2"
-    expected["https://security.ubuntu.com/ubuntu/"] = "priority:3"
-    expected["https://mirrors.edge.kernel.org/ubuntu/"] = "priority:4"
+    expected["http://us-east-2.ec2.archive.ubuntu.com/ubuntu/"] = "priority:1"
+    expected[archive] = "priority:2"
+    expected[security] = "priority:3"
+    expected[fallback] = "priority:4"
   }
   /^[ \t]*($|#)/ { next }
-  { if (NF != 2 || !($1 in expected) || $2 != expected[$1] || seen[$1]++) invalid = 1 }
-  END {
-    for (uri in expected) if (expected[uri] != "priority:4" && seen[uri] != 1) invalid = 1
-    exit invalid
+  {
+    if (NF != 2 || !($1 in expected) || $2 != expected[$1] || seen[$1]++) invalid = 1
+    if ($2 == "priority:1") cloud++
   }
-' "$mirrors" || fail "unexpected Ubuntu mirror list or priorities"
+  END {
+    if (invalid || cloud > 1 || seen[archive] != 1 || seen[security] != 1) exit 1
+    print seen[fallback] + 0
+  }
+' "$mirrors") || fail "unexpected Ubuntu mirror list or priorities"
 
-# apt-transport-mirror(1): lower priorities are tried first, per file; equal priorities are random.
-# A literal TAB separates URI and metadata. kernel.org is used only after all official failures.
-{
-  printf '%s\tpriority:%s\n' 'http://azure.archive.ubuntu.com/ubuntu/' 1
-  printf '%s\tpriority:%s\n' 'https://archive.ubuntu.com/ubuntu/' 2
-  printf '%s\tpriority:%s\n' 'https://security.ubuntu.com/ubuntu/' 3
-  printf '%s\tpriority:%s\n' 'https://mirrors.edge.kernel.org/ubuntu/' 4
-} > "$mirrors"
+# APT tries lower priorities first, per file. Append a tab-separated fallback without
+# replacing or reordering the image mirrors, including on repeat invocations.
+if [[ "$fallback_present" == 0 ]]; then
+  {
+    if [[ -n "$(tail -c 1 "$mirrors")" ]]; then printf '\n'; fi
+    printf '%s\tpriority:4\n' 'https://mirrors.edge.kernel.org/ubuntu/'
+  } >> "$mirrors"
+fi
 # Sort after image retry settings. Incomplete index refreshes must fail, not use stale lists.
 cat > "$apt_dir/apt.conf.d/zzz-hunk-ci" <<'EOF'
 Acquire::Retries "1";
@@ -87,4 +95,4 @@ Acquire::http::Timeout "20";
 Acquire::https::Timeout "20";
 APT::Update::Error-Mode "any";
 EOF
-printf '%s\n' 'Ubuntu apt mirrors: official priorities 1/2/3; kernel.org fallback priority 4'
+printf '%s\n' 'Ubuntu apt mirrors: official priorities retained; kernel.org fallback priority 4'
