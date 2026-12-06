@@ -69,7 +69,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
   }
 
   return `:notes:${visibleAgentNotes
-    .map(({ annotation, actions, thread, source }) => {
+    .map(({ annotation, actions, anchor, thread, source }) => {
       const key = JSON.stringify({
         author: annotation.author,
         id: annotation.id,
@@ -79,6 +79,8 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
         source: annotation.source,
         summary: annotation.summary,
         title: annotation.title,
+        // Row planning places the note from its resolved anchor, so a moved target must rebuild bounds.
+        anchor,
         // Bounds also carry keyboard note targets, including whether this card is selectable.
         noteId: thread?.noteId,
         noteSource: source,
