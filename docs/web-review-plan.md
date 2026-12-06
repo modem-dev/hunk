@@ -153,7 +153,8 @@ Server-side only, tested with plain `fetch`.
   digest-verified through the existing mirror and `ReviewChunkAssembler`. The existing SSE
   `publication` event already announces each new `stateRevision`; the client refetches.
 - **Presentation defaults.** Registration metadata carries the session's resolved theme tokens,
-  syntax theme, resolved keymap, and view defaults (layout, wrap, line numbers), so the browser
+  syntax theme, resolved keymap, and view defaults (layout, wrap, line numbers, hunk headers,
+  sidebar, tab width, and automatic split threshold), so the browser
   starts where the host's config chain ended (G1).
 - **Actor policy (G2).** The producer ignores `selection/*` from `browser` actors in terminal
   sessions and accepts `selection/anchor` from them in headless sessions. Agent navigation

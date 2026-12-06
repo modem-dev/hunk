@@ -80,7 +80,7 @@ void _mixedBatchItemIsNotACommand;
 
 describe("session daemon request validation", () => {
   test("uses the daemon revision for structured reloads with canonical layout payloads", () => {
-    expect(HUNK_SESSION_DAEMON_VERSION).toBe(23);
+    expect(HUNK_SESSION_DAEMON_VERSION).toBe(24);
   });
 
   test("strictly parses cross-process capabilities", () => {
