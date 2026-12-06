@@ -70,6 +70,8 @@ export interface CommonOptions {
   menuBar?: boolean;
   animations?: boolean;
   sidebar?: SidebarVisibility;
+  /** Whether review info panes start open; `false` starts them closed until the user reopens them. */
+  reviewInfo?: boolean;
   agentNotes?: boolean;
   copyDecorations?: boolean;
   promptSaveViewPreferences?: boolean;
