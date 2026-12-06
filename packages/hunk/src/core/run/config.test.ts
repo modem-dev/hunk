@@ -84,6 +84,7 @@ describe("config persistence", () => {
         wrapLines: true,
         showHunkHeaders: false,
         showMenuBar: false,
+        padding: true,
         showAgentNotes: true,
         copyDecorations: true,
         cursorLine: "row",
@@ -101,6 +102,7 @@ describe("config persistence", () => {
         "line_numbers = false",
         "hunk_headers = false",
         "menu_bar = false",
+        "padding = true",
         "agent_notes = true",
         "copy_decorations = true",
         'cursor_line = "row"',
@@ -140,6 +142,7 @@ describe("config persistence", () => {
       wrapLines: false,
       showHunkHeaders: false,
       showMenuBar: true,
+      padding: true,
       showAgentNotes: true,
       copyDecorations: false,
       cursorLine: "row",
@@ -877,6 +880,42 @@ describe("config resolution", () => {
     expect(overridden.input.options.transparentBackground).toBe(false);
   });
 
+  test("accepts padding config and CLI overrides", () => {
+    const home = createTempDir("hunk-config-home-");
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    writeFileSync(join(home, ".config", "hunk", "config.toml"), "padding = false\n");
+
+    const cwd = createTempDir("hunk-config-cwd-");
+    const configured = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: {},
+      },
+      { cwd, env: { HOME: home } },
+    );
+    const overridden = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: { padding: true },
+      },
+      { cwd, env: { HOME: home } },
+    );
+    const defaulted = resolveConfiguredCliInput(
+      {
+        kind: "vcs",
+        staged: false,
+        options: {},
+      },
+      { cwd, env: { HOME: createTempDir("hunk-config-home-") } },
+    );
+
+    expect(configured.input.options.padding).toBe(false);
+    expect(overridden.input.options.padding).toBe(true);
+    expect(defaulted.input.options.padding).toBe(true);
+  });
+
   test("loads global config from USERPROFILE when HOME is unavailable", () => {
     const profile = createTempDir("hunk-config-profile-");
     mkdirSync(join(profile, ".config", "hunk"), { recursive: true });
@@ -1241,6 +1280,7 @@ describe("config resolution", () => {
     expect(bootstrap.initialWheelScrollLines).toBe(4);
     expect(bootstrap.initialWrapLines).toBe(true);
     expect(bootstrap.initialShowMenuBar).toBe(false);
+    expect(bootstrap.initialPadding).toBe(true);
     expect(bootstrap.initialSidebar).toBe(true);
     expect(bootstrap.initialShowHunkHeaders).toBe(false);
     expect(bootstrap.initialShowAgentNotes).toBe(true);

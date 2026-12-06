@@ -180,6 +180,8 @@ export const COMMON_REVIEW_OPTIONS = [
   { flag: "--no-agent-notes", description: "hide agent notes by default" },
   { flag: "--transparent-bg", description: "let terminal background show through Hunk surfaces" },
   { flag: "--no-transparent-bg", description: "paint Hunk surfaces with the active theme" },
+  { flag: "--padding", description: "keep one-row top/bottom padding around the review" },
+  { flag: "--no-padding", description: "remove vertical review padding but keep the side gutter" },
   {
     flag: "--extension <path>",
     description: "load an extension entry file or directory (repeatable)",
@@ -711,6 +713,7 @@ function buildCommonOptions(
     sidebar: resolveBooleanFlag(argv, "--sidebar", "--no-sidebar"),
     agentNotes: resolveBooleanFlag(argv, "--agent-notes", "--no-agent-notes"),
     transparentBackground: resolveBooleanFlag(argv, "--transparent-bg", "--no-transparent-bg"),
+    padding: resolveBooleanFlag(argv, "--padding", "--no-padding"),
     // Read straight from argv so the absence of the flag stays undefined rather than
     // becoming Commander's implicit `true` default for a negatable option.
     extensions: resolveBooleanFlag(argv, "--extensions", "--no-extensions"),
@@ -867,6 +870,7 @@ function renderCliHelp() {
     "  --sidebar / --no-sidebar                show or hide files pane by default",
     "  --agent-notes / --no-agent-notes        show or hide agent notes by default",
     "  --transparent-bg / --no-transparent-bg  let terminal background show through Hunk surfaces",
+    "  --padding / --no-padding                add or remove the review's one-row vertical padding",
     "  --theme <theme>                         named theme override",
     "  --extension <path>                      load an extension entry file or directory (repeatable)",
     "  --no-extensions                         disable user extensions for this run",

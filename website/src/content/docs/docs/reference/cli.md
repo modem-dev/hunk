@@ -41,6 +41,8 @@ This reference is generated from the command metadata used by Hunk itself. Run `
 | `--no-agent-notes`             | hide agent notes by default                                              |
 | `--transparent-bg`             | let terminal background show through Hunk surfaces                       |
 | `--no-transparent-bg`          | paint Hunk surfaces with the active theme                                |
+| `--padding`                    | keep one-row top/bottom padding around the review                        |
+| `--no-padding`                 | remove vertical review padding but keep the side gutter                  |
 | `--extension <path>`           | load an extension entry file or directory (repeatable)                   |
 | `--no-extensions`              | disable user extensions for this run                                     |
 | `--disable-extension <id>`     | disable one bundled or user extension for this run (repeatable)          |
@@ -176,6 +178,8 @@ Status never fetches or modifies the repository; providers without status report
 | `--no-agent-notes`             | hide agent notes by default                                              |
 | `--transparent-bg`             | let terminal background show through Hunk surfaces                       |
 | `--no-transparent-bg`          | paint Hunk surfaces with the active theme                                |
+| `--padding`                    | keep one-row top/bottom padding around the review                        |
+| `--no-padding`                 | remove vertical review padding but keep the side gutter                  |
 | `--extension <path>`           | load an extension entry file or directory (repeatable)                   |
 | `--no-extensions`              | disable user extensions for this run                                     |
 | `--disable-extension <id>`     | disable one bundled or user extension for this run (repeatable)          |

@@ -77,6 +77,7 @@ function createTestCommands(
     toggleLineNumbers: record("toggleLineNumbers"),
     toggleLineWrap: record("toggleLineWrap"),
     toggleMenuBar: record("toggleMenuBar"),
+    togglePadding: record("togglePadding"),
     toggleFilesPane: record("toggleFilesPane"),
     triggerEditSelectedFile: record("triggerEditSelectedFile"),
     triggerRefreshCurrentInput: record("triggerRefreshCurrentInput"),
@@ -322,6 +323,7 @@ describe("builtinCommandKeyDefaults", () => {
       "hunk.view.cursorLineOff",
       "hunk.view.cursorLineRow",
       "hunk.view.toggleCopyDecorations",
+      "hunk.view.togglePadding",
     ]);
   });
 });
@@ -525,6 +527,7 @@ describe("command catalog parity", () => {
       showHunkHeaders: true,
       showLineNumbers: true,
       showMenuBar: true,
+      showPadding: true,
       wrapLines: false,
     });
     const menuCommandIds = Object.values(menus)
@@ -558,6 +561,7 @@ describe("open in browser", () => {
       showHunkHeaders: true,
       showLineNumbers: true,
       showMenuBar: true,
+      showPadding: true,
       wrapLines: false,
     });
     const fileMenuItem = menus.file?.find(
