@@ -36,12 +36,11 @@ function readTestWorkflow(filename: string) {
 describe("baseline CPU workflow environments", () => {
   test("runs the main workflow on proposed changes to the mirror setup", () => {
     const workflow = readTestWorkflow("ci.yml");
-    expect(workflow.on.push.branches).toEqual(["main"]);
-    expect(workflow.on.pull_request.branches).toEqual(["main"]);
-    expect(workflow.on.pull_request.paths).toContain(
-      ".github/scripts/configure-ubuntu-apt-mirror.sh",
-    );
-    expect(workflow.on.pull_request.paths).toContain(".github/workflows/ci.yml");
+    const pullRequest = workflow.on.pull_request;
+    expect(workflow.on.push?.branches).toEqual(["main"]);
+    expect(pullRequest?.branches).toEqual(["main"]);
+    expect(pullRequest?.paths).toContain(".github/scripts/configure-ubuntu-apt-mirror.sh");
+    expect(pullRequest?.paths).toContain(".github/workflows/ci.yml");
     const detect = workflow.jobs.changes!.steps.find((step) => step.name === "Detect code changes");
     expect(detect?.env?.BASE_SHA).toBe(
       "${{ github.event.pull_request.base.sha || github.event.before }}",
