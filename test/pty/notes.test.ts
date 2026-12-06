@@ -23,6 +23,32 @@ afterEach(() => {
 });
 
 describe("PTY notes", () => {
+  test("a working-tree refresh keeps the draft text and accepts more input", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 35,
+    });
+    try {
+      await session.waitForText(/new content/);
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Keep my draft");
+      await session.waitForText(/Keep my draft/);
+      writeFileSync(join(fixture.dir, "note.txt"), "new content\nwatched addition\n");
+      await session.type(" after reload");
+      await session.waitForText(/Keep my draft after reload/);
+      const saved = await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/);
+      expect(saved).toContain("Keep my draft after reload");
+      await session.waitForText(/watched addition/);
+    } finally {
+      session.close();
+    }
+  });
+
   test("agent notes can be revealed and hidden in the live diff UI", async () => {
     const fixture = harness.createAgentFilePair();
     const session = await harness.launchHunk({
