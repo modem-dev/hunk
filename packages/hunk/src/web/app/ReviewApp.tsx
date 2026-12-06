@@ -288,18 +288,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const streamController = useRef<ReviewStreamController | null>(null);
   // The host's resolved keymap (`[keybindings]` folded in) once the shared state arrives; the
-  // catalog's defaults until then.
-  const keymap: WebKeymap = useMemo(() => {
-    const resolved: Map<string, readonly string[]> = presentation
-      ? new Map(Object.entries(presentation.keymap))
-      : new Map(defaultWebKeymap());
-    // The catalog ships the filter unbound (`/` is the terminal's content search); a page has
-    // no content search of its own, so `/` focuses the filter here unless the host bound it.
-    if ((resolved.get("hunk.review.focusFilter") ?? []).length === 0) {
-      resolved.set("hunk.review.focusFilter", ["/"]);
-    }
-    return resolved;
-  }, [presentation]);
+  // page's defaults until then.
+  const keymap: WebKeymap = useMemo(
+    () => (presentation ? new Map(Object.entries(presentation.keymap)) : defaultWebKeymap()),
+    [presentation],
+  );
   const keyHint = useCallback(
     (commandId: WebImplementedCommandId) => {
       const chords = webCommandChords(keymap, commandId);
@@ -831,8 +824,9 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       }),
     );
   }, [session, updatePreferences]);
-  // Page commands with plain chords (`hunk.web.*`, declared in `webLocalCommands.ts`) join the
-  // catalogued ones on the keyboard; the palette and help list them from the same declaration.
+  // The page's own commands (`hunk.web.*`, declared in `core/run/webLocalCommandCatalog.ts`)
+  // join the catalogued ones on the keyboard; the palette and help list them from the same
+  // declaration. These handlers cover the ones this component owns state for.
   const panelHandlers = useMemo(
     (): Partial<Record<WebLocalCommandId, () => void>> => ({
       "hunk.web.toggleSidePanel": () => updatePanel({ open: !viewRef.current.panelOpen }),
@@ -867,15 +861,17 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     }),
     [updatePanel],
   );
+  // A key runs a page command the way the palette does, so one the user gave a chord (a copy
+  // link, the minimap) reaches its handler in the tools hook as well as the ones above.
   const pageCommands = useMemo(
     () => [
       ...commands,
       ...webLocalKeyCommands((id) => {
         streamController.current?.settle();
-        panelHandlers[id]?.();
+        toolsRef.current?.runLocal(id);
       }),
     ],
-    [commands, panelHandlers],
+    [commands],
   );
   const pageKeymap = useMemo(() => withWebLocalChords(keymap), [keymap]);
   useWebKeyboard(pageCommands, pageKeymap);
