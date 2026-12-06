@@ -36,6 +36,7 @@ export interface CurrentReviewRefreshController {
 /** Derive, register, and refresh the current mounted review descriptor. */
 export function useCurrentReviewRefreshController({
   input,
+  editingNote = false,
   onRegisterWorkspaceRefreshRequest,
   onReloadSession,
   onWatchReloadPending,
@@ -45,6 +46,7 @@ export function useCurrentReviewRefreshController({
   watchRuntime,
 }: {
   input: CliInput;
+  editingNote?: boolean;
   onRegisterWorkspaceRefreshRequest: (request: WorkspaceRefreshRequest) => () => void;
   onReloadSession: (nextInput: CliInput, options?: CurrentReviewReloadOptions) => Promise<unknown>;
   onWatchReloadPending?: () => void;
@@ -99,10 +101,25 @@ export function useCurrentReviewRefreshController({
     });
   }, [refreshCurrentInput]);
 
-  const refreshWatchedInput = useCallback(
-    () => refreshCurrentInput({ reason: "watch" }),
-    [refreshCurrentInput],
-  );
+  const pendingWatchRefresh = useRef(false);
+  const refreshWatchedInput = useCallback(async () => {
+    if (editingNote) {
+      pendingWatchRefresh.current = true;
+      return;
+    }
+    await refreshCurrentInput({ reason: "watch" });
+  }, [editingNote, refreshCurrentInput]);
+
+  // Keep the draft attached to the diff it was written against. Read the
+  // latest working tree once when the reviewer saves or cancels the draft.
+  useLayoutEffect(() => {
+    if (!editingNote && pendingWatchRefresh.current) {
+      pendingWatchRefresh.current = false;
+      void refreshWatchedInput().catch((error) =>
+        console.error("Failed to auto-reload the current diff.", error),
+      );
+    }
+  }, [editingNote, refreshWatchedInput]);
 
   useWatchedInput({
     enabled: Boolean(input.options.watch && request),
