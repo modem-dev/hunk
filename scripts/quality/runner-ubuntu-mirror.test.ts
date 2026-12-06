@@ -11,7 +11,9 @@ const defaultMirrors = [
   "https://security.ubuntu.com/ubuntu/\tpriority:3",
   "",
 ].join("\n");
-const expectedMirrors = `${defaultMirrors}https://mirrors.edge.kernel.org/ubuntu/\tpriority:4\n`;
+const awsMirror = "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1";
+const fallbackMirror = "https://mirrors.edge.kernel.org/ubuntu/\tpriority:4\n";
+const expectedMirrors = `${defaultMirrors}${fallbackMirror}`;
 const roots: string[] = [];
 
 /** Model both hosted-runner deb822 stanzas without touching the host's apt files. */
@@ -75,6 +77,25 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
       });
     }
 
+    for (const [name, cloudMirror] of [
+      ["AWS", `${awsMirror}\n`],
+      ["no cloud mirror", ""],
+    ]) {
+      test(`appends the fallback to a runner with ${name} without rewriting its entries`, () => {
+        const fixture = createTestAptFixture();
+        const mirrorPath = join(fixture.root, "apt-mirrors.txt");
+        const publicMirrors = defaultMirrors.slice(defaultMirrors.indexOf("\n") + 1);
+        const imageMirrors = `# Runner mirror list\n${cloudMirror}${publicMirrors.trimEnd()}`;
+        writeFileSync(mirrorPath, imageMirrors);
+
+        expect(runTestBootstrap(fixture.root).status).toBe(0);
+        expect(readFileSync(mirrorPath, "utf8")).toBe(`${imageMirrors}\n${fallbackMirror}`);
+        expect(runTestBootstrap(fixture.root).status).toBe(0);
+        expect(readFileSync(mirrorPath, "utf8")).toBe(`${imageMirrors}\n${fallbackMirror}`);
+        expect(readFileSync(fixture.sourcePath, "utf8")).toBe(fixture.source);
+      });
+    }
+
     for (const [name, replacement] of [
       ["unexpected source URI", "URIs: https://archive.ubuntu.com/ubuntu/"],
       [
@@ -115,7 +136,9 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
         "unexpected mirror without a final newline",
         `${defaultMirrors}https://example.invalid/ubuntu/`,
       ],
-      ["missing official mirrors", "https://mirrors.edge.kernel.org/ubuntu/\tpriority:4\n"],
+      ["missing official mirrors", fallbackMirror],
+      ["two priority-1 cloud mirrors", `${awsMirror}\n${defaultMirrors}`],
+      ["space instead of tab before metadata", defaultMirrors.replace("\t", " ")],
       [
         "fallback preferred over official mirrors",
         `${defaultMirrors}https://mirrors.edge.kernel.org/ubuntu/\tpriority:0\n`,
