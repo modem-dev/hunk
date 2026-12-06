@@ -749,7 +749,8 @@ implementation does.
   _Advanced (M2a)_: `ReviewSharedState` (`packages/hunk/src/session/reviewSharedState.ts`,
   browser-safe) carries the shared classification — filter, agent-note visibility, notes,
   agent marks, and the agent reveal — and `presentation`, the host's resolved defaults: title,
-  source label, theme, view defaults (layout, wrap, line numbers, hunk headers), and the
+  source label, theme, view defaults (layout, wrap, line numbers, hunk headers, sidebar,
+  tab width, and automatic split threshold), and the
   review keymap after `[keybindings]`. The producer projects it from the review session host
   (`app/review/sharedState.ts`); the daemon serves it at `GET /review-api/<session>/state`
   through its one verified resource loop; `sharedStateRevision` on publications announces only

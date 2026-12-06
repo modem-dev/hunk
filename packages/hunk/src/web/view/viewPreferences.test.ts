@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_AUTO_SPLIT_MIN_WIDTH } from "../../core/run/commandInputs";
+import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import {
   clampSidebarWidth,
   defaultSidebarOpen,
@@ -23,6 +24,14 @@ describe("web view preferences", () => {
     );
     expect(resolveWebLayout("unified", 10_000, column)).toBe("unified");
     expect(resolveWebLayout("split", 10, column)).toBe("split");
+  });
+
+  // Intent: `auto_split_min_width` moves the page's split threshold exactly as the terminal's.
+  test("splits in auto layout at the session's configured column threshold", () => {
+    const column = 8;
+    expect(resolveWebLayout("auto", 100 * column, column, 100)).toBe("split");
+    expect(resolveWebLayout("auto", 100 * column - 1, column, 100)).toBe("unified");
+    expect(resolveWebLayout("auto", 100 * column, column)).toBe("unified");
   });
 
   test("hides the sidebar by default on tight viewports", () => {
@@ -57,6 +66,8 @@ const SESSION = {
   layout: "unified",
   wrapLines: true,
   lineNumbers: false,
+  tabWidth: 8,
+  autoSplitMinWidth: 120,
   sidebar: "auto",
 } as const;
 
@@ -89,8 +100,47 @@ describe("web view overrides over session defaults", () => {
       layout: "unified",
       wrapLines: true,
       showLineNumbers: false,
+      tabWidth: 8,
+      autoSplitMinWidth: 120,
     });
     expect(resolveWebViewPreferences({}, undefined)).toEqual(DEFAULT_WEB_VIEW_PREFERENCES);
+  });
+
+  // Intent: before the shared state arrives the page starts where the terminal's built-in
+  // defaults would, so the first paint does not jump when the session's values land.
+  test("starts from the terminal's built-in tab width and split threshold", () => {
+    expect(DEFAULT_WEB_VIEW_PREFERENCES.tabWidth).toBe(DEFAULT_TAB_WIDTH);
+    expect(DEFAULT_WEB_VIEW_PREFERENCES.autoSplitMinWidth).toBe(DEFAULT_AUTO_SPLIT_MIN_WIDTH);
+    expect(DEFAULT_WEB_VIEW_PREFERENCES.sidebarOpen).toBeUndefined();
+  });
+
+  // Intent: for each published option, this browser's choice beats the session's default,
+  // which beats the page's own.
+  test("resolves tab width and the split threshold from overrides, then session, then page", () => {
+    const overridden = resolveWebViewPreferences(
+      { tabWidth: 2, autoSplitMinWidth: 90, sidebarOpen: true },
+      SESSION,
+    );
+    expect(overridden).toMatchObject({ tabWidth: 2, autoSplitMinWidth: 90, sidebarOpen: true });
+
+    const session = resolveWebViewPreferences({}, SESSION);
+    expect(session).toMatchObject({ tabWidth: 8, autoSplitMinWidth: 120 });
+
+    const page = resolveWebViewPreferences({}, undefined);
+    expect(page).toMatchObject({
+      tabWidth: DEFAULT_TAB_WIDTH,
+      autoSplitMinWidth: DEFAULT_AUTO_SPLIT_MIN_WIDTH,
+      sidebarOpen: undefined,
+    });
+  });
+
+  test("leaves session sidebar geometry to the responsive policy and retains browser overrides", () => {
+    for (const sidebar of [true, false, "auto"] as const) {
+      expect(resolveWebViewPreferences({}, { ...SESSION, sidebar }).sidebarOpen).toBeUndefined();
+      expect(
+        resolveWebViewPreferences({ sidebarOpen: false }, { ...SESSION, sidebar }).sidebarOpen,
+      ).toBe(false);
+    }
   });
 
   // Intent: one option the reader changed overrides only that option; the rest keep
@@ -101,6 +151,8 @@ describe("web view overrides over session defaults", () => {
       layout: "split",
       wrapLines: true,
       showLineNumbers: false,
+      tabWidth: 8,
+      autoSplitMinWidth: 120,
       sidebarMode: "flat",
     });
   });
@@ -113,6 +165,8 @@ describe("web view overrides over session defaults", () => {
         showLineNumbers: false,
         sidebarWidth: 9_000,
         sidebarMode: "flat",
+        tabWidth: 2,
+        autoSplitMinWidth: 40,
       }),
     );
 
