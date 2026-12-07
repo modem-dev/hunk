@@ -7,6 +7,13 @@
     <language>en</language>
     <atom:link href="https://hunk.dev/changelog/rss.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Hunk 0.26.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.26/#v0-26-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.26/#v0-26-0-beta-0</guid>
+      <pubDate>Mon, 07 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.26 opens local and GitHub diffs in a browser with keyboard navigation, threaded notes, and viewed-file progress, and keeps Hunk's diff rendering visible while you stage in LazyGit.</description>
+    </item>
+    <item>
       <title>Hunk 0.25</title>
       <link>https://hunk.dev/changelog/0.25/</link>
       <guid isPermaLink="true">https://hunk.dev/changelog/0.25/</guid>
