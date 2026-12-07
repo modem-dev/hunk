@@ -1,4 +1,13 @@
 {
+  "0.26": {
+    "summary": "Hunk 0.26 opens local and GitHub diffs in a browser with keyboard navigation, threaded notes, and viewed-file progress, and keeps Hunk's diff rendering visible while you stage in LazyGit.",
+    "tagline": "Review in your browser, stage in LazyGit",
+    "links": [
+      { "label": "Browser review", "href": "/docs/workflows/browser-review/" },
+      { "label": "Git pager and difftool", "href": "/docs/workflows/git-pager-and-difftool/" },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" }
+    ]
+  },
   "0.25": {
     "summary": "Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a preview-and-confirm feedback form, while making patch parsing and everyday review interactions more resilient.",
     "tagline": "Preview images, review enterprise code, share feedback",

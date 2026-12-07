@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.26.0-beta.0
+
+### Minor Changes
+
+- [#1309](https://github.com/modem-dev/hunk/pull/1309) [`97e667f`](https://github.com/modem-dev/hunk/commit/97e667f8472af2bee3f5b13a875bf58d769af39b) - Review in your browser: `hunk diff --web` (also `show`, `stash show`, `patch`, and `difftool`) opens the review in a local page with the terminal's stream, keys, and themes, and `hunk session open` or **File → Open in browser** opens a running terminal review there. The page adds mouse line-range notes, a command palette, go to file, viewed files with progress, an overview and notes panel, a minimap, image comparisons, and rendered Markdown, and it is served only on your machine's loopback address, so nothing leaves it.
+
+- [#1293](https://github.com/modem-dev/hunk/pull/1293) [`3a9e016`](https://github.com/modem-dev/hunk/commit/3a9e01614d1a006beb75b364a85a3943249a7678) - Add `Y` (`hunk.review.copySelectedHunk`, also under File → Copy selected hunk) to copy the selected hunk's raw diff text to the clipboard.
+
+  `Y` is now a built-in key, so an extension command that binds `Y` has that chord refused at load; its other chords and menu entry keep working. Rebind the extension command, or move `hunk.review.copySelectedHunk` off `Y` in your keybindings to free the key.
+
+- [#1341](https://github.com/modem-dev/hunk/pull/1341) [`89f8cb7`](https://github.com/modem-dev/hunk/commit/89f8cb791e611f08702a151d4e12465a0427de0c) - `hunk pager` now tags its static output with [OSC 1717 diff line metadata](https://github.com/stefanhaller/diff-line-metadata-spec) when the host asks for it through the `OSC1717` environment variable, so LazyGit 0.66+ keeps Hunk's rendering while you stage hunks and lines from its diff panel instead of falling back to Git's plain diff. Output without that variable is unchanged.
+
+- [#1192](https://github.com/modem-dev/hunk/pull/1192) [`e10445d`](https://github.com/modem-dev/hunk/commit/e10445def39e2680c23788a6ca524c8cc25c2fca) - Add `HUNK_RUNTIME_DIR` as an override for session runtime state and credentials, ahead of `XDG_RUNTIME_DIR`.
+
+### Patch Changes
+
+- [#1357](https://github.com/modem-dev/hunk/pull/1357) [`659f331`](https://github.com/modem-dev/hunk/commit/659f33129d0724a871f5411313206cf168ab9eb7) - `hunk gh pr`, `hunk gh commit`, and `hunk gh compare` accept `--web`, `--no-open`, and `--no-watch`, so a GitHub pull request, commit, or comparison opens in the browser review like a local diff.
+
+- [#1311](https://github.com/modem-dev/hunk/pull/1311) [`f394a00`](https://github.com/modem-dev/hunk/commit/f394a0094733706783b0803530a5e39cd0b56553) - Short non-diff output such as `jj status` now prints and exits when Hunk is jj's pager, instead of holding the screen in `less`. When Hunk falls back to `less` for plain text and `LESS` is unset, it now sets `LESS=FRX`, the same default Git uses.
+
+- [#1351](https://github.com/modem-dev/hunk/pull/1351) [`6eea614`](https://github.com/modem-dev/hunk/commit/6eea614ae537a3f6592c3ada5695d78afebaa65b) - A review too large for the session daemon now shows "Session daemon rejected this review" in the terminal instead of silently resending it, and a browser review exits with its file count and a `-- <pathspec>` hint instead of printing a link that never loads.
+
+- [#1314](https://github.com/modem-dev/hunk/pull/1314) [`60e7b3f`](https://github.com/modem-dev/hunk/commit/60e7b3fac429b2ad420b2c9862a88ec063da34c1) - Keep each file's patch text intact in plain unified diffs (without `diff --git` headers) when a hunk removes a line starting with `--` next to an added line starting with `++`, so in-diff search and per-file patch exports no longer lose or misattribute lines.
+
+- [#1328](https://github.com/modem-dev/hunk/pull/1328) [`995af56`](https://github.com/modem-dev/hunk/commit/995af56a22c5199e120022418a21ee446f9b0023) - Restore the breathing row above the commit and PR summary pane and draw a single divider between it and the diff, instead of two.
+
+- [#1309](https://github.com/modem-dev/hunk/pull/1309) [`97e667f`](https://github.com/modem-dev/hunk/commit/97e667f8472af2bee3f5b13a875bf58d769af39b) - Fix review reloads and hunk navigation: a watched review with `--agent-context` outside the repository keeps updating, a review keeps following file edits after `hunk session reload`, and next/previous hunk from a file with no hunks moves to the nearest hunk instead of jumping to the edge of the review.
+
+- [#1353](https://github.com/modem-dev/hunk/pull/1353) [`555be5a`](https://github.com/modem-dev/hunk/commit/555be5a18d1bd3e6fb54cc21d2a77be6de658be0) - `hunk diff --web` now also stops on SIGQUIT (Ctrl+\), as the terminal review does.
+
+- [#1350](https://github.com/modem-dev/hunk/pull/1350) [`1882b7b`](https://github.com/modem-dev/hunk/commit/1882b7b6e8630ed71cd41a6a7d022d45a1617c66) - Read a symlink in the working tree as its link target text, as Git records it, so rendered Markdown, image previews, and expanded context never show the contents of the file a symlink points to.
+
+- [#1329](https://github.com/modem-dev/hunk/pull/1329) [`1a6af60`](https://github.com/modem-dev/hunk/commit/1a6af60ee56048c0ccec67222d5cb8ed5864e302) - The browser review page now reserves its accent color for your position and focus, so pressed toggles, checked segments, resting note cards, and the minimap viewport use a neutral "on" style instead.
+
+- [#1334](https://github.com/modem-dev/hunk/pull/1334) [`9bc163a`](https://github.com/modem-dev/hunk/commit/9bc163a83cf97593d1846a3d736fe1ad111c0dc2) - The browser review page's file headers dim the directory so the file name reads first, say what kind of change a file is in a quiet chip ("new", "renamed, no content changes", "binary", "too large") instead of a body sentence, hide `+0 −0`, fold any file from a chevron (viewed files start folded, with no extra row), copy the file's path from a button shown on hover, and draw the Viewed checkbox as a bordered control that turns green when checked.
+
+- [#1356](https://github.com/modem-dev/hunk/pull/1356) [`9698058`](https://github.com/modem-dev/hunk/commit/969805846e7a2b95eb4b0162a1c76bf996ab36e5) - The browser review's empty states now match the terminal: a filter that matches nothing says "No files match the current filter." and offers a **Clear filter** button, and a review with no files says "No changes to review."
+
+- [#1347](https://github.com/modem-dev/hunk/pull/1347) [`2a34420`](https://github.com/modem-dev/hunk/commit/2a344203ec5b41806dd335e9872f5ba718207f34) - The browser review page's "unchanged lines" rows now span the diff instead of widening the line-number gutter to fit their label.
+
+- [#1358](https://github.com/modem-dev/hunk/pull/1358) [`015d39b`](https://github.com/modem-dev/hunk/commit/015d39bf325cdaece3074a357785bb242e15b4c2) - The browser review now shows bidirectional control and invisible Unicode characters as visible code-point markers in code, file names, notes, and Markdown, and warns on files that contain them, so a "Trojan Source" line or a file named to fake its extension can no longer look like something it is not.
+
+- [#1354](https://github.com/modem-dev/hunk/pull/1354) [`70c505a`](https://github.com/modem-dev/hunk/commit/70c505a4c8de5990a0b09826609e4467d85c3ad6) - Load the files a browser review is showing, or was just asked to jump to, before the rest of a large review, and keep a jumped-to file in place while the others arrive.
+
+- [#1349](https://github.com/modem-dev/hunk/pull/1349) [`eb84f74`](https://github.com/modem-dev/hunk/commit/eb84f749c02b0666311fa2077f38ae50a6bc508e) - Make `{` and `}` in the browser review activate the hunk's first note, so `E`, `R`, and `D` work from the keyboard without clicking the note card.
+
+- [#1333](https://github.com/modem-dev/hunk/pull/1333) [`d7b2857`](https://github.com/modem-dev/hunk/commit/d7b2857bd26dffbadb728a91f65d87a692ceeea1) - The browser review page draws each note thread as one card with an avatar, author, and role per message, names lines in words ("line 13", "lines 14–16"), turns Reply, Edit, and Delete into icon buttons with a "Reply…" row at the foot of each thread, and rings the active note in the accent color.
+
+- [#1352](https://github.com/modem-dev/hunk/pull/1352) [`f60e5be`](https://github.com/modem-dev/hunk/commit/f60e5be5bb430ec54419b08f7747981e476c53a8) - `hunk --web` now honors `--sidebar`/`--no-sidebar`, `theme = "auto"` (following the browser's light or dark scheme), and a config `watch = false`, and the top-level help lists `--web` and `--no-open`.
+
+- [#1332](https://github.com/modem-dev/hunk/pull/1332) [`55611fc`](https://github.com/modem-dev/hunk/commit/55611fc94b1f9b8b9b1c3e34c5701cd52f9721b5) - The browser review minimap is now a slim strip of faint file blocks with thin change ticks, and viewed files fade back.
+
+- [#1355](https://github.com/modem-dev/hunk/pull/1355) [`f5de530`](https://github.com/modem-dev/hunk/commit/f5de5300a3a9447dde77d75075be02b428a7bc93) - Fix the browser review losing or misapplying keys pressed in quick succession: `]`, `.`, and the other navigation keys pressed right after `g`, Space, or another hunk jump now land exactly where the same keys pressed slowly do.
+
+- [#1331](https://github.com/modem-dev/hunk/pull/1331) [`efaaea5`](https://github.com/modem-dev/hunk/commit/efaaea521e71498f7fed38629aff78ec79be4d8f) - The browser review page now groups digits in line counts, sorts the empty command palette into category sections with key-cap shortcuts, draws one "unchanged lines" row in split view, and uses icons instead of text glyphs for its close buttons and disclosure arrows.
+
+- [#1337](https://github.com/modem-dev/hunk/pull/1337) [`57a90b4`](https://github.com/modem-dev/hunk/commit/57a90b47ca3a581af1f0b88cf9ebae46144e91fd) - The browser review page now has a review bar along the bottom with viewed progress, a "Next unviewed" button, key hints that follow your `[keybindings]`, the note count, and a button that copies every visible note as Markdown for an agent or issue.
+
+- [#1335](https://github.com/modem-dev/hunk/pull/1335) [`4ad8d40`](https://github.com/modem-dev/hunk/commit/4ad8d400fb3746c6cb0492db512f001e9ede31e6) - The browser review page's files sidebar now shows review state at a glance: note counts as a comment icon, viewed files dimmed with a check, a refresh mark on files changed since they were viewed, viewed counts on folders, and the file count and an icon Tree / Flat switch in its header.
+
+- [#1336](https://github.com/modem-dev/hunk/pull/1336) [`de281ef`](https://github.com/modem-dev/hunk/commit/de281ef3b370330cd9f5e78146e6d99a84b52044) - The browser review page now opens with a one-line summary above the review (size, what most of the changes are, and file roles) and its side panel starts closed until you open it, on Notes when the review has notes; the Overview tab also drops empty rows and says what "Meaningful" leaves out.
+
+- [#1330](https://github.com/modem-dev/hunk/pull/1330) [`673bb93`](https://github.com/modem-dev/hunk/commit/673bb933d33cc13bc084dedf603fd244507f64fd) - The browser review page's toolbar is now one compact row of icon controls that stays on one line in narrow windows, with wrapping, line numbers, agent notes, hidden viewed files, and the theme moved into a new View menu and a Commands button that opens the command palette.
+
 ## 0.25.0
 
 ### Minor Changes
