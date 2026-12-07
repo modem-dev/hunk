@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { blendHex } from "../../lib/color";
-import type { AppTheme } from "../../themes";
+import { TRANSPARENT_BACKGROUND, type AppTheme } from "../../themes";
 
 const HIDE_DELAY_MS = 2000;
 const SCROLLBAR_WIDTH = 1;
@@ -18,14 +18,17 @@ const MIN_THUMB_HEIGHT = 2;
 const IDLE_THUMB_ACCENT_MIX = 0.45;
 
 /**
- * Blend the accent into the pane for an idle thumb.
+ * Blend the accent into the surface behind the idle thumb.
  *
  * A foreground token such as `muted` reads as a bright stripe, while
  * `accentMuted` can disappear into the track on some themes. The blend keeps
- * the scrollbar tinted but lets the dragged accent stand out.
+ * the scrollbar tinted but lets the dragged accent stand out. A transparent
+ * pane has no color of its own — the color helper reads the sentinel as black —
+ * so the thumb blends into the painted track instead and stays distinct from it.
  */
 export function idleScrollbarThumbColor(theme: AppTheme) {
-  return blendHex(theme.accent, theme.panel, IDLE_THUMB_ACCENT_MIX);
+  const surface = theme.panel === TRANSPARENT_BACKGROUND ? theme.border : theme.panel;
+  return blendHex(theme.accent, surface, IDLE_THUMB_ACCENT_MIX);
 }
 
 export interface VerticalScrollbarScheduler {

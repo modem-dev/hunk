@@ -5,7 +5,8 @@ import { act, createRef } from "react";
 import { capturedTestColorToHex } from "../../../../../../test/helpers/test-color-helpers";
 import type { AppBootstrap } from "../../../core/bootstrap";
 import type { DiffFile } from "../../../core/changeset/model";
-import { resolveTheme } from "../../themes";
+import { blendHex, hexColorDistance } from "../../lib/color";
+import { TRANSPARENT_BACKGROUND, resolveTheme, withTransparentSurfaces } from "../../themes";
 import {
   VerticalScrollbar,
   idleScrollbarThumbColor,
@@ -465,6 +466,51 @@ describe("Vertical scrollbar", () => {
         await setup.mockMouse.release(1, 0);
       });
       await flush(setup);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("keeps the idle thumb distinct from the track on a transparent surface", () => {
+    const transparentTheme = withTransparentSurfaces(resolveTheme("laserwave", null));
+    const opaqueTheme = resolveTheme("laserwave", null);
+    const idleThumb = idleScrollbarThumbColor(transparentTheme);
+
+    // With no pane color to blend into, the accent used to fall back to black and left the thumb
+    // within a hair of the painted track on dark themes such as Laserwave.
+    expect(transparentTheme.panel).toBe(TRANSPARENT_BACKGROUND);
+    expect(idleThumb).not.toBe(blendHex(transparentTheme.accent, "#000000", 0.45));
+    expect(hexColorDistance(idleThumb, transparentTheme.border)).toBeGreaterThanOrEqual(
+      hexColorDistance(blendHex(opaqueTheme.accent, opaqueTheme.panel, 0.45), opaqueTheme.border),
+    );
+  });
+
+  test("paints the idle thumb against the visible track on a transparent surface", async () => {
+    const theme = withTransparentSurfaces(resolveTheme("laserwave", null));
+    const handle = createRef<VerticalScrollbarHandle>();
+    const { scrollRef } = createTestScrollRef();
+    const setup = await testRender(
+      <VerticalScrollbar
+        ref={handle}
+        scrollRef={scrollRef}
+        contentHeight={40}
+        theme={theme}
+        height={10}
+      />,
+      { width: 2, height: 10 },
+    );
+
+    try {
+      await flush(setup);
+      await act(async () => {
+        handle.current?.show();
+      });
+      await flush(setup);
+
+      expect(frameHasBackground(setup, idleScrollbarThumbColor(theme))).toBe(true);
+      expect(frameHasBackground(setup, blendHex(theme.accent, "#000000", 0.45))).toBe(false);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
