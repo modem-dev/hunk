@@ -49,7 +49,7 @@ const INTRO = [
   "",
   "Hunk is an interactive terminal diff viewer that can also serve a review to a browser page. The TUI and the page are for the user -- do NOT run `hunk diff`, `hunk show`, or other interactive commands directly. Use `hunk session *` CLI commands to inspect and control live sessions through the local daemon.",
   "",
-  "If no session exists, ask the user to launch Hunk in their terminal (or in the browser) first.",
+  "If no session exists, ask the user to launch Hunk in their terminal (or in the browser) first. If you cannot reach the local daemon with your current permissions, tell the user that live controls are unavailable and offer to review the diff without them.",
 ];
 
 const WORKFLOW = [
