@@ -7,7 +7,7 @@ description: Interacts with live Hunk diff review sessions via CLI. Inspects rev
 
 Hunk is an interactive terminal diff viewer that can also serve a review to a browser page. The TUI and the page are for the user -- do NOT run `hunk diff`, `hunk show`, or other interactive commands directly. Use `hunk session *` CLI commands to inspect and control live sessions through the local daemon.
 
-If no session exists, ask the user to launch Hunk in their terminal (or in the browser) first.
+If no session exists, ask the user to launch Hunk in their terminal (or in the browser) first. If you cannot reach the local daemon with your current permissions, tell the user that live controls are unavailable and offer to review the diff without them.
 
 ## Workflow
 
@@ -225,7 +225,7 @@ Guidelines:
 ## Common errors
 
 - **"No diff file matches ..."** -- the file is not in the loaded review. Check `context`, then `reload` if needed.
-- **"No active Hunk sessions"** -- if Hunk is visibly running, localhost may be blocked by the agent sandbox; retry with network/sandbox escalation. Otherwise ask the user to open Hunk.
+- **"No active Hunk sessions"** -- ask the user to open Hunk if it is not running. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.
 - **"Multiple active sessions match"** -- pass `<session-id>` explicitly.
 - **"No active session matches session path ..."** -- for advanced split-path reloads, verify the live window `Path` via `hunk session get` or `list`, then use `--session-path`.
 - **"Pass the replacement Hunk command after `--`"** -- include `--` before the nested `diff` / `show` command.
