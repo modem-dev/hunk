@@ -45,6 +45,23 @@ describe("compileCommand", () => {
     );
   });
 
+  test("embeds the browser archive without treating it as a code entrypoint", () => {
+    const archive = path.join("build assets", "hunk-web-assets.bin");
+    const command = compileCommand({ ...base, target: null, embeddedFiles: [archive] });
+
+    expect(command).toEqual([
+      "/opt/bun",
+      "build",
+      "--compile",
+      "--no-compile-autoload-bunfig",
+      `--asset=${archive}`,
+      path.join("/src", "main.tsx"),
+      path.join("/src", "highlightWorkerEntry.ts"),
+      "--outfile",
+      "/dist/hunk",
+    ]);
+  });
+
   test("embeds a caller-supplied runtime instead of downloading the target", () => {
     const command = compileCommand({
       ...base,
