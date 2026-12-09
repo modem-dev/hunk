@@ -126,6 +126,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    env:
+      HUNK_TEST_EXECUTABLE: ${{ github.workspace }}/dist/hunk
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,11 +150,14 @@ jobs:
         # ubuntu-latest already carries Chromium's system libraries, so only the browser is fetched.
         run: bunx playwright install chromium
 
-      - name: Build browser review page
-        run: bun run build:web
+      - name: Build standalone Hunk with browser assets
+        run: bun run build:bin
+
+      - name: Verify syntax highlighting in the standalone binary
+        run: bun test ./test/pty/highlighting.test.ts
 
       - name: Browser review page tests
-        run: bun run test:web
+        run: bunx --no-install playwright test --config test/web/playwright.config.ts
 
   tty-smoke:
     name: Terminal smoke tests

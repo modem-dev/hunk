@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,8 +50,23 @@ function visibleWorkerLineIndexes(snapshot: string) {
   return Array.from(snapshot.matchAll(/workerLine(\d+)/g), (match) => Number(match[1]));
 }
 
+/** Wait for GitHub Dark Default's keyword color, not just the diff line tint. */
+async function waitForTypeScriptKeyword(
+  session: Awaited<ReturnType<typeof harness.launchHunk>>,
+  keyword: string,
+) {
+  let keywords = "";
+  for (let iteration = 0; iteration < 200; iteration += 1) {
+    await session.waitIdle({ timeout: 50 });
+    keywords = await session.text({ immediate: true, only: { foreground: "#ff7b72" } });
+    if (keywords.includes(keyword)) break;
+  }
+
+  expect(keywords).toContain(keyword);
+}
+
 describe("PTY syntax highlighting", () => {
-  test("highlights a small diff using the main-thread WASM engine", async () => {
+  test("highlights TypeScript syntax in a small diff", async () => {
     const fixture = createHighlightTestFiles(2);
     try {
       const session = await harness.launchHunk({
@@ -69,16 +85,34 @@ describe("PTY syntax highlighting", () => {
         rows: 24,
       });
       await session.waitForText("export const workerLine0 = 0;");
-      let keywords = "";
-      for (let iteration = 0; iteration < 200; iteration += 1) {
-        await session.waitIdle({ timeout: 50 });
-        keywords = await session.text({ immediate: true, only: { foreground: "#ff7b72" } });
-        if (keywords.includes("export")) break;
-      }
-      expect(keywords).toContain("export");
+      await waitForTypeScriptKeyword(session, "export");
       session.close();
     } finally {
       rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("highlights TypeScript syntax in a commit shown with hunk show", async () => {
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "value.ts",
+        before: "export const value = 1;\n",
+        after: "export const value = 2;\n",
+      },
+    ]);
+    execFileSync("git", ["commit", "-qam", "update value"], { cwd: fixture.dir });
+    const session = await harness.launchHunk({
+      args: ["show", "--theme", "github-dark-default"],
+      cwd: fixture.dir,
+      cols: 110,
+      rows: 25,
+    });
+
+    try {
+      await session.waitForText("export const value = 2;");
+      await waitForTypeScriptKeyword(session, "export");
+    } finally {
+      session.close();
     }
   });
 
@@ -97,13 +131,7 @@ describe("PTY syntax highlighting", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       const atFirstPaint = await timeKeyAnswer(session, "pagedown", fixture.belowFoldText);
 
-      let keywords = "";
-      for (let iteration = 0; iteration < 200; iteration += 1) {
-        await session.waitIdle({ timeout: 50 });
-        keywords = await session.text({ immediate: true, only: { foreground: "#ff7b72" } });
-        if (keywords.includes("return")) break;
-      }
-      expect(keywords).toContain("return");
+      await waitForTypeScriptKeyword(session, "return");
 
       // The settled answer calibrates the budget; inline compilation held the first 4-15x longer.
       const settled = await timeKeyAnswer(session, "pageup", fixture.firstPaintText);

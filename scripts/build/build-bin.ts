@@ -89,10 +89,7 @@ export interface CompileCommandOptions {
   runtimeExecutable?: string | null;
   sourceRoot: string;
   outfile: string;
-  /**
-   * Non-code files to embed verbatim, such as the browser review page archive. The binary
-   * reads them back through `Bun.embeddedFiles`.
-   */
+  /** Non-code assets the compiled binary reads back through `Bun.embeddedFiles`. */
   embeddedFiles?: readonly string[];
 }
 
@@ -112,8 +109,9 @@ export function compileCommand({
     "--no-compile-autoload-bunfig",
     ...(target ? [`--target=${target}`] : []),
     ...(runtimeExecutable ? [`--compile-executable-path=${runtimeExecutable}`] : []),
+    // Assets outside sourceRoot must not change Bun's root for the compiled worker entrypoint.
+    ...embeddedFiles.map((file) => `--asset=${file}`),
     ...COMPILE_ENTRYPOINTS.map((entrypoint) => path.join(sourceRoot, entrypoint)),
-    ...embeddedFiles,
     "--outfile",
     outfile,
   ];
