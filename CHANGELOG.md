@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0-beta.1
+
+### Patch Changes
+
+- [#1388](https://github.com/modem-dev/hunk/pull/1388) [`924f95a`](https://github.com/modem-dev/hunk/commit/924f95a1fec4d554ce61abae61e3a75333820809) - Update the Hunk review skill to fall back to reviewing the diff without live controls when the agent cannot reach the local daemon, rather than asking for broader permissions.
+
+- [#1387](https://github.com/modem-dev/hunk/pull/1387) [`56ed087`](https://github.com/modem-dev/hunk/commit/56ed087e0d9ea3ea98860b5121cbe0c268d4186e) - Restore terminal syntax highlighting in compiled Hunk binaries while keeping browser review available from the same executable.
+
 ## 0.26.0-beta.0
 
 ### Minor Changes
