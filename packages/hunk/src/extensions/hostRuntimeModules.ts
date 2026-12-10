@@ -37,10 +37,12 @@ import { rewriteModuleSpecifiers, type ModuleSpecifierKind } from "./moduleSpeci
 const HOST_MODULE_LOADERS: Record<string, () => Promise<object>> = {
   react: () => import("react"),
   "react/jsx-runtime": () => import("react/jsx-runtime"),
-  "react/jsx-dev-runtime": () => import("react/jsx-dev-runtime"),
+  // Extensions prebuilt with a development JSX transform call `jsxDEV`, which production React
+  // leaves undefined; both development runtimes resolve to the host's working factory.
+  "react/jsx-dev-runtime": () => import("../lib/reactJsxDevRuntime"),
   "@opentui/react": () => import("@opentui/react"),
   "@opentui/react/jsx-runtime": () => import("@opentui/react/jsx-runtime"),
-  "@opentui/react/jsx-dev-runtime": () => import("@opentui/react/jsx-dev-runtime"),
+  "@opentui/react/jsx-dev-runtime": () => import("../lib/reactJsxDevRuntime"),
   "@opentui/core": () => import("@opentui/core"),
   "hunkdiff/extension": () => import("../extension-api"),
 };

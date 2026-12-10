@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { productionDefineArgs } from "../../scripts/build/production-define";
 import {
   createTestOptionalPackageExtension,
   createTestPackageExtension,
@@ -18,6 +19,8 @@ beforeAll(() => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      // Match the release bundle, whose production React changes what host modules export.
+      ...productionDefineArgs(),
       join(import.meta.dir, "fixtures", "compiled-extension-imports.ts"),
       "--outfile",
       executable,
@@ -75,6 +78,32 @@ test("defers optional import and require failures until execution without bypass
     hostReact: true,
   });
 });
+
+test.each(["react/jsx-dev-runtime", "@opentui/react/jsx-dev-runtime"])(
+  "gives extensions compiled for development a working jsxDEV from %s",
+  (specifier) => {
+    // A bundler's default JSX transform emits these calls; production React exports no `jsxDEV`.
+    const entry = join(root, `jsx-dev-${specifier.replace(/\W/g, "-")}.js`);
+    writeFileSync(
+      entry,
+      [
+        `import { Fragment, jsxDEV } from ${JSON.stringify(specifier)};`,
+        `const row = jsxDEV("box", { children: "row" }, "row-key", false, undefined, undefined);`,
+        `const list = jsxDEV(Fragment, { children: ["a", "b"] }, undefined, true, undefined, undefined);`,
+        `export default { type: row.type, key: row.key, children: row.props.children, list: list.props.children };`,
+        "",
+      ].join("\n"),
+    );
+    const proc = Bun.spawnSync([executable, entry], { stdout: "pipe", stderr: "pipe" });
+
+    expect(proc.stderr.toString()).toBe("");
+    expect(proc.exitCode).toBe(0);
+    expect(JSON.parse(proc.stdout.toString())).toEqual({
+      result: { type: "box", key: "row-key", children: "row", list: ["a", "b"] },
+      hostReact: false,
+    });
+  },
+);
 
 test("preserves native CommonJS package format outside the extension source root", () => {
   const proc = Bun.spawnSync([executable, join(root, "src", "native.ts")], {

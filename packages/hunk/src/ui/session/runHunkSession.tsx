@@ -12,6 +12,7 @@ import {
   type TerminalDisconnectSupport,
   type TerminalInputEvents,
 } from "../../core/process/terminal";
+import { installJsxDevRuntimeFallback } from "../../lib/reactJsxDevRuntime";
 import { disposeHighlightWorker } from "../diff/worker";
 
 type Renderer = Awaited<ReturnType<typeof createCliRenderer>>;
@@ -144,6 +145,8 @@ export async function runHunkSession(
       openConsoleOnError: true,
       onDestroy: notifyRendererDestroy,
     });
+    // OpenTUI's root error boundary paints an uncaught render error through `jsxDEV`.
+    installJsxDevRuntimeFallback();
     root = createReactRoot(renderer);
     interrupt = installInterrupt(renderer, () => requestQuit(options.interruptExitCode));
     suspend = installSuspend(renderer);
