@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   HunkExtensionUserError,
   type ExtensionVcsDiffInput,
@@ -7,7 +7,7 @@ import {
   type ExtensionVcsStashShowInput,
 } from "hunkdiff/extension";
 import { LARGE_DIFF_FILE_MAX_BYTES, LARGE_DIFF_FILE_MAX_LINES } from "@hunk/vcs/large-file";
-import { normalizePathForOS } from "@hunk/vcs/path";
+import { normalizePathForOS, resolveCanonicalPath } from "@hunk/vcs/path";
 import { describeDiffRange, describeDiffTargets } from "@hunk/vcs/diff-target";
 import { CommandOutputLimitError, runAbortableCommand } from "@hunk/vcs/async-process";
 
@@ -206,6 +206,25 @@ export interface GitNumstatFile {
   path: string;
   additions: number;
   deletions: number;
+}
+
+/** Map names from Git's diff output back to the repository root for pathspecs and file reads. */
+export async function resolveGitDiffPathPrefix(
+  input: ExtensionVcsDiffInput,
+  repoRoot: string,
+  { cwd = process.cwd(), gitExecutable, signal }: Omit<RunGitTextOptions, "input" | "args">,
+) {
+  const prefix = relative(repoRoot, resolveCanonicalPath(cwd));
+  if (!prefix) return "";
+
+  const setting = await runGitTextAsync({
+    input,
+    args: ["config", "--type=bool", "--default=false", "--get", "diff.relative"],
+    cwd,
+    gitExecutable,
+    signal,
+  });
+  return setting.trim() === "true" ? prefix.split(sep).join("/") + "/" : "";
 }
 
 /** Parse `git diff --numstat -z` output for normal path entries. */

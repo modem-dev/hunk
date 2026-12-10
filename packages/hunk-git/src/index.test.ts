@@ -183,6 +183,37 @@ describe("GitVcsAdapter", () => {
     }
   });
 
+  test("excludes oversized patches when Git reports paths relative to a subdirectory", async () => {
+    const repo = createTempRepo("hunk-git-relative-large-");
+    const cwd = join(repo, "nested");
+    mkdirSync(cwd);
+    git(repo, "config", "diff.relative", "true");
+    for (const name of ["many-lines.txt", "one-line[1].txt", "small.txt"]) {
+      writeFileSync(join(cwd, name), "before\n");
+    }
+    writeFileSync(join(repo, "outside.txt"), "before\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "baseline");
+
+    writeFileSync(join(cwd, "many-lines.txt"), "line\n".repeat(21_000));
+    writeFileSync(join(cwd, "one-line[1].txt"), "x".repeat(1_100_000));
+    writeFileSync(join(cwd, "small.txt"), "visible change\n");
+    writeFileSync(join(repo, "outside.txt"), "line\n".repeat(21_000));
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      { kind: "vcs", staged: false, options: {} },
+      { cwd },
+    );
+    expect(result.patchText.match(/^diff --git .*$/gm)).toEqual([
+      "diff --git a/small.txt b/small.txt",
+    ]);
+    expect(result.patchText).toContain("+visible change");
+    expect(result.extraFiles).toMatchObject([
+      { path: "many-lines.txt", reason: "too-large" },
+      { path: "one-line[1].txt", reason: "too-large" },
+    ]);
+  });
+
   test("loads working-tree diffs with untracked files through the neutral operation", async () => {
     const repo = createTempRepo("hunk-git-adapter-diff-");
     writeFileSync(join(repo, "tracked.txt"), "old\n");
