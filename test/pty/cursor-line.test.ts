@@ -304,6 +304,30 @@ describe("PTY current line", () => {
     }
   });
 
+  test("a step right after hunk navigation moves from the hunk it landed on", async () => {
+    const fixture = harness.createMultiHunkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+      cols: 104,
+      rows: 12,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await session.waitIdle({ timeout: 300 });
+
+      // One chunk drains both presses before React commits the hunk move.
+      await session.writeRaw("]j");
+      await session.waitIdle({ timeout: 800 });
+
+      const after = await session.text({ immediate: true });
+      expect(after).toContain("line60 = 6000");
+      expect(after).not.toContain("line1 = 100");
+    } finally {
+      session.close();
+    }
+  });
+
   test("stepping reaches the lines an expanded gap reveals", async () => {
     const fixture = harness.createExpandableContextFilePair();
     const session = await harness.launchHunk({

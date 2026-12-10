@@ -904,13 +904,21 @@ export function useTerminalReview({
         reveal: target.reveal,
         ...(target.activeNoteId ? { activeNoteId: target.activeNoteId } : {}),
       });
+      // A step drained in the same input chunk reads the cursor before the reconcile effect runs.
+      applyLineCursor(
+        firstLineCursorInHunk(
+          lineCursorsRef.current,
+          fileByKey.get(target.fileKey)?.id,
+          target.hunkIndex,
+        ),
+      );
       return {
         type: "selection/changed" as const,
         fileKey: target.fileKey,
         hunkIndex: target.hunkIndex,
       };
     },
-    [host, projectedNavigation, runIntent, store],
+    [applyLineCursor, fileByKey, host, projectedNavigation, runIntent, store],
   );
 
   /**
