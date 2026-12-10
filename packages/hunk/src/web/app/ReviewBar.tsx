@@ -72,7 +72,15 @@ function copyTitle(noteCount: number, agentNotesHidden: boolean) {
 export function ReviewBar(props: ReviewBarProps) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const copyLabel =
-    copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy notes for agent";
+    copied === "copied" ? (
+      "Copied"
+    ) : copied === "failed" ? (
+      "Copy failed"
+    ) : (
+      <>
+        Copy notes<span className="bar-copy-detail"> for agent</span>
+      </>
+    );
   const noteWord = props.noteCount === 1 ? "note" : "notes";
 
   return (
@@ -86,7 +94,9 @@ export function ReviewBar(props: ReviewBarProps) {
           title={`Open the next file not marked viewed: ${revealReviewHiddenText(props.next.path)}`}
           onClick={props.next.onOpen}
         >
-          <span className="bar-next-label">Next unviewed</span>
+          <span className="bar-next-label">
+            Next<span className="bar-next-detail"> unviewed</span>
+          </span>
           <SplitPath path={props.next.path} />
         </button>
       ) : props.progress.total > 0 ? (
