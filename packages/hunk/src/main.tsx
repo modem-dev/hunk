@@ -3,6 +3,8 @@
 import { formatCliError } from "./core/run/errors";
 import { formatDiffLineMetadataHandshake } from "./core/process/diffLineMetadata";
 import { pagePlainText } from "./core/process/pager";
+import { takeProgramResumeToken } from "./core/process/programResume";
+import { startBunChildrenFromProcessEnv } from "./core/process/spawnEnvironment";
 import { writeStdout } from "./core/process/stdout";
 import { prepareStartupPlan } from "./app/startup";
 import { sanitizeTerminalLine, sanitizeTerminalText } from "./lib/terminalText";
@@ -81,6 +83,10 @@ async function createFeedbackConfirm() {
 }
 
 async function main() {
+  // Taken before anything can start a process, so no child of any command inherits the token.
+  // Bun's own spawn calls ignore `process.env` edits, so their default follows the removal too.
+  const programResumeToken = takeProgramResumeToken();
+  if (programResumeToken) startBunChildrenFromProcessEnv();
   const startupPlan = await prepareStartupPlan();
 
   if (startupPlan.kind === "help") {
@@ -290,7 +296,7 @@ async function main() {
   // native library. The shared interactive runner owns the highlighting worker and terminal until
   // the mounted surface acknowledges graceful shutdown.
   const { runInteractiveApp } = await import("./ui/runInteractiveApp");
-  await runInteractiveApp(startupPlan);
+  await runInteractiveApp({ ...startupPlan, programResumeToken });
 }
 
 await main().catch((error) => {

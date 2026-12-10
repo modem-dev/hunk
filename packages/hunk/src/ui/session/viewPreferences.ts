@@ -1,5 +1,8 @@
 import type { AppBootstrap } from "../../core/bootstrap";
-import type { PersistedViewPreferences } from "../../core/run/config";
+import {
+  optionsFromPersistedViewPreferences,
+  type PersistedViewPreferences,
+} from "../../core/run/config";
 
 /** Seed a freshly prepared review from the preferences retained by its routed session. */
 export function applySessionViewPreferences<ExtensionState>(
@@ -12,15 +15,7 @@ export function applySessionViewPreferences<ExtensionState>(
       ...bootstrap.input,
       options: {
         ...bootstrap.input.options,
-        mode: preferences.mode,
-        theme: preferences.theme,
-        lineNumbers: preferences.showLineNumbers,
-        wrapLines: preferences.wrapLines,
-        hunkHeaders: preferences.showHunkHeaders,
-        menuBar: preferences.showMenuBar,
-        agentNotes: preferences.showAgentNotes,
-        copyDecorations: preferences.copyDecorations,
-        cursorLine: preferences.cursorLine,
+        ...optionsFromPersistedViewPreferences(preferences),
       },
     },
     initialMode: preferences.mode,

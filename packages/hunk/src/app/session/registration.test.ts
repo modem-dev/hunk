@@ -51,6 +51,18 @@ function publish(bootstrap: AppBootstrap) {
 describe("session registration", () => {
   // Intent: registration preserves daemon-facing repo, file, and hunk metadata, and
   // advertises the generation's resources instead of embedding patch bodies.
+  test("createSessionRegistration registers a resumed session under the id it had", () => {
+    const bootstrap = createBootstrap();
+    const resumedId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+
+    const resumed = createSessionRegistration(bootstrap, publish(bootstrap), "/repo", resumedId);
+    const fresh = createSessionRegistration(bootstrap, publish(bootstrap), "/repo");
+
+    expect(resumed.sessionId).toBe(resumedId);
+    expect(fresh.sessionId).not.toBe(resumedId);
+    expect(fresh.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   test("createSessionRegistration exports review files with hunks and repo-root selection", () => {
     const registration = createSessionRegistration(createBootstrap(), publish(createBootstrap()));
 

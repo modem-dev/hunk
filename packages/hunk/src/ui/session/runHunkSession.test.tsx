@@ -280,3 +280,164 @@ describe("runHunkSession", () => {
     expect(events).toEqual(["worker"]);
   });
 });
+
+describe("runHunkSession terminal ownership reports", () => {
+  /** Start a session with every quit source captured, and return handles to trigger each. */
+  function startTestSession(options: Partial<Parameters<typeof runHunkSession>[0]> = {}) {
+    const events: string[] = [];
+    const { deps, renderer } = createTestDeps(events);
+    const signalHandlers = new Map<string, () => void>();
+    let interrupt: (() => void) | undefined;
+    let disconnect: (() => void) | undefined;
+    let finish: (() => void) | undefined;
+    deps.onSignal = (signal, listener) => {
+      signalHandlers.set(signal, listener);
+    };
+    deps.installInterrupt = ((_renderer: unknown, onInterrupt: () => void) => {
+      interrupt = onInterrupt;
+      return { dispose: () => undefined };
+    }) as never;
+    deps.installDisconnect = ((_stdin: unknown, onDisconnect: () => void) => {
+      disconnect = onDisconnect;
+      return { dispose: () => undefined };
+    }) as never;
+    const running = runHunkSession(
+      {
+        stdin,
+        stdout,
+        useMouse: true,
+        signals: ["SIGHUP", "SIGTERM", "SIGINT"],
+        render: (context) => {
+          finish = () => context.finish();
+          context.externalQuitSignal.addEventListener("abort", () => context.finish());
+          return null;
+        },
+        ...options,
+      },
+      deps,
+    );
+
+    return {
+      running,
+      renderer,
+      signal: (name: string) => signalHandlers.get(name)?.(),
+      interrupt: () => interrupt?.(),
+      disconnect: () => disconnect?.(),
+      finish: () => finish?.(),
+    };
+  }
+
+  test("names the signal, raw-mode interrupt, or disconnect that asked the session to end", async () => {
+    const causes: unknown[] = [];
+    const onExternalQuit = (cause: unknown) => causes.push(cause);
+
+    const hangup = startTestSession({ onExternalQuit });
+    await Promise.resolve();
+    hangup.signal("SIGHUP");
+    await hangup.running;
+
+    const interrupted = startTestSession({ onExternalQuit });
+    await Promise.resolve();
+    interrupted.interrupt();
+    await interrupted.running;
+
+    const disconnected = startTestSession({ onExternalQuit });
+    await Promise.resolve();
+    disconnected.disconnect();
+    await disconnected.running;
+
+    expect(causes).toEqual([
+      { kind: "signal", signal: "SIGHUP" },
+      { kind: "interrupt" },
+      { kind: "disconnect" },
+    ]);
+  });
+
+  test("reports no external cause when the surface itself quits", async () => {
+    const onExternalQuit = mock(() => undefined);
+    const session = startTestSession({ onExternalQuit });
+    await Promise.resolve();
+
+    session.finish();
+    await session.running;
+
+    expect(onExternalQuit).not.toHaveBeenCalled();
+  });
+
+  test("still ends the session when the quit observer throws", async () => {
+    const session = startTestSession({
+      onExternalQuit: () => {
+        throw new Error("observer failed");
+      },
+    });
+    await Promise.resolve();
+
+    expect(() => session.signal("SIGTERM")).toThrow("observer failed");
+    await session.running;
+  });
+
+  test("reports each renderer resume as the terminal being regained", async () => {
+    const onTerminalRegained = mock(() => undefined);
+    const session = startTestSession({ onTerminalRegained });
+    await Promise.resolve();
+    const resume = session.renderer.resume;
+
+    // Ctrl-Z job control and the editor launcher both end in `renderer.resume()`.
+    session.renderer.suspend();
+    session.renderer.resume();
+    session.renderer.resume();
+
+    expect(onTerminalRegained).toHaveBeenCalledTimes(2);
+    expect(resume).not.toBe(undefined);
+    session.finish();
+    await session.running;
+  });
+
+  test("hands over the renderer's frame-ordered raw writer when the renderer has one", async () => {
+    const written: string[] = [];
+    let rawWriter: ((data: string) => void) | undefined;
+    const events: string[] = [];
+    const { deps, renderer } = createTestDeps(events);
+    (renderer as unknown as { writeOut: (data: string) => void }).writeOut = function (
+      this: unknown,
+      data: string,
+    ) {
+      // The writer must stay bound to the renderer it came from.
+      if (this === renderer) written.push(data);
+    };
+    let finish: (() => void) | undefined;
+    const running = runHunkSession(
+      {
+        stdin,
+        stdout,
+        useMouse: true,
+        signals: [],
+        onRawTerminalWriter: (write) => {
+          rawWriter = write;
+        },
+        render: (context) => {
+          finish = () => context.finish();
+          return null;
+        },
+      },
+      deps,
+    );
+    await Promise.resolve();
+
+    rawWriter?.("\x1b]7577;report\x1b\\");
+
+    expect(written).toEqual(["\x1b]7577;report\x1b\\"]);
+    finish?.();
+    await running;
+  });
+
+  test("offers no raw writer when the renderer exposes none", async () => {
+    const onRawTerminalWriter = mock(() => undefined);
+    const session = startTestSession({ onRawTerminalWriter });
+    await Promise.resolve();
+
+    expect(onRawTerminalWriter).not.toHaveBeenCalled();
+    session.finish();
+    await session.running;
+  });
+});

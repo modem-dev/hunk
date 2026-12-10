@@ -29,13 +29,13 @@ private.
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `packages/hunk/src/app/`            | CLI parsing, startup plans, executable composition, and shared session bootstrap                                      |
 | `packages/hunk/src/app/review/`     | Live review ownership (`ReviewSessionHost`), publication, shared-state projection, and resource caching               |
-| `packages/hunk/src/app/session/`    | Mounted review runtime, registration, bridge, and reload authorization                                                |
+| `packages/hunk/src/app/session/`    | Mounted review runtime, registration, bridge, reload authorization, and terminal-restart resume state                 |
 | `packages/hunk/src/core/`           | Product models, non-rendering runtime primitives, and policy without a narrower owner                                 |
 | `packages/hunk/src/core/changeset/` | Changeset model and acquisition: loaders, per-file construction, sidecars, sources, and hunk formatting               |
 | `packages/hunk/src/core/history/`   | Provider-neutral revision graph and lane planning                                                                     |
 | `packages/hunk/src/core/install/`   | Install channel, release lookup, updater, and installed-version policy                                                |
 | `packages/hunk/src/core/run/`       | Command inputs, layered configuration, command catalog, user-facing errors, paths, and version                        |
-| `packages/hunk/src/core/process/`   | TTY capabilities, pager/stdout, browser opening, job control/relaunch, project-root discovery, app state, and notices |
+| `packages/hunk/src/core/process/`   | TTY capabilities, pager/stdout, browser opening, job control/relaunch, program resume reports, app state, and notices |
 | `packages/hunk/src/core/review/`    | Ordered review document, identities, state, intents, reducer, selectors, and shared derivations                       |
 | `packages/hunk/src/core/theme/`     | Bundled theme metadata, custom-theme rules, and terminal theme detection                                              |
 | `packages/hunk/src/core/watch/`     | Input signatures, observation plans/backends, and refresh coordination                                                |
@@ -130,7 +130,14 @@ user-extension registry authority and retirement. `ReviewReloadCoordinator`
 (`app/session/reloadCoordinator.ts`) owns review reload serialization, shutdown refusal, content
 loading, extension adoption, producer generation advance, and broker publication; `AppHost` drives
 it and keeps the React commit, post-layout event ordering, notices, and live view preferences.
-`core/watch/inputWatch.ts` arms watch mode for one input without React. The browser-facing shared-state
+`core/watch/inputWatch.ts` arms watch mode for one input without React. In a terminal that supports
+the Program Resume Protocol (OSC 7577), `main.tsx` takes the terminal's token out of the environment
+before any process can start (`core/process/programResume.ts`, with `spawnEnvironment.ts` making
+`Bun.spawn` follow), and `runInteractiveApp` creates one `app/session/programResumeSession.ts` for
+the launched review. That session reports `hunk resume <session-id>`, saves the review input and
+`ReviewSessionHost`'s resume capture to `app/session/resumeState.ts`'s per-session file, and decides
+at exit whether the user quit (clear the record, remove the file) or the terminal went away (keep
+both). `app/startup.ts` turns `hunk resume` back into the saved input before the normal app plan runs. The browser-facing shared-state
 snapshot is declared in `session/reviewSharedState.ts` (browser-safe), projected from the host in
 `app/review/sharedState.ts`, materialized by the producer per shared revision, and read by the
 daemon through its verified resource loop for `GET /review-api/<session>/state`. Theme

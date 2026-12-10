@@ -134,6 +134,7 @@ import {
 import { HUNK_FILES_PANE_KEY } from "../extensions/extensionIds";
 import { maxFileHeaderStatsWidth } from "./lib/fileHeader";
 import { setMouseCapture } from "./lib/mouseCapture";
+import type { ReviewResumeBinding } from "../app/session/programResumeSession";
 import { openSelectedFileInEditor } from "./lib/openInEditor";
 import { resolveResponsiveLayout, resolveResponsiveViewport } from "./lib/responsive";
 import type { WorkspaceRefreshRequest } from "./currentReviewRefresh";
@@ -188,6 +189,7 @@ export function App({
   onRequestExtensionReviewReload,
   onWorkspaceWriteCompleted,
   reviewProducer,
+  resume,
   runWorkspaceWrite,
   themeController,
   initialFilePath,
@@ -223,6 +225,8 @@ export function App({
   onWorkspaceWriteCompleted: () => void;
   /** The producer publishing this review's generations, when the host mounted one. */
   reviewProducer?: ReviewProducer;
+  /** Resume bookkeeping for a session a terminal can restart; restores and reports review state. */
+  resume?: ReviewResumeBinding;
   /** Start and track one irreversible write, or refuse it once graceful shutdown begins. */
   runWorkspaceWrite: WorkspaceWriteRunner;
   /** Session-owned committed theme state shared across routed surfaces. */
@@ -283,6 +287,18 @@ export function App({
     const file = reviewFiles.find((file) => file.path === initialFilePath);
     if (file) review.selectFile(file.id, { alignFileHeaderTop: true });
   }, [initialFilePath, reviewFiles, review.selectFile]);
+  // A session a terminal resumed gets its saved selection and notes back in the first review that
+  // mounts. Every mounted review then reports its state, so the next restart restores it too. The
+  // restore runs before the subscription, so the saved state is never replaced by an empty one.
+  useEffect(() => {
+    if (!resume) return;
+    const host = review.host;
+    const restored = resume.takeRestoredReview();
+    if (restored) host.restoreResumeState(restored);
+    const report = () => resume.recordReview(() => host.captureResumeState());
+    report();
+    return host.store.subscribe(report);
+  }, [resume, review.host]);
   // The producer plans brokered actions against the store this controller owns, so a
   // remote action and a key press reach the same state through the same intent path.
   // The reload coordinator detaches the previous store while committing a reload; this child layout

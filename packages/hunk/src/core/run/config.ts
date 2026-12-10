@@ -131,6 +131,39 @@ export function persistedViewPreferencesFromOptions(
   };
 }
 
+/**
+ * Project live view preferences back onto the launch options they came from.
+ *
+ * The inverse of `persistedViewPreferencesFromOptions`: a review reopened with these options
+ * starts with the layout, theme, and toggles the reviewer last had on screen.
+ */
+export function optionsFromPersistedViewPreferences(
+  preferences: PersistedViewPreferences,
+): Pick<
+  CommonOptions,
+  | "mode"
+  | "theme"
+  | "lineNumbers"
+  | "wrapLines"
+  | "hunkHeaders"
+  | "menuBar"
+  | "agentNotes"
+  | "copyDecorations"
+  | "cursorLine"
+> {
+  return {
+    mode: preferences.mode,
+    theme: preferences.theme,
+    lineNumbers: preferences.showLineNumbers,
+    wrapLines: preferences.wrapLines,
+    hunkHeaders: preferences.showHunkHeaders,
+    menuBar: preferences.showMenuBar,
+    agentNotes: preferences.showAgentNotes,
+    copyDecorations: preferences.copyDecorations,
+    cursorLine: preferences.cursorLine,
+  };
+}
+
 const VIEW_PREFERENCES_PROMPT_CONFIG_KEY = "prompt_save_view_preferences";
 const PERSISTED_VIEW_PREFERENCE_KEYS: Array<{
   configKey: string;
