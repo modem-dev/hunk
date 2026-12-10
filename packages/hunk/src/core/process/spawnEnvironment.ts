@@ -11,6 +11,13 @@
  * running in this process spawns. Call sites cannot be trusted to pass `env` one by one, so the
  * default is replaced once, at the runtime's own entry points. A caller that passes `env` keeps
  * exactly what it passed.
+ *
+ * This works around oven-sh/bun#40846 (proposed fix: oven-sh/bun#34972). Once every Bun that Hunk
+ * builds with or runs under starts children from the live `process.env`, delete this module and
+ * its test, then the call, import, or sentence at each other mention of the issue
+ * (`grep -rn "oven-sh/bun#40846"`). Nothing else changes. The check is that the launched-process
+ * test in `programResume.test.ts` and the editor test in
+ * `test/pty/program-resume-integration.test.ts` still pass without it.
  */
 
 type SpawnFunction = (...args: unknown[]) => unknown;

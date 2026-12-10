@@ -84,8 +84,8 @@ async function createFeedbackConfirm() {
 
 async function main() {
   // Taken before anything can start a process, so no child of any command inherits the token.
-  // Bun's own spawn calls ignore `process.env` edits, so their default follows the removal too.
   const programResumeToken = takeProgramResumeToken();
+  // Bun's own spawn calls ignore `process.env` edits (oven-sh/bun#40846); make them follow.
   if (programResumeToken) startBunChildrenFromProcessEnv();
   const startupPlan = await prepareStartupPlan();
 

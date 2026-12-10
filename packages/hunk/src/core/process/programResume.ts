@@ -50,8 +50,8 @@ export interface ProgramResumeSender {
  * Hunk's command or register one of its own, and the daemon would hold it long after the pane
  * that issued it is gone.
  *
- * Removing it from `process.env` is enough for `node:child_process`. `Bun.spawn` reads the launch
- * environment instead, so the entrypoint pairs this with `startBunChildrenFromProcessEnv`.
+ * `Bun.spawn` hands children the launch environment whatever `process.env` holds
+ * (oven-sh/bun#40846), so the entrypoint pairs this with `startBunChildrenFromProcessEnv`.
  */
 export function takeProgramResumeToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const token = env[PROGRAM_RESUME_TOKEN_ENV];

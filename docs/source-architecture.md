@@ -132,8 +132,9 @@ loading, extension adoption, producer generation advance, and broker publication
 it and keeps the React commit, post-layout event ordering, notices, and live view preferences.
 `core/watch/inputWatch.ts` arms watch mode for one input without React. In a terminal that supports
 the Program Resume Protocol (OSC 7577), `main.tsx` takes the terminal's token out of the environment
-before any process can start (`core/process/programResume.ts`, with `spawnEnvironment.ts` making
-`Bun.spawn` follow), and `runInteractiveApp` creates one `app/session/programResumeSession.ts` for
+before any process can start (`core/process/programResume.ts`).
+`core/process/spawnEnvironment.ts` makes `Bun.spawn` follow that removal until oven-sh/bun#40846 is fixed.
+After startup, `runInteractiveApp` creates one `app/session/programResumeSession.ts` for
 the launched review. That session reports `hunk resume <session-id>`, saves the review input and
 `ReviewSessionHost`'s resume capture to `app/session/resumeState.ts`'s per-session file, and decides
 at exit whether the user quit (clear the record, remove the file) or the terminal went away (keep

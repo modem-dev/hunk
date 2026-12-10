@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import {
   PROGRAM_RESUME_TOKEN_ENV,
   ProgramResumeReporter,
@@ -139,6 +140,58 @@ describe("program resume token", () => {
     const env: NodeJS.ProcessEnv = { [PROGRAM_RESUME_TOKEN_ENV]: "" };
     expect(takeProgramResumeToken(env)).toBeUndefined();
     expect(PROGRAM_RESUME_TOKEN_ENV in env).toBe(false);
+  });
+});
+
+describe("program resume token and child processes", () => {
+  test("no child of a process launched with the token inherits it", () => {
+    // The token has to be in the environment the process is launched with, because that is what
+    // a runtime may hand its children. So this runs the entrypoint's startup steps in a process
+    // started with the token, and asks a child from each way Hunk starts one.
+    const probe = [
+      process.execPath,
+      "-e",
+      `process.stdout.write(process.env.${PROGRAM_RESUME_TOKEN_ENV} ?? "absent")`,
+    ];
+    const script = `
+      import { spawnSync } from "node:child_process";
+      import { takeProgramResumeToken } from ${JSON.stringify(join(import.meta.dir, "programResume.ts"))};
+      import { startBunChildrenFromProcessEnv } from ${JSON.stringify(join(import.meta.dir, "spawnEnvironment.ts"))}; // oven-sh/bun#40846
+
+      const token = takeProgramResumeToken();
+      if (token) startBunChildrenFromProcessEnv(); // oven-sh/bun#40846
+
+      const probe = ${JSON.stringify(probe)};
+      const asyncChild = Bun.spawn(probe, { stdout: "pipe", stderr: "ignore" });
+      process.stdout.write(JSON.stringify({
+        token,
+        ownEnv: process.env.${PROGRAM_RESUME_TOKEN_ENV} ?? "absent",
+        bunSpawnSync: Bun.spawnSync(probe, { stderr: "ignore" }).stdout.toString(),
+        bunSpawnSyncNoEnv: Bun.spawnSync(probe, { env: undefined, stderr: "ignore" }).stdout.toString(),
+        bunSpawnSyncDerivedEnv: Bun.spawnSync(probe, {
+          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+          stderr: "ignore",
+        }).stdout.toString(),
+        bunSpawn: await new Response(asyncChild.stdout).text(),
+        nodeSpawnSync: spawnSync(probe[0], probe.slice(1)).stdout.toString(),
+      }));
+    `;
+
+    const launched = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, [PROGRAM_RESUME_TOKEN_ENV]: "token-that-must-not-leak" },
+      stderr: "pipe",
+    });
+
+    expect(launched.stderr.toString()).toBe("");
+    expect(JSON.parse(launched.stdout.toString())).toEqual({
+      token: "token-that-must-not-leak",
+      ownEnv: "absent",
+      bunSpawnSync: "absent",
+      bunSpawnSyncNoEnv: "absent",
+      bunSpawnSyncDerivedEnv: "absent",
+      bunSpawn: "absent",
+      nodeSpawnSync: "absent",
+    });
   });
 });
 

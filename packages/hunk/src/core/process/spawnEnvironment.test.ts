@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
-import { PROGRAM_RESUME_TOKEN_ENV } from "./programResume";
 import { startBunChildrenFromProcessEnv } from "./spawnEnvironment";
 
 const PROBE_ENV = "HUNK_TEST_SPAWN_ENVIRONMENT_PROBE";
@@ -12,16 +10,13 @@ const printVariable = (name: string) => [
 ];
 
 let restoreSpawn: (() => void) | undefined;
-const touchedEnv = [PROBE_ENV, PROGRAM_RESUME_TOKEN_ENV];
-const savedEnv = new Map(touchedEnv.map((name) => [name, process.env[name]] as const));
+const savedProbe = process.env[PROBE_ENV];
 
 afterEach(() => {
   restoreSpawn?.();
   restoreSpawn = undefined;
-  for (const [name, value] of savedEnv) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
+  if (savedProbe === undefined) delete process.env[PROBE_ENV];
+  else process.env[PROBE_ENV] = savedProbe;
 });
 
 /** Read one variable as a `Bun.spawn` child sees it. */
@@ -79,53 +74,5 @@ describe("startBunChildrenFromProcessEnv", () => {
 
     expect(Bun.spawn).toBe(spawn);
     expect(Bun.spawnSync).toBe(bunSpawnSync);
-  });
-});
-
-describe("program resume token and child processes", () => {
-  test("no child of a process launched with the token inherits it", () => {
-    // The token has to be in the environment the process is launched with: that launch
-    // environment, not `process.env`, is what `Bun.spawn` hands a child by default. So this runs
-    // the entrypoint's two steps in a process started with the token and asks its children.
-    const probe = JSON.stringify(printVariable(PROGRAM_RESUME_TOKEN_ENV));
-    const script = `
-      import { spawnSync } from "node:child_process";
-      import { takeProgramResumeToken } from ${JSON.stringify(join(import.meta.dir, "programResume.ts"))};
-      import { startBunChildrenFromProcessEnv } from ${JSON.stringify(join(import.meta.dir, "spawnEnvironment.ts"))};
-
-      const token = takeProgramResumeToken();
-      if (token) startBunChildrenFromProcessEnv();
-
-      const probe = ${probe};
-      const asyncChild = Bun.spawn(probe, { stdout: "pipe", stderr: "ignore" });
-      process.stdout.write(JSON.stringify({
-        token,
-        ownEnv: process.env.${PROGRAM_RESUME_TOKEN_ENV} ?? "absent",
-        bunSpawnSync: Bun.spawnSync(probe, { stderr: "ignore" }).stdout.toString(),
-        bunSpawnSyncNoEnv: Bun.spawnSync(probe, { env: undefined, stderr: "ignore" }).stdout.toString(),
-        bunSpawnSyncDerivedEnv: Bun.spawnSync(probe, {
-          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-          stderr: "ignore",
-        }).stdout.toString(),
-        bunSpawn: await new Response(asyncChild.stdout).text(),
-        nodeSpawnSync: spawnSync(probe[0], probe.slice(1)).stdout.toString(),
-      }));
-    `;
-
-    const launched = Bun.spawnSync([process.execPath, "-e", script], {
-      env: { ...process.env, [PROGRAM_RESUME_TOKEN_ENV]: "token-that-must-not-leak" },
-      stderr: "pipe",
-    });
-
-    expect(launched.stderr.toString()).toBe("");
-    expect(JSON.parse(launched.stdout.toString())).toEqual({
-      token: "token-that-must-not-leak",
-      ownEnv: "absent",
-      bunSpawnSync: "absent",
-      bunSpawnSyncNoEnv: "absent",
-      bunSpawnSyncDerivedEnv: "absent",
-      bunSpawn: "absent",
-      nodeSpawnSync: "absent",
-    });
   });
 });
