@@ -143,8 +143,8 @@ export type StartupPlan =
 /** What `hunk resume <session-id>` loaded for the review it reopens. */
 export interface ResumedSessionLaunch {
   sessionId: string;
-  /** Process that last saved the session; while it lives, it still owns the session id. */
-  ownerPid: number;
+  /** Who last saved the session; while that process lives, it still owns the session id. */
+  owner: import("./session/resumeState").ResumeOwner;
   review?: import("./review/reviewResumeState").ReviewResumeState;
 }
 
@@ -289,7 +289,7 @@ export async function prepareStartupPlan(
     parsedCliInput = saved.input;
     resumed = {
       sessionId,
-      ownerPid: saved.pid,
+      owner: { pid: saved.pid, savedAt: saved.savedAt },
       ...(saved.review ? { review: saved.review } : {}),
     };
   }

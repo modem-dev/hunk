@@ -889,7 +889,11 @@ describe("startup planning", () => {
     if (plan.kind !== "app") return;
     expect(plan.cliInput).toMatchObject({ kind: "vcs", range: "main...HEAD" });
     expect(plan.cliInput.options).toMatchObject({ mode: "unified", theme: "nord" });
-    expect(plan.resumed).toEqual({ sessionId, ownerPid: 4242, review });
+    expect(plan.resumed).toEqual({
+      sessionId,
+      owner: { pid: 4242, savedAt: "2026-01-02T03:04:05.000Z" },
+      review,
+    });
     // Config and VCS discovery ran where the review was first launched.
     expect(new Set(resolvedCwds)).toEqual(new Set([savedCwd]));
   });

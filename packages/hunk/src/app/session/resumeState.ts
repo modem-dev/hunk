@@ -23,6 +23,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { uptime } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { CliInput, CommonOptions } from "../../core/run/commandInputs";
 import { canReloadInput } from "../../core/run/inputReload";
@@ -73,28 +74,62 @@ export function isResumableInput(input: CliInput) {
   return canReloadInput(input) && input.options.pager !== true && input.kind !== "difftool";
 }
 
+/** Who last saved a session's state, as recorded in its state file. */
+export interface ResumeOwner {
+  pid: number;
+  /** ISO time of the last save. */
+  savedAt: string;
+}
+
+/** Injectable process facts, so tests decide which pids run and when the machine booted. */
+export interface ResumeOwnerDeps {
+  selfPid?: number;
+  kill?: (pid: number, signal: 0) => unknown;
+  /** Milliseconds since the Unix epoch. */
+  now?: () => number;
+  /** Seconds since the machine booted. */
+  uptimeSeconds?: () => number;
+}
+
 /**
  * Return whether the process that last saved a session is still running.
  *
  * A live owner still holds the session id with the daemon and still writes the state file. A
  * second `hunk resume` of the same id must then continue under a new id instead of fighting the
  * first for both. After a terminal restart the owner is gone, which is the case that keeps the id.
+ *
+ * A pid alone does not identify the owner, because the system hands a pid to a new process once
+ * the old one exits. Two facts rule out the common impostors, the way Vim's swap files do:
+ * - A state saved before the machine booted was saved by a process that cannot be running now,
+ *   whatever holds its pid today.
+ * - A process this user may not signal is someone else's. Hunk's own processes are always the
+ *   user's, so that pid was reused too.
+ *
+ * What remains is a pid reused by another of the user's processes within one boot, which needs
+ * the pid counter to wrap; that resume continues under a new id.
  */
-export function isResumeOwnerAlive(
-  ownerPid: number,
-  selfPid = process.pid,
-  kill: (pid: number, signal: 0) => unknown = process.kill.bind(process),
-) {
-  if (!Number.isInteger(ownerPid) || ownerPid <= 0 || ownerPid === selfPid) {
+export function isResumeOwnerAlive(owner: ResumeOwner, deps: ResumeOwnerDeps = {}) {
+  const selfPid = deps.selfPid ?? process.pid;
+  const kill = deps.kill ?? process.kill.bind(process);
+  const now = deps.now ?? (() => Date.now());
+  const uptimeSeconds = deps.uptimeSeconds ?? uptime;
+
+  if (!Number.isInteger(owner.pid) || owner.pid <= 0 || owner.pid === selfPid) {
+    return false;
+  }
+
+  const savedAt = Date.parse(owner.savedAt);
+  const bootedAt = now() - uptimeSeconds() * 1000;
+  if (Number.isFinite(savedAt) && Number.isFinite(bootedAt) && savedAt < bootedAt) {
     return false;
   }
 
   try {
-    kill(ownerPid, 0);
+    kill(owner.pid, 0);
     return true;
-  } catch (error) {
-    // EPERM means the pid exists under another user; only ESRCH means nothing is there.
-    return (error as NodeJS.ErrnoException | undefined)?.code === "EPERM";
+  } catch {
+    // ESRCH: nothing has that pid. EPERM: another user's process has it.
+    return false;
   }
 }
 

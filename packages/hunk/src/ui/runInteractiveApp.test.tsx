@@ -149,6 +149,7 @@ test("retries broker cleanup before teardown when the exceptional stop attempt f
 });
 
 const RESUMED_SESSION_ID = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+const RESUMED_OWNER = { pid: 4242, savedAt: "2026-01-02T03:04:05.000Z" };
 
 type RunSessionOptions = Parameters<typeof import("./session/runHunkSession").runHunkSession>[0];
 
@@ -278,7 +279,7 @@ test("a resumed launch keeps its session id and hands over the saved review", as
   const run = await runTestResumableApp({
     input: {
       programResumeToken: "terminal-token",
-      resumed: { sessionId: RESUMED_SESSION_ID, ownerPid: 4242, review },
+      resumed: { sessionId: RESUMED_SESSION_ID, owner: RESUMED_OWNER, review },
     },
     session: () => undefined,
   });
@@ -293,7 +294,7 @@ test("a resume of a session whose owner still runs continues under a new id", as
   const run = await runTestResumableApp({
     input: {
       programResumeToken: "terminal-token",
-      resumed: { sessionId: RESUMED_SESSION_ID, ownerPid: 4242 },
+      resumed: { sessionId: RESUMED_SESSION_ID, owner: RESUMED_OWNER },
     },
     ownerAlive: true,
     session: () => undefined,
@@ -306,7 +307,7 @@ test("a resume of a session whose owner still runs continues under a new id", as
 
 test("a resume typed outside a resume-capable terminal still restores under the saved id", async () => {
   const run = await runTestResumableApp({
-    input: { resumed: { sessionId: RESUMED_SESSION_ID, ownerPid: 4242 } },
+    input: { resumed: { sessionId: RESUMED_SESSION_ID, owner: RESUMED_OWNER } },
     session: () => undefined,
   });
   await run.result;

@@ -100,7 +100,7 @@ export async function runInteractiveApp(
   // a resume and has saved state to restore. A resumed session keeps its id unless the process
   // that saved it is still running, which then still owns that id.
   const keepsResumedId =
-    resumed !== undefined && !(deps.isResumeOwnerAlive ?? isResumeOwnerAlive)(resumed.ownerPid);
+    resumed !== undefined && !(deps.isResumeOwnerAlive ?? isResumeOwnerAlive)(resumed.owner);
   const resumeSession: ProgramResumeSession | undefined =
     programResumeToken || resumed
       ? (deps.createResumeSession ?? createProgramResumeSession)({

@@ -314,24 +314,63 @@ describe("parseResumeState", () => {
 });
 
 describe("isResumeOwnerAlive", () => {
-  test("treats this process, a missing pid, and a dead pid as not owning the session", () => {
-    const dead = () => {
-      throw Object.assign(new Error("no such process"), { code: "ESRCH" });
-    };
+  const NOW = Date.parse("2026-03-01T12:00:00.000Z");
+  const BOOTED_AT = NOW - 3_600_000;
+  const savedThisBoot = new Date(BOOTED_AT + 60_000).toISOString();
+  const savedBeforeBoot = new Date(BOOTED_AT - 60_000).toISOString();
+  const running = () => true;
+  const failing = (code: string) => () => {
+    throw Object.assign(new Error(code), { code });
+  };
+  /** Ask about pid 4242 on a machine that booted an hour ago. */
+  const ownerAlive = (savedAt: string, kill: (pid: number, signal: 0) => unknown) =>
+    isResumeOwnerAlive(
+      { pid: 4242, savedAt },
+      { selfPid: 1, kill, now: () => NOW, uptimeSeconds: () => 3_600 },
+    );
 
-    expect(isResumeOwnerAlive(process.pid)).toBe(false);
-    expect(isResumeOwnerAlive(0)).toBe(false);
-    expect(isResumeOwnerAlive(Number.NaN)).toBe(false);
-    expect(isResumeOwnerAlive(4242, 1, dead)).toBe(false);
+  test("a running process that saved the state since boot still owns the session", () => {
+    expect(ownerAlive(savedThisBoot, running)).toBe(true);
   });
 
-  test("treats a running pid as still owning the session, even one it may not signal", () => {
-    const forbidden = () => {
-      throw Object.assign(new Error("not permitted"), { code: "EPERM" });
-    };
+  test("a pid with no process does not own the session", () => {
+    expect(ownerAlive(savedThisBoot, failing("ESRCH"))).toBe(false);
+  });
 
-    expect(isResumeOwnerAlive(4242, 1, () => true)).toBe(true);
-    expect(isResumeOwnerAlive(4242, 1, forbidden)).toBe(true);
-    expect(isResumeOwnerAlive(process.ppid)).toBe(true);
+  test("a state saved before the machine booted has no living owner, whoever holds the pid now", () => {
+    let asked = false;
+
+    expect(
+      ownerAlive(savedBeforeBoot, () => {
+        asked = true;
+        return true;
+      }),
+    ).toBe(false);
+    // The reboot settles it, so the reused pid is never consulted.
+    expect(asked).toBe(false);
+  });
+
+  test("a pid now held by another user's process is a reused pid, not the owner", () => {
+    expect(ownerAlive(savedThisBoot, failing("EPERM"))).toBe(false);
+  });
+
+  test("this process, and a pid that is no pid, never count as another owner", () => {
+    expect(isResumeOwnerAlive({ pid: process.pid, savedAt: savedThisBoot })).toBe(false);
+    for (const pid of [0, -1, Number.NaN, 1.5]) {
+      expect(isResumeOwnerAlive({ pid, savedAt: savedThisBoot }, { kill: running })).toBe(false);
+    }
+  });
+
+  test("an unreadable save time falls back to the pid alone", () => {
+    expect(ownerAlive("", running)).toBe(true);
+    expect(ownerAlive("not a date", failing("ESRCH"))).toBe(false);
+  });
+
+  test("reads the real process table and boot time by default", () => {
+    const savedNow = new Date().toISOString();
+    const savedLongAgo = new Date(0).toISOString();
+
+    expect(isResumeOwnerAlive({ pid: process.ppid, savedAt: savedNow })).toBe(true);
+    expect(isResumeOwnerAlive({ pid: process.ppid, savedAt: savedLongAgo })).toBe(false);
   });
 });
