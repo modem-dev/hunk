@@ -27,6 +27,7 @@ import {
 } from "../../packages/hunk/src/session/broker/reviewPageAssets";
 import { buildWebAssets, SOURCE_WEB_OUTDIR } from "./build-web";
 import { HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
+import { productionDefineArgs } from "./production-define";
 
 /**
  * Source files Bun compiles into the single-file executable, relative to `packages/hunk/src`.
@@ -107,6 +108,7 @@ export function compileCommand({
     "build",
     "--compile",
     "--no-compile-autoload-bunfig",
+    ...productionDefineArgs(),
     ...(target ? [`--target=${target}`] : []),
     ...(runtimeExecutable ? [`--compile-executable-path=${runtimeExecutable}`] : []),
     // Assets outside sourceRoot must not change Bun's root for the compiled worker entrypoint.

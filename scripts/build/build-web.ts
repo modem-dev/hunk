@@ -48,6 +48,7 @@ import {
   type WebThemeIndex,
 } from "../../packages/hunk/src/web/theme/themeIndex";
 import { HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT } from "./package-paths";
+import { PRODUCTION_DEFINES } from "./production-define";
 
 /** Entry module of the browser client. */
 export const WEB_ENTRYPOINT = path.join(HUNK_SOURCE_ROOT, "web", "main.tsx");
@@ -256,7 +257,7 @@ export async function buildWebAssets({
         chunk: "[name]-[hash].[ext]",
         asset: "[name]-[hash].[ext]",
       },
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      define: PRODUCTION_DEFINES,
       plugins: [omitShikiWasm],
     });
     if (!result.success) {
