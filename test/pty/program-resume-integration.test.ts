@@ -241,7 +241,6 @@ describe.skipIf(process.platform === "win32")("program resume over a real PTY", 
     expect(pane.stateFiles()).toEqual([`${sessionId}.json`]);
 
     // 5. The reviewer quits: the record is cleared and the state removed.
-    await Bun.sleep(300);
     resumed.press("q");
     expect(await waitForTestExit(resumed.child)).toEqual({ code: 0, signal: null });
     const finalReports = decodeTestReports(resumed.output.text());
@@ -258,7 +257,6 @@ describe.skipIf(process.platform === "win32")("program resume over a real PTY", 
       env: pane.env,
     });
     await hunk.output.waitFor((text) => RENDERED_LINE.test(text), "the first frame");
-    await Bun.sleep(300);
     hunk.press("q");
 
     expect(await waitForTestExit(hunk.child)).toEqual({ code: 0, signal: null });
@@ -276,7 +274,6 @@ describe.skipIf(process.platform === "win32")("program resume over a real PTY", 
       { cwd: fixture.dir, env: pane.env, token: TOKEN },
     );
     await hunk.output.waitFor((text) => RENDERED_LINE.test(text), "the first frame");
-    await Bun.sleep(300);
     hunk.press("q");
 
     expect(await waitForTestExit(hunk.child)).toEqual({ code: 0, signal: null });
@@ -306,7 +303,6 @@ writeFileSync(${JSON.stringify(seenByEditor)}, process.env.OSC7577_TOKEN === und
       "the first report and frame",
     );
 
-    await Bun.sleep(300);
     hunk.press("e");
     const seen = await waitForTestValue(
       () => (existsSync(seenByEditor) ? readFileSync(seenByEditor, "utf8") : undefined),
