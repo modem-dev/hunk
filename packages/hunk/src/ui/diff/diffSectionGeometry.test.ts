@@ -721,3 +721,34 @@ describe("measureDiffSectionGeometry", () => {
     expect(longGeometry.bodyHeight).toBeGreaterThan(shortGeometry.bodyHeight);
   });
 });
+
+describe("measureDiffSectionGeometry note target invalidation", () => {
+  const theme = resolveTheme("github-dark-default", null);
+
+  test("rebuilds note-aware geometry when only the resolved target hunk moves", () => {
+    const before = Array.from({ length: 40 }, (_, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed 5\n").replace("line 35\n", "changed 35\n");
+    const file = createTestDiffFile({ before, after });
+    const base = {
+      id: "stored-note",
+      annotation: { summary: "Same note" },
+      source: "user" as const,
+      thread: { noteId: "note-1", depth: 0 },
+    };
+    const first = createVisibleAgentNote(file.metadata.hunks, {
+      ...base,
+      target: { hunkIndex: 0, side: "new", line: 5 },
+    });
+    const moved = createVisibleAgentNote(file.metadata.hunks, {
+      ...base,
+      target: { hunkIndex: 1, side: "new", line: 35 },
+    });
+
+    const original = measureDiffSectionGeometry(file, "split", true, theme, [first], 120);
+    const updated = measureDiffSectionGeometry(file, "split", true, theme, [moved], 120);
+
+    expect(updated).not.toBe(original);
+    const ownerTarget = updated.rowBounds.find((row) => row.noteTarget)?.noteTarget;
+    expect(ownerTarget?.hunkIndex).toBe(1);
+  });
+});
