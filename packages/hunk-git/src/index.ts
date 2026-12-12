@@ -14,6 +14,7 @@ import {
   resolveGitComparisonEndpointsAsync,
   resolveGitDiffEndpoints,
   resolveGitDiffEndpointsAsync,
+  resolveGitDiffPathPrefix,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
   runGitTextAsync,
@@ -435,9 +436,24 @@ export function createGitVcsAdapter({
             gitExecutable,
             signal,
           });
-          const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
-          );
+          const largeTrackedFiles = [];
+          const pathPrefix = await resolveGitDiffPathPrefix(input, repoRoot, {
+            cwd,
+            gitExecutable,
+            signal,
+          });
+          for (const file of parseGitNumstat(numstat)) {
+            const repoFile = { ...file, path: pathPrefix + file.path };
+            if (
+              await shouldSkipLargeTrackedDiff(repoFile, repoRoot, patchInput, {
+                colorMoved,
+                gitExecutable,
+                signal,
+              })
+            ) {
+              largeTrackedFiles.push({ ...file, repoPath: repoFile.path });
+            }
+          }
 
           return {
             repoRoot,
@@ -447,7 +463,7 @@ export function createGitVcsAdapter({
               input,
               args: buildGitDiffArgs(
                 patchInput,
-                largeTrackedFiles.map((file) => file.path),
+                largeTrackedFiles.map((file) => file.repoPath),
                 colorMoved,
               ),
               cwd,

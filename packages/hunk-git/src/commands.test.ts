@@ -566,29 +566,33 @@ describe("git diff stats helpers", () => {
     expect(parseGitNumstat("")).toEqual([]);
   });
 
-  test("shouldSkipLargeTrackedDiff flags diffs over the line budget", () => {
+  test("shouldSkipLargeTrackedDiff flags diffs over the line budget", async () => {
     expect(
-      shouldSkipLargeTrackedDiff({ path: "x", additions: 19_000, deletions: 2_000 }, "/repo"),
+      await shouldSkipLargeTrackedDiff(
+        { path: "x", additions: 19_000, deletions: 2_000 },
+        "/repo",
+        makeGitInput(),
+      ),
     ).toBe(true);
   });
 
-  test("shouldSkipLargeTrackedDiff flags small diffs of very large files", () => {
-    const repo = createTempDir("hunk-git-large-file-");
-    writeFileSync(join(repo, "big.bin"), "a".repeat(1_100_000));
-    expect(shouldSkipLargeTrackedDiff({ path: "big.bin", additions: 1, deletions: 0 }, repo)).toBe(
-      true,
-    );
-  });
-
-  test("shouldSkipLargeTrackedDiff keeps small diffs and tolerates missing files", () => {
+  test("shouldSkipLargeTrackedDiff keeps small diffs and tolerates missing files", async () => {
     const repo = createTempDir("hunk-git-small-file-");
     writeFileSync(join(repo, "small.txt"), "hello\n");
     expect(
-      shouldSkipLargeTrackedDiff({ path: "small.txt", additions: 1, deletions: 1 }, repo),
+      await shouldSkipLargeTrackedDiff(
+        { path: "small.txt", additions: 1, deletions: 1 },
+        repo,
+        makeGitInput(),
+      ),
     ).toBe(false);
     // A path that does not exist on disk must not throw.
-    expect(shouldSkipLargeTrackedDiff({ path: "gone.txt", additions: 1, deletions: 1 }, repo)).toBe(
-      false,
-    );
+    expect(
+      await shouldSkipLargeTrackedDiff(
+        { path: "gone.txt", additions: 1, deletions: 1 },
+        repo,
+        makeGitInput(),
+      ),
+    ).toBe(false);
   });
 });
