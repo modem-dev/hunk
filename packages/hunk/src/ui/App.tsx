@@ -1321,7 +1321,7 @@ export function App({
     const { id, answer } = statusLineStore.openPrompt(
       {
         prefix: "filter:",
-        placeholder: "type to filter files",
+        placeholder: "type to filter files, !word to hide",
         initial: review.filter,
         onChange: review.setFilter,
       },

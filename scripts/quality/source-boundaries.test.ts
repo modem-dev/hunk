@@ -447,8 +447,10 @@ describe("feedback consent boundary", () => {
 // Every check tolerates the gated tree not existing yet, so this suite lands ahead of the code
 // it constrains and gates each rebuild phase as it arrives.
 describe("shared review primitives seam", () => {
-  // The review model may depend on Pierre's diff types and nothing else external.
-  const REVIEW_MODEL_EXTERNALS = new Set(["@pierre/diffs"]);
+  // The review model may depend on Pierre's diff types and picomatch's POSIX build, which the
+  // shared file filter compiles path globs with (pure JavaScript, no platform detection).
+  // Nothing else external.
+  const REVIEW_MODEL_EXTERNALS = new Set(["@pierre/diffs", "picomatch/posix.js"]);
   // Node-only primitives the prototype's model files still carry. A rebuild phase may land one
   // of these files with its listed builtin while migrating it to a platform-neutral
   // implementation (e.g. injected hashing), but a browser bundle must never import it until the

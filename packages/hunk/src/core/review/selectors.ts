@@ -6,6 +6,8 @@
  * differently. Selectors stay pure functions of state, and the ones that encode a rule
  * rather than a lookup say so by name.
  */
+// picomatch has no `exports` map, so Node's ESM loader needs the file extension.
+import picomatch from "picomatch/posix.js";
 import { normalizeDiffPath } from "../changeset/diffPaths";
 import {
   reviewGapId,
@@ -90,36 +92,140 @@ export function reviewFileKeysWithRetiredContent(
 /** The file facts the shared filter reads. */
 export type ReviewFilterFile = Pick<ReviewFile, "path" | "previousPath" | "agentSummary">;
 
+/** One compiled filter term; a file must satisfy every term of a query. */
+interface ReviewFilterTerm {
+  /** Whether the term hides the files it matches instead of requiring a match. */
+  negated: boolean;
+  /** Lowercased literal text, or a glob matcher over paths. */
+  match: { kind: "text"; text: string } | { kind: "glob"; test: (path: string) => boolean };
+}
+
+// `[` alone stays literal so framework routes such as `app/[slug]/page.tsx` match as typed.
+const GLOB_START = /[*?{]/;
+
 /**
- * Matches one file against the shared review filter.
+ * Compile one glob word, or undefined when picomatch rejects it.
  *
- * A query matches a file's current path, the path it came from, or the agent's summary of
- * it, case-insensitively. The fields are joined before matching, so a query may span the
- * boundary between them — that is the terminal's long-standing behavior, kept exactly
- * (`docs/browser-review-seam-audit.md`, B5), rather than three surfaces each searching a
- * different subset of the same file.
+ * A glob without `/` matches any one path segment, as in `.gitignore`: the file name at any
+ * depth (`*.ts` finds `src/a.ts`), or a folder, which matches everything under it
+ * (`*change*` finds `.changeset/a.md`). A glob with `/` matches the whole path from the
+ * root. `**\/` is prepended rather than using picomatch's `basename` option, which stops a
+ * glob containing `/` from matching. Review paths always use `/`, so the POSIX build keeps
+ * matching platform-independent.
+ */
+function compileReviewFilterGlob(glob: string): ((path: string) => boolean) | undefined {
+  try {
+    const patterns = glob.includes("/") ? glob : [`**/${glob}`, `**/${glob}/**`];
+    return picomatch(patterns, { dot: true, nocase: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Split a filter query into terms.
+ *
+ * Whitespace separates words; `"…"` groups a literal phrase (an unclosed quote runs to the
+ * end of the query); a leading `!` negates the word or phrase after it. A term with nothing
+ * after its `!` or quotes is dropped, so a query being typed never blinks the list empty.
+ * A later OR operator can claim a standalone `|` word here without changing other terms.
+ */
+function parseReviewFilterTerms(query: string): ReviewFilterTerm[] {
+  const terms: ReviewFilterTerm[] = [];
+  let index = 0;
+
+  while (index < query.length) {
+    if (/\s/.test(query[index]!)) {
+      index += 1;
+      continue;
+    }
+
+    const negated = query[index] === "!";
+    if (negated) index += 1;
+
+    let word: string;
+    let quoted = false;
+    if (query[index] === '"') {
+      quoted = true;
+      const close = query.indexOf('"', index + 1);
+      const end = close === -1 ? query.length : close;
+      word = query.slice(index + 1, end);
+      index = end + 1;
+    } else {
+      const start = index;
+      while (index < query.length && !/\s/.test(query[index]!)) index += 1;
+      word = query.slice(start, index);
+    }
+
+    if (!word) continue;
+
+    const glob = !quoted && GLOB_START.test(word) ? compileReviewFilterGlob(word) : undefined;
+    terms.push({
+      negated,
+      match: glob ? { kind: "glob", test: glob } : { kind: "text", text: word.toLowerCase() },
+    });
+  }
+
+  return terms;
+}
+
+/**
+ * Compiles the shared review filter once and returns the predicate every surface matches
+ * files with.
+ *
+ * Syntax, case-insensitive, with every term required (AND, any order):
+ *
+ * - `word`: substring of the current path, the previous path, or the agent's summary. The
+ *   fields are joined before matching, so a phrase may span the boundary between them — the
+ *   terminal's long-standing behavior (`docs/browser-review-seam-audit.md`, B5).
+ * - `"a phrase"`: the same, for a literal that may contain spaces and is never a glob.
+ * - a word containing `*`, `?`, or `{`: a glob over the current and previous path only.
+ * - `!word`, `!"phrase"`, `!glob`: hides files whose current or previous path matches; a
+ *   negation never reads the summary, so prose cannot hide a file.
  *
  * Paths are normalized first: a parser leaving a stray carriage return on a path must not
  * decide whether that file matches.
  */
-export function reviewFileMatchesFilter(file: ReviewFilterFile, filter: string) {
-  const query = filter.trim().toLowerCase();
-  if (!query) {
-    return true;
+export function createReviewFileFilter(filter: string): (file: ReviewFilterFile) => boolean {
+  const terms = parseReviewFilterTerms(filter.trim());
+  if (terms.length === 0) {
+    return () => true;
   }
 
-  return [normalizeDiffPath(file.path), normalizeDiffPath(file.previousPath), file.agentSummary]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
-    .includes(query);
+  return (file) => {
+    const paths = [normalizeDiffPath(file.path), normalizeDiffPath(file.previousPath)].filter(
+      (path): path is string => Boolean(path),
+    );
+    const lowerPaths = paths.map((path) => path.toLowerCase());
+    let haystack: string | undefined;
+
+    return terms.every(({ negated, match }) => {
+      if (match.kind === "glob") {
+        return paths.some((path) => match.test(path)) !== negated;
+      }
+      if (negated) {
+        return !lowerPaths.some((path) => path.includes(match.text));
+      }
+      haystack ??= [...paths, file.agentSummary].filter(Boolean).join(" ").toLowerCase();
+      return haystack.includes(match.text);
+    });
+  };
+}
+
+/**
+ * Matches one file against the shared review filter (see `createReviewFileFilter`).
+ *
+ * Compiles the query on every call; filter a list through `createReviewFileFilter` instead.
+ */
+export function reviewFileMatchesFilter(file: ReviewFilterFile, filter: string) {
+  return createReviewFileFilter(filter)(file);
 }
 
 /** Select the files the current filter leaves visible, in review order. */
 export function selectVisibleReviewFiles(
   state: Pick<ReviewState, "document" | "filter">,
 ): ReviewFile[] {
-  return state.document.files.filter((file) => reviewFileMatchesFilter(file, state.filter));
+  return state.document.files.filter(createReviewFileFilter(state.filter));
 }
 
 /** Reduce the visible stream to what relative navigation walks over. */
@@ -161,9 +267,10 @@ export function selectNearestShownFileKey(
   hiddenFileKeys: ReadonlySet<string>,
 ): string | null {
   const files = state.document.files;
+  const matchesFilter = createReviewFileFilter(state.filter);
   const shown = (index: number) => {
     const file = files[index]!;
-    return !hiddenFileKeys.has(file.key) && reviewFileMatchesFilter(file, state.filter);
+    return !hiddenFileKeys.has(file.key) && matchesFilter(file);
   };
   // A file the document no longer has starts from the top, as the fallback rule does.
   const index = files.findIndex((file) => file.key === fileKey);

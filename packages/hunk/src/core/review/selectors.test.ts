@@ -8,6 +8,7 @@ import { reduceReviewState } from "./reducer";
 import {
   isReviewGapExpanded,
   reviewFileKeysWithRetiredContent,
+  createReviewFileFilter,
   reviewFileMatchesFilter,
   selectActiveReplyableReviewNoteId,
   selectActiveRevealNoteId,
@@ -103,6 +104,89 @@ describe("filter selectors", () => {
   // Intent: a parser's stray line ending must not decide whether a file matches.
   test("normalize paths before matching", () => {
     expect(reviewFileMatchesFilter({ path: "src/alpha.ts\r\n" }, "alpha.ts")).toBe(true);
+  });
+
+  const queryFiles = [
+    { path: "src/ui/App.tsx", agentSummary: "Wires the sidebar" },
+    { path: "src/ui/App.test.tsx" },
+    { path: "src/core/review/selectors.ts", previousPath: "src/core/filter.ts" },
+    { path: "docs/review.md", agentSummary: "Explains the ui filter" },
+    { path: ".github/workflows/ci.yml" },
+    { path: "app/[slug]/page.tsx" },
+    { path: "bun.lock" },
+  ];
+
+  /** Paths the query leaves visible, compiled once over the whole list. */
+  const visiblePaths = (query: string) =>
+    queryFiles.filter(createReviewFileFilter(query)).map((file) => file.path);
+
+  // Intent: words narrow the list together, regardless of order or case.
+  test("require every word, in any order", () => {
+    expect(visiblePaths("UI app")).toEqual(["src/ui/App.tsx", "src/ui/App.test.tsx"]);
+    expect(visiblePaths("app ui")).toEqual(visiblePaths("UI app"));
+    expect(visiblePaths("ui   sidebar")).toEqual(["src/ui/App.tsx"]);
+    expect(visiblePaths("filter")).toEqual(["src/core/review/selectors.ts", "docs/review.md"]);
+  });
+
+  test("match a quoted phrase literally, spaces and glob characters included", () => {
+    expect(visiblePaths('"the sidebar"')).toEqual(["src/ui/App.tsx"]);
+    expect(visiblePaths('"sidebar the"')).toEqual([]);
+    expect(reviewFileMatchesFilter({ path: "notes/what*.md" }, '"what*"')).toBe(true);
+    expect(reviewFileMatchesFilter({ path: "notes/whatever.md" }, '"what*"')).toBe(false);
+    // An unclosed quote runs to the end of the query instead of failing.
+    expect(visiblePaths('"wires the')).toEqual(["src/ui/App.tsx"]);
+  });
+
+  test("match a glob without a slash at any depth, over paths only", () => {
+    expect(visiblePaths("*.tsx")).toEqual([
+      "src/ui/App.tsx",
+      "src/ui/App.test.tsx",
+      "app/[slug]/page.tsx",
+    ]);
+    expect(visiblePaths("*.YML")).toEqual([".github/workflows/ci.yml"]);
+    expect(visiblePaths("*.{md,lock}")).toEqual(["docs/review.md", "bun.lock"]);
+    expect(visiblePaths("filter.?s")).toEqual(["src/core/review/selectors.ts"]);
+    // A folder the glob matches takes everything under it, at any depth.
+    expect(visiblePaths("*flow*")).toEqual([".github/workflows/ci.yml"]);
+    expect(visiblePaths("rev*")).toEqual(["src/core/review/selectors.ts", "docs/review.md"]);
+    expect(visiblePaths("!.git*")).not.toContain(".github/workflows/ci.yml");
+    // The glob still matches a whole segment, not part of one.
+    expect(visiblePaths("flow*")).toEqual([]);
+    // A glob never reads the summary.
+    expect(visiblePaths("*sidebar*")).toEqual([]);
+  });
+
+  test("anchor a glob with a slash at the root", () => {
+    expect(visiblePaths("src/*/App.tsx")).toEqual(["src/ui/App.tsx"]);
+    expect(visiblePaths("ui/*.tsx")).toEqual([]);
+    expect(visiblePaths("{docs,.github}/**")).toEqual([
+      "docs/review.md",
+      ".github/workflows/ci.yml",
+    ]);
+  });
+
+  test("keep a bracket without other glob characters literal", () => {
+    expect(visiblePaths("app/[slug]/")).toEqual(["app/[slug]/page.tsx"]);
+  });
+
+  test("hide files whose path matches a negated word, phrase, or glob", () => {
+    expect(visiblePaths("ui !test")).toEqual(["src/ui/App.tsx", "docs/review.md"]);
+    expect(visiblePaths('*.tsx !"[slug]"')).toEqual(["src/ui/App.tsx", "src/ui/App.test.tsx"]);
+    expect(visiblePaths("!*.{tsx,md,lock}")).toEqual([
+      "src/core/review/selectors.ts",
+      ".github/workflows/ci.yml",
+    ]);
+    // A negation reads the previous path too, but never the summary.
+    expect(visiblePaths("review !filter")).toEqual(["docs/review.md"]);
+    expect(visiblePaths("!sidebar")).toHaveLength(queryFiles.length);
+  });
+
+  // Intent: typing a negation must not blink the list empty before its word arrives.
+  test("ignore a bare negation or an empty phrase", () => {
+    expect(visiblePaths("!")).toHaveLength(queryFiles.length);
+    expect(visiblePaths('!"')).toHaveLength(queryFiles.length);
+    expect(visiblePaths('""')).toHaveLength(queryFiles.length);
+    expect(visiblePaths("ui !")).toEqual(visiblePaths("ui"));
   });
 
   test("select visible files and the navigable stream in review order", () => {
