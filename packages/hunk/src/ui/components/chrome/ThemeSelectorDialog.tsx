@@ -51,7 +51,8 @@ interface ThemeSelectorWindowState {
 /**
  * Keep the selected theme visible when selector geometry or selection changes.
  *
- * Scrolling up stops at `revealFrom`, so the first theme of a section keeps its title in view.
+ * Scrolling up stops at `revealFrom`, so the first theme of a section keeps its title in view
+ * when the window has room for both.
  */
 function synchronizeThemeSelectorWindow(
   current: ThemeSelectorWindowState,
@@ -70,9 +71,11 @@ function synchronizeThemeSelectorWindow(
 
   const maxWindowStart = Math.max(0, rowCount - visibleRows);
   const clamped = Math.min(Math.max(current.windowStart, 0), maxWindowStart);
+  // The title only joins the selected theme when both fit; the theme itself always stays visible.
+  const top = selectedRow - revealFrom < visibleRows ? revealFrom : selectedRow;
   const windowStart =
-    revealFrom < clamped
-      ? Math.max(0, revealFrom)
+    top < clamped
+      ? Math.max(0, top)
       : selectedRow >= clamped + visibleRows
         ? Math.min(maxWindowStart, selectedRow - visibleRows + 1)
         : clamped;

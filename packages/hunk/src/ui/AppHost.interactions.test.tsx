@@ -1065,6 +1065,34 @@ describe("App interactions", () => {
     }
   });
 
+  test("theme selector keeps the selected theme visible in a one-row window", async () => {
+    const setup = await testRender(<AppHost bootstrap={createSingleFileBootstrap()} />, {
+      width: 100,
+      height: 8,
+    });
+
+    try {
+      await flush(setup);
+      await act(async () => {
+        await setup.mockInput.typeText("t");
+      });
+      await waitForFrame(setup, (frame) => frame.includes("Theme selector"));
+
+      // With room for one row, a section title must not take the place of the selected theme.
+      for (const key of ["right", "down", "up", "left"] as const) {
+        await act(async () => {
+          await setup.mockInput.pressArrow(key);
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("› ");
+      }
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
   test("theme selector reopens on the active theme", async () => {
     const bootstrap = createTestVcsAppBootstrap({
       files: [

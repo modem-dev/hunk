@@ -94,8 +94,8 @@ failing the session. `[custom_theme]` is the theme with id `custom`, so it
 takes precedence over a `[themes.custom]` table.
 
 Custom themes appear in the selector after the built-in themes of the same
-light or dark appearance as their base, in the order you declare them. A repo `.hunk/config.toml` overrides a user config table by
-table for the same id.
+light or dark appearance as their base, in the order you declare them. A repo
+`.hunk/config.toml` overrides a user config table by table for the same id.
 
 ## Syntax scopes
 
