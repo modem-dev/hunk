@@ -791,6 +791,38 @@ describe("DiffPane copy selection", () => {
       await act(async () => setup.renderer.destroy());
     }
   });
+
+  test("a second Ctrl-C quits even before the copy repaints", async () => {
+    const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
+    let interrupts = 0;
+    const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+      interrupts += 1;
+    });
+
+    try {
+      const frame = setup.captureCharFrame();
+      const start = locateText(frame, "item01");
+      const end = locateText(frame, "item03");
+      expect(start).not.toBeNull();
+      expect(end).not.toBeNull();
+      await act(async () => {
+        await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+
+      // Both bytes in one read: no render runs between them, so only the claim clears the selection.
+      await act(async () => {
+        setup.renderer.stdin.emit("data", Buffer.from("\x03\x03"));
+      });
+      await flush(setup);
+
+      expect(copied).toHaveLength(1);
+      expect(interrupts).toBe(1);
+    } finally {
+      interrupt.dispose();
+      await act(async () => setup.renderer.destroy());
+    }
+  });
 });
 
 const TWO_HUNK_PATCH = [

@@ -138,6 +138,22 @@ describe("installJobControlInterruptSupport", () => {
     expect(interruptCalls).toBe(2);
   });
 
+  test("still interrupts when a claim throws", () => {
+    const renderer = createMockRenderer();
+    let interruptCalls = 0;
+
+    installJobControlInterruptSupport(renderer, () => {
+      interruptCalls += 1;
+    });
+    const release = claimJobControlInterrupt(renderer, () => {
+      throw new Error("claim failed");
+    });
+
+    expect(() => renderer.emitKeypress(createTestKey({ ctrl: true, name: "c" }))).not.toThrow();
+    expect(interruptCalls).toBe(1);
+    release();
+  });
+
   test("ignores claims made on another renderer", () => {
     const renderer = createMockRenderer();
     let interruptCalls = 0;

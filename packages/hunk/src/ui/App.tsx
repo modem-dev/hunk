@@ -331,9 +331,15 @@ export function App({
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
   // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
-  // instead of ending the session and its notes.
+  // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
   useEffect(
-    () => claimJobControlInterrupt(renderer, () => selectionActionsRef.current?.copy() ?? false),
+    () =>
+      claimJobControlInterrupt(renderer, () => {
+        const selection = selectionActionsRef.current;
+        if (!selection?.copy()) return false;
+        selection.clear();
+        return true;
+      }),
     [renderer],
   );
   const [layoutToggleRequestId, setLayoutToggleRequestId] = useState(0);

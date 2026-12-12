@@ -48,7 +48,8 @@ const interruptClaims = new WeakMap<object, Set<InterruptClaim>>();
  * Terminals without the kitty keyboard protocol, such as VTE ones, send the same byte for Ctrl-C
  * and Ctrl-Shift-C. With mouse capture on, the terminal has no selection of its own to copy, so
  * its copy shortcut reaches Hunk as a plain Ctrl-C. A surface holding a selection claims that key
- * instead of losing the session. Returns the function that removes the claim.
+ * instead of losing the session. A claim that throws counts as unclaimed, so Ctrl-C can always
+ * quit. Returns the function that removes the claim.
  */
 export function claimJobControlInterrupt(renderer: object, claim: InterruptClaim) {
   let claims = interruptClaims.get(renderer);
@@ -67,7 +68,11 @@ function isInterruptClaimed(renderer: object) {
   const claims = interruptClaims.get(renderer);
   if (!claims) return false;
   for (const claim of claims) {
-    if (claim()) return true;
+    try {
+      if (claim()) return true;
+    } catch {
+      // A broken claim must not take away the way out of the session.
+    }
   }
   return false;
 }
