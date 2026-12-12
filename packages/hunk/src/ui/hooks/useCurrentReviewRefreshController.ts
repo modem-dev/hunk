@@ -68,6 +68,7 @@ export function useCurrentReviewRefreshController({
       view.showHunkHeaders,
       view.showLineNumbers,
       view.showMenuBar,
+      view.showPadding,
       view.themeId,
       view.wrapLines,
     ],

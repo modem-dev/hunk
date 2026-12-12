@@ -167,7 +167,9 @@ export function nextMenuItemIndex(entries: MenuEntry[], currentIndex: number, de
 
 /** Build the widest text form a dropdown item may need. */
 function menuEntryText(entry: Extract<MenuEntry, { kind: "item" }>) {
-  const check = entry.checked === undefined ? "    " : entry.checked ? "[x] " : "[ ] ";
+  // Only items with a checked state carry a visible marker; reserving four
+  // blank cells for plain rows would widen dropdowns without aligning anything.
+  const check = entry.checked === undefined ? "" : entry.checked ? "[x] " : "[ ] ";
   const hint = entry.hint ? ` ${entry.hint}` : "";
   return `${check}${entry.label}${hint}`;
 }

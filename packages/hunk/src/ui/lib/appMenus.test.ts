@@ -24,6 +24,7 @@ const MENU_STATE: Omit<BuildAppMenusOptions, "commands" | "extensionCommands"> =
   showHunkHeaders: false,
   showLineNumbers: true,
   showMenuBar: true,
+  showPadding: true,
   wrapLines: true,
 };
 
@@ -64,6 +65,7 @@ function createTestCommands(overrides: Partial<BuildAppCommandsOptions> = {}) {
     toggleLineNumbers: noop,
     toggleLineWrap: noop,
     toggleMenuBar: noop,
+    togglePadding: noop,
     toggleFilesPane: record("toggleFilesPane"),
     triggerEditSelectedFile: noop,
     triggerRefreshCurrentInput: noop,
@@ -138,6 +140,7 @@ describe("buildAppMenus", () => {
     ).toEqual([
       "Unified view",
       "Menu bar",
+      "Review padding",
       "Agent notes",
       "Line numbers",
       "Line wrapping",

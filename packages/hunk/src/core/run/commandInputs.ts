@@ -74,6 +74,8 @@ export interface CommonOptions {
   copyDecorations?: boolean;
   promptSaveViewPreferences?: boolean;
   transparentBackground?: boolean;
+  /** Remove the review stream's top/bottom breathing room; the side gutter stays. */
+  padding?: boolean;
   colorMoved?: boolean;
   /** False only when `--no-extensions` disables user extension loading for this run. */
   extensions?: boolean;

@@ -809,6 +809,79 @@ describe("App interactions", () => {
     }
   });
 
+  test("review padding defaults on and off keeps the side gutter", async () => {
+    const setup = await testRender(<AppHost bootstrap={createLineScrollBootstrap()} />, {
+      width: 120,
+      height: 14,
+    });
+
+    const openViewMenu = async () => {
+      await act(async () => setup.mockInput.pressKey("F10"));
+      await flush(setup);
+      await act(async () => setup.mockInput.pressArrow("right"));
+      await flush(setup);
+    };
+
+    const moveToReviewPadding = async () => {
+      for (let index = 0; index < 5; index += 1) {
+        await act(async () => setup.mockInput.pressArrow("down"));
+        await flush(setup);
+      }
+    };
+
+    try {
+      await flush(setup);
+      await flush(setup);
+
+      let lines = setup.captureCharFrame().split("\n");
+      // Padding defaults on: one-column side gutters, a blank row above the pinned
+      // header, and the menu bar keeps its internal inset.
+      expect(lines[0]!.startsWith("  File")).toBe(true);
+      expect(lines[1]![0]).toBe(" ");
+      expect(lines[1]![1]).toBe("─");
+      expect(lines[2]!.trim()).toBe("");
+      expect(lines[3]).toContain("scroll.ts");
+
+      await openViewMenu();
+      let frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Review padding"));
+      expect(frame).toContain("[x] Review padding");
+
+      await moveToReviewPadding();
+      await act(async () => setup.mockInput.pressEnter());
+      await flush(setup);
+
+      frame = await waitForFrame(
+        setup,
+        (nextFrame) => nextFrame.split("\n")[2]?.includes("scroll.ts") ?? false,
+      );
+      lines = frame.split("\n");
+      // Padding off: the vertical row is gone, but the side gutter and menu bar inset stay.
+      expect(lines[0]!.startsWith("  File")).toBe(true);
+      expect(lines[1]![0]).toBe(" ");
+      expect(lines[1]![1]).toBe("─");
+      expect(lines[2]).toContain("scroll.ts");
+      expect(lines[13]!.trim().length).toBeGreaterThan(0);
+
+      await openViewMenu();
+      await moveToReviewPadding();
+      await act(async () => setup.mockInput.pressEnter());
+      await flush(setup);
+
+      frame = await waitForFrame(
+        setup,
+        (nextFrame) => nextFrame.split("\n")[3]?.includes("scroll.ts") ?? false,
+      );
+      lines = frame.split("\n");
+      expect(lines[1]![1]).toBe("─");
+      expect(lines[2]!.trim()).toBe("");
+      expect(lines[3]).toContain("scroll.ts");
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
   test("Shift-M hides the menu bar without disabling F10 menus", async () => {
     const setup = await testRender(<AppHost bootstrap={createSingleFileBootstrap()} />, {
       width: 240,

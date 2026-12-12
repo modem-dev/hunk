@@ -40,8 +40,8 @@ export function MenuBar({
         ];
   const title = visibleMenuSpecs.length === 0 ? "F10 menu" : topTitle;
   return (
-    // The outer row paints the app background so the bar keeps the same
-    // one-column gutter the body panes have; only the inner band is chrome.
+    // The outer gutter keeps the bar aligned with the review's side padding;
+    // only the inner band is chrome.
     <box
       style={{
         height: 1,

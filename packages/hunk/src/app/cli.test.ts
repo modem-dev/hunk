@@ -144,6 +144,7 @@ describe("parseCli", () => {
       "--no-hunk-headers",
       "--agent-notes",
       "--transparent-bg",
+      "--no-padding",
       "--watch",
       "--experimental",
     ]);
@@ -165,6 +166,7 @@ describe("parseCli", () => {
         hunkHeaders: false,
         agentNotes: true,
         transparentBackground: true,
+        padding: false,
       },
     });
   });
@@ -261,6 +263,14 @@ describe("parseCli", () => {
     });
   });
 
+  test("parses padding toggles", async () => {
+    const padded = await parseCli(["bun", "hunk", "diff", "--padding"]);
+    const flush = await parseCli(["bun", "hunk", "diff", "--no-padding"]);
+
+    expect(padded).toMatchObject({ kind: "vcs", options: { padding: true } });
+    expect(flush).toMatchObject({ kind: "vcs", options: { padding: false } });
+  });
+
   test("parses sidebar toggles", async () => {
     const shown = await parseCli(["bun", "hunk", "diff", "--sidebar"]);
     const hidden = await parseCli(["bun", "hunk", "diff", "--no-sidebar"]);
@@ -287,6 +297,8 @@ describe("parseCli", () => {
       ["--no-agent-notes", "agentNotes"],
       ["--transparent-bg", "transparentBackground"],
       ["--no-transparent-bg", "transparentBackground"],
+      ["--padding", "padding"],
+      ["--no-padding", "padding"],
       ["--extensions", "extensions"],
       ["--no-extensions", "extensions"],
     ] as const;
