@@ -60,6 +60,24 @@ describe("expandCollapsedRows", () => {
     expect(result).toBe(rows);
   });
 
+  test("marks the row of a loaded, expanded gap as expanded", () => {
+    const rows: DiffRow[] = [makeCollapsedRow("before", 0, [1, 2], [1, 2]), makeHunkHeader(0)];
+
+    const result = expandCollapsedRows(rows, {
+      layout: "split",
+      expandedKeys: new Set([reviewGapId("before", 0)]),
+      sourceStatus: { kind: "loaded", text: SOURCE },
+      side: "new",
+    });
+
+    const row = result[0];
+    if (!row || row.type !== "collapsed") {
+      throw new Error("expected first row to be collapsed");
+    }
+    expect(row.expanded).toBe(true);
+    expect(rows[0]).not.toHaveProperty("expanded");
+  });
+
   test("leaves the row unchanged when expansion is requested before status arrives", () => {
     const rows: DiffRow[] = [makeCollapsedRow("before", 0, [1, 2], [1, 2]), makeHunkHeader(0)];
 
@@ -77,6 +95,7 @@ describe("expandCollapsedRows", () => {
     }
     expect(collapsed.text.toLowerCase()).not.toContain("hide");
     expect(collapsed.text.toLowerCase()).not.toContain("loading");
+    expect(collapsed).not.toHaveProperty("expanded");
   });
 
   test("rewrites the label to 'Loading…' while source is being fetched", () => {
@@ -95,6 +114,7 @@ describe("expandCollapsedRows", () => {
       throw new Error("expected first row to be collapsed");
     }
     expect(collapsed.text.toLowerCase()).toContain("loading");
+    expect(collapsed.expanded).toBe(true);
   });
 
   test("rewrites the label when source could not be loaded", () => {
@@ -113,6 +133,7 @@ describe("expandCollapsedRows", () => {
       throw new Error("expected first row to be collapsed");
     }
     expect(collapsed.text.toLowerCase()).toContain("could not load");
+    expect(collapsed.expanded).toBe(true);
   });
 
   test("rewrites the label when source is too large to expand", () => {
@@ -130,6 +151,7 @@ describe("expandCollapsedRows", () => {
       throw new Error("expected first row to be collapsed");
     }
     expect(collapsed.text.toLowerCase()).toContain("source too large");
+    expect(collapsed.expanded).toBe(true);
   });
 
   test("inserts split-line context rows after the expanded collapsed row", () => {
@@ -354,6 +376,7 @@ describe("expandCollapsedRows", () => {
     }
     expect(collapsed.text.toLowerCase()).toContain("could not load");
     expect(collapsed.text.toLowerCase()).not.toContain("hide");
+    expect(collapsed.expanded).toBe(true);
   });
 
   test("shows an error row when old-side split expansion is out of bounds", () => {

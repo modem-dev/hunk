@@ -21,14 +21,14 @@ export interface DiffMetaRowViewProps {
 }
 
 /** Build the rendered label text for one collapsed gap row. */
-function collapsedRowLabel(text: string, expandable: boolean) {
+function collapsedRowLabel(text: string, expandable: boolean, expanded: boolean) {
   if (!expandable) {
     return `··· ${text} ···`;
   }
 
   // The leading chevron hints that the row is interactive on terminals that
   // render Unicode glyphs. The label still reads naturally on plain VT100.
-  return `▾ ${text}`;
+  return `${expanded ? "▾" : "▸"} ${text}`;
 }
 
 /** Render one collapsed gap or hunk header with its nested row controls. */
@@ -60,7 +60,9 @@ export function DiffMetaRowView({
   const badgeWidth = badges.reduce((total, badge) => total + badge.text.length + 1, 0);
   const collapsedExpandable = row.type === "collapsed" && Boolean(onToggleGap);
   const labelText =
-    row.type === "collapsed" ? collapsedRowLabel(row.text, collapsedExpandable) : row.text;
+    row.type === "collapsed"
+      ? collapsedRowLabel(row.text, collapsedExpandable, Boolean(row.expanded))
+      : row.text;
   const label = fitText(labelText, Math.max(0, width - 1 - badgeWidth));
   const handleCollapsedClick =
     row.type === "collapsed" && onToggleGap
