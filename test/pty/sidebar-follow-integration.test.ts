@@ -82,6 +82,40 @@ describe("PTY sidebar selection follow", () => {
     }
   });
 
+  test("scrolling an active note out of view lets the sidebar follow the review stream", async () => {
+    const fixture = harness.createManyFileSidebarRepoFixture(20);
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split", "--sidebar"],
+      cwd: fixture.dir,
+      cols: 160,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type("Selected note.");
+      const saved = await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes("● Your note"),
+        5_000,
+      );
+      expect(selectedSidebarFile(saved)).toBe("file-00.ts");
+
+      await session.waitIdle({ timeout: 200 });
+      await session.scrollDown(30);
+      const scrolled = await harness.waitForSnapshot(
+        session,
+        (text) => !text.includes("Selected note.") && selectedSidebarFile(text) !== "file-00.ts",
+        5_000,
+      );
+      expect(selectedSidebarFile(scrolled)).not.toBeNull();
+    } finally {
+      session.close();
+    }
+  });
+
   test("a burst of next-file presses keeps the selected file inside the sidebar viewport", async () => {
     // Held-down `.` delivers key repeats faster than the renderer paints frames. The sidebar
     // must keep the selected row on screen even when several selections land between two
