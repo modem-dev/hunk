@@ -10,7 +10,7 @@
  * plans against in `core/review/annotations.ts`: both are shared with every other review
  * surface rather than derived per renderer.
  */
-import { reviewFileMatchesFilter } from "../../core/review/selectors";
+import { createReviewFileFilter } from "../../core/review/selectors";
 import type { DiffFile } from "../../core/changeset/model";
 import type { AgentAnnotation } from "../../extension-api/types";
 import { mergeFileAnnotationsByFileId } from "./files";
@@ -42,20 +42,18 @@ export function buildReviewStreamState({
   filterQuery,
 }: BuildReviewStreamStateOptions): ReviewStreamState {
   const allFiles = mergeFileAnnotationsByFileId(files, liveCommentsByFileId);
+  // The shared matcher, not a terminal copy of it: sidebar, review stream, and every
+  // other surface must agree on what one query matches.
+  const matchesFilter = createReviewFileFilter(filterQuery);
 
   return {
     allFiles,
-    // The shared matcher, not a terminal copy of it: sidebar, review stream, and every
-    // other surface must agree on what one query matches.
     visibleFiles: allFiles.filter((file) =>
-      reviewFileMatchesFilter(
-        {
-          path: file.path,
-          ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
-          ...(file.agent?.summary !== undefined ? { agentSummary: file.agent.summary } : {}),
-        },
-        filterQuery,
-      ),
+      matchesFilter({
+        path: file.path,
+        ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
+        ...(file.agent?.summary !== undefined ? { agentSummary: file.agent.summary } : {}),
+      }),
     ),
   };
 }

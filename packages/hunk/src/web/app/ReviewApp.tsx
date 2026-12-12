@@ -42,7 +42,7 @@ import {
 } from "react";
 import { selectActiveRevealNoteId } from "../../core/review/selectors";
 import { activateFirstNoteOfSelection } from "../notes/noteActivation";
-import { reviewFileMatchesFilter } from "../../core/review/selectors";
+import { createReviewFileFilter } from "../../core/review/selectors";
 import { REVIEW_FILTER_NO_MATCH_MESSAGE } from "../../core/review/emptyState";
 import { lowerAppCommandToReviewIntent } from "../../core/run/commandCatalog";
 import { formatKeyChord } from "../../core/run/keyChordLabels";
@@ -351,13 +351,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   // The shared filter decides the visible stream, as it does in the terminal; the planner
   // reads the same filter from the store.
   const filter = shownShared?.filter ?? "";
-  const visibleSlots = useMemo(
-    () =>
-      filter
-        ? mirror.slots.filter((slot) => !slot.index || reviewFileMatchesFilter(slot.index, filter))
-        : mirror.slots,
-    [mirror.slots, filter],
-  );
+  const visibleSlots = useMemo(() => {
+    if (!filter) return mirror.slots;
+    const matchesFilter = createReviewFileFilter(filter);
+    return mirror.slots.filter((slot) => !slot.index || matchesFilter(slot.index));
+  }, [mirror.slots, filter]);
   const entries = useMemo(
     () => visibleSlots.flatMap((slot): ReviewFileIndexEntry[] => (slot.index ? [slot.index] : [])),
     [visibleSlots],

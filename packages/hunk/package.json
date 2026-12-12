@@ -58,6 +58,7 @@
     "enhanced-resolve": "^5.24.0",
     "eslint-scope": "^8.4.0",
     "get-east-asian-width": "^1.5.0",
+    "picomatch": "^4.0.5",
     "shell-quote": "1.12.0",
     "string-width": "^8.2.1",
     "zod": "~4.6.7"
@@ -70,6 +71,7 @@
     "@shikijs/themes": "3.23.0",
     "@types/bun": "1.4.3",
     "@types/eslint-scope": "^8.4.0",
+    "@types/picomatch": "^4.0.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "19.2.3",
     "react": "^19.2.4",
