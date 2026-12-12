@@ -493,6 +493,17 @@ export interface OpenCommandInput {
   options: CommonOptions;
 }
 
+/**
+ * Reopen the review a terminal saved under one session id (`hunk resume <session-id>`).
+ *
+ * Startup replaces this with the review input stored in that session's state file, so nothing
+ * past startup sees it.
+ */
+export interface ResumeCommandInput {
+  kind: "resume";
+  sessionId: string;
+}
+
 /** Inputs whose view preferences use the shared configuration resolver. */
 export type ConfigurableInput = CliInput | OpenCommandInput;
 
@@ -511,4 +522,5 @@ export type ParsedCliInput =
   | ExtensionManageCommandInput
   | ExtensionCliInvocationInput
   | SelfUpdateCommandInput
-  | FeedbackCommandInput;
+  | FeedbackCommandInput
+  | ResumeCommandInput;

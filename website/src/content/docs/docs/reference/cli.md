@@ -386,6 +386,22 @@ Also accepts `--watch`: auto-reload when the current diff input changes.
 
 Also accepts every [common review option](#common-review-options).
 
+## `hunk resume`
+
+reopen the review a terminal saved for one session
+
+### Usage
+
+```bash
+hunk resume <session-id>
+```
+
+A terminal that supports the Program Resume Protocol (OSC 7577) runs this after it restarts, to bring a review back in its pane. Hunk reports the command for every reopenable terminal review started where `OSC7577_TOKEN` is set; nothing needs to be configured in Hunk.
+
+The review reloads from its original input in its original directory, with the same session id, view options, selection, and notes. A relative target such as `main...HEAD` or the working tree is evaluated again, so the review shows the current changes.
+
+The saved state is removed when you quit the review, and after 30 days without use.
+
 ## `hunk completion`
 
 print a shell completion script

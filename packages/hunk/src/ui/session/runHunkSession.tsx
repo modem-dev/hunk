@@ -14,10 +14,23 @@ import {
 } from "../../core/process/terminal";
 import { installJsxDevRuntimeFallback } from "../../lib/reactJsxDevRuntime";
 import { disposeHighlightWorker } from "../diff/worker";
+import { rendererRawWriter } from "../theme/terminalColorWatcher";
 
 type Renderer = Awaited<ReturnType<typeof createCliRenderer>>;
 type Root = ReturnType<typeof createRoot>;
 type SignalListener = () => void;
+
+/**
+ * What asked a session to end from outside its mounted surface.
+ *
+ * A surface's own quit command never appears here. The distinction matters to anything that
+ * outlives the process, such as a terminal's resume record: a hangup means the terminal is going
+ * away, while Ctrl-C is the user ending the session.
+ */
+export type ExternalQuitCause =
+  | { kind: "signal"; signal: NodeJS.Signals }
+  | { kind: "interrupt" }
+  | { kind: "disconnect" };
 
 export interface HunkSessionRenderContext {
   externalQuitSignal: AbortSignal;
@@ -50,6 +63,20 @@ export interface HunkSessionRunnerOptions {
   /** Preserve the entry surface's exit status when raw-mode Ctrl-C asks it to quit. */
   interruptExitCode?: number;
   onRendererDestroy?: () => void;
+  /** Observe each signal, raw-mode Ctrl-C, or terminal disconnect that asks the session to end. */
+  onExternalQuit?: (cause: ExternalQuitCause) => void;
+  /**
+   * Receive the renderer's frame-ordered raw writer once the renderer exists.
+   *
+   * An out-of-band terminal report made while the renderer draws has to go through it; a direct
+   * stdout write could land inside a frame. Absent when this OpenTUI build exposes no such writer.
+   */
+  onRawTerminalWriter?: (write: (data: string) => void) => void;
+  /**
+   * Observe the renderer resuming after a suspend: Hunk has the terminal back, from a Ctrl-Z stop
+   * or from a child such as `$EDITOR` that it handed the terminal to.
+   */
+  onTerminalRegained?: () => void;
   /** Settle ownership that must transfer only when session setup or rendering fails. */
   onFailure?: (error: unknown) => void | Promise<void>;
   /** Settle process-level resources that must close while the terminal surface is still mounted. */
@@ -66,6 +93,21 @@ export interface HunkSessionRunnerDeps {
   disposeWorker?: typeof disposeHighlightWorker;
   onSignal?: (signal: NodeJS.Signals, listener: SignalListener) => unknown;
   offSignal?: (signal: NodeJS.Signals, listener: SignalListener) => unknown;
+}
+
+/**
+ * Call `listener` after every renderer resume.
+ *
+ * OpenTUI emits no resume event, and both paths that give the terminal away (Ctrl-Z job control
+ * and the editor launcher) end in `renderer.resume()`, so the instance method is wrapped once
+ * here instead of threading a callback through each of them.
+ */
+function observeRendererResume(renderer: Pick<Renderer, "resume">, listener: () => void) {
+  const resume = renderer.resume.bind(renderer);
+  renderer.resume = () => {
+    resume();
+    listener();
+  };
 }
 
 /**
@@ -107,8 +149,18 @@ export async function runHunkSession(
     if (requestedExitCode === undefined) requestedExitCode = exitCode;
     if (!quitController.signal.aborted) quitController.abort();
   };
+  const requestExternalQuit = (cause: ExternalQuitCause, exitCode?: number) => {
+    try {
+      options.onExternalQuit?.(cause);
+    } finally {
+      requestQuit(exitCode);
+    }
+  };
   const signalHandlers = new Map<NodeJS.Signals, SignalListener>(
-    options.signals.map((signal) => [signal, () => requestQuit(options.signalExitCode?.(signal))]),
+    options.signals.map((signal) => [
+      signal,
+      () => requestExternalQuit({ kind: "signal", signal }, options.signalExitCode?.(signal)),
+    ]),
   );
   let rendererDestroyNotified = false;
   const notifyRendererDestroy = () => {
@@ -148,9 +200,16 @@ export async function runHunkSession(
     // OpenTUI's root error boundary paints an uncaught render error through `jsxDEV`.
     installJsxDevRuntimeFallback();
     root = createReactRoot(renderer);
-    interrupt = installInterrupt(renderer, () => requestQuit(options.interruptExitCode));
+    const rawWriter = rendererRawWriter(renderer);
+    if (rawWriter) options.onRawTerminalWriter?.(rawWriter);
+    if (options.onTerminalRegained) observeRendererResume(renderer, options.onTerminalRegained);
+    interrupt = installInterrupt(renderer, () =>
+      requestExternalQuit({ kind: "interrupt" }, options.interruptExitCode),
+    );
     suspend = installSuspend(renderer);
-    disconnect = installDisconnect(options.stdin, () => requestQuit());
+    disconnect = installDisconnect(options.stdin, () =>
+      requestExternalQuit({ kind: "disconnect" }),
+    );
     for (const [signal, handler] of signalHandlers) onSignal(signal, handler);
     root.render(
       options.render({

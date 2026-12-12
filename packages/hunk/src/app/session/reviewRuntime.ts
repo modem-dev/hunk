@@ -15,7 +15,11 @@ export interface ReviewSessionRuntime {
 export function createReviewSessionRuntime(
   bootstrap: AppBootstrap,
   cwd = process.cwd(),
-  options: { surface?: ReviewProducerSurface } = {},
+  options: {
+    surface?: ReviewProducerSurface;
+    /** Register under this session id instead of a new one, for a session a terminal resumed. */
+    sessionId?: string;
+  } = {},
 ): ReviewSessionRuntime {
   const reviewProducer = new ReviewProducer(
     { files: bootstrap.changeset.files, sourceLabel: bootstrap.changeset.sourceLabel },
@@ -24,7 +28,7 @@ export function createReviewSessionRuntime(
   const publication = reviewProducer.getPublication();
   const lifecycleClock = createNativeSessionBrokerLifecycleClock();
   const hostClient = new SessionBrokerClient(
-    createSessionRegistration(bootstrap, publication, cwd),
+    createSessionRegistration(bootstrap, publication, cwd, options.sessionId),
     createInitialSessionSnapshot(bootstrap, publication),
     { lifecycleClock, onDefect: reportHunkSessionBrokerLifecycleDefect },
   );

@@ -15,6 +15,8 @@ hunk session context --repo .
 
 Use `--repo <path>` for normal worktrees. Use an explicit session ID when multiple windows share a repository.
 
+A session ID stays valid when the terminal restarts and [brings the review back](/docs/help/compatibility/#coming-back-after-a-terminal-restart): the resumed review registers under the ID it had, with its comments under their IDs.
+
 ## Inspect without overloading context
 
 ```bash

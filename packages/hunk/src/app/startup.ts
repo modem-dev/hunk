@@ -136,7 +136,17 @@ export type StartupPlan =
       cliInput: CliInput;
       controllingTerminal: ControllingTerminal | null;
       initialization: InteractiveSessionInitialization;
+      /** Present when `hunk resume` reopened a saved session instead of a typed review command. */
+      resumed?: ResumedSessionLaunch;
     };
+
+/** What `hunk resume <session-id>` loaded for the review it reopens. */
+export interface ResumedSessionLaunch {
+  sessionId: string;
+  /** Who last saved the session; while that process lives, it still owns the session id. */
+  owner: import("./session/resumeState").ResumeOwner;
+  review?: import("./review/reviewResumeState").ReviewResumeState;
+}
 
 function isCapturedPagerHost(env: NodeJS.ProcessEnv) {
   return (
@@ -155,6 +165,7 @@ export interface StartupDeps {
   resolveConfiguredCliInputImpl?: typeof resolveConfiguredCliInput;
   loadAppBootstrapImpl?: typeof loadAppBootstrap;
   loadStartupExtensionsImpl?: typeof loadStartupExtensions;
+  readResumeStateImpl?: typeof import("./session/resumeState").readResumeState;
   usesPipedPatchInputImpl?: typeof usesPipedPatchInput;
   openControllingTerminalImpl?: typeof openControllingTerminal;
   detectTerminalColorsImpl?: typeof detectTerminalColors;
@@ -238,10 +249,50 @@ export async function prepareStartupPlan(
   const env = deps.env ?? process.env;
   const bunVersion = deps.bunVersion ?? Bun.version;
   const loadBaseVcsCatalog = createBundledVcsCatalogLoader();
-  const startupCwd = deps.cwd ?? process.cwd();
+  let startupCwd = deps.cwd ?? process.cwd();
   deps.signal?.throwIfAborted();
 
   let parsedCliInput = await parseCliImpl(argv);
+  let resumed: ResumedSessionLaunch | undefined;
+
+  // A terminal restarting Hunk runs `hunk resume <session-id>`. The rest of startup sees the
+  // review input that session saved, launched from the directory it was first launched in, so
+  // config discovery, VCS detection, and relative paths resolve as they did then.
+  if (parsedCliInput.kind === "resume") {
+    const { sessionId } = parsedCliInput;
+    const { isResumeSessionId, readResumeState } = await import("./session/resumeState");
+    if (!isResumeSessionId(sessionId)) {
+      throw new HunkUserError("`hunk resume` expects the session id of a saved review.", [
+        "A terminal runs this command to bring a review back after it restarts.",
+      ]);
+    }
+
+    const saved = (deps.readResumeStateImpl ?? readResumeState)(sessionId, env);
+    if (!saved) {
+      throw new HunkUserError(`No saved review matches session ${sessionId}.`, [
+        "Its state is removed when the review is quit, and after 30 days without use.",
+        "Start a new review with `hunk diff` or `hunk show`.",
+      ]);
+    }
+
+    if (!deps.cwd) {
+      try {
+        process.chdir(saved.cwd);
+      } catch {
+        throw new HunkUserError(
+          `The directory of saved review ${sessionId} is no longer available.`,
+          [sanitizeTerminalText(saved.cwd)],
+        );
+      }
+    }
+    startupCwd = saved.cwd;
+    parsedCliInput = saved.input;
+    resumed = {
+      sessionId,
+      owner: { pid: saved.pid, savedAt: saved.savedAt },
+      ...(saved.review ? { review: saved.review } : {}),
+    };
+  }
   let controllingTerminal: ControllingTerminal | null = null;
   let preloadedExtensions: import("../extensions/types").ExtensionLoadResult | undefined =
     deps.borrowedExtensionLoad;
@@ -387,6 +438,11 @@ export async function prepareStartupPlan(
           "Extension CLI commands may delegate only to built-in Hunk commands.",
         );
       }
+      // A saved session is reopened only by the terminal that holds its record, never by an
+      // extension naming an id.
+      if (delegated.kind === "resume") {
+        throw new HunkUserError("Extension CLI commands cannot delegate to `hunk resume`.");
+      }
       if (execution.result.review && delegated.kind !== "patch") {
         throw new HunkUserError(
           "Extension review metadata may be attached only to a delegated patch command.",
@@ -401,7 +457,7 @@ export async function prepareStartupPlan(
     }
   }
 
-  if (parsedCliInput.kind === "extension-cli") {
+  if (parsedCliInput.kind === "extension-cli" || parsedCliInput.kind === "resume") {
     throw new Error("Unreachable extension CLI delegation state.");
   }
 
@@ -835,5 +891,6 @@ export async function prepareStartupPlan(
     cliInput,
     controllingTerminal,
     initialization,
+    ...(resumed ? { resumed } : {}),
   };
 }

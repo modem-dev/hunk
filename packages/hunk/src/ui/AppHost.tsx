@@ -1,6 +1,7 @@
 import { useRenderer } from "@opentui/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReviewProducer } from "../app/review/producer";
+import type { ReviewResumeBinding } from "../app/session/programResumeSession";
 import {
   ReviewReloadCoordinator,
   withReloadVcsCatalog,
@@ -51,6 +52,7 @@ export function AppHost({
   extensionOwnership,
   onRequestSessionShutdown,
   reviewProducer,
+  resume,
   startupNoticeResolver,
   themeController,
   watchRuntime,
@@ -89,6 +91,11 @@ export function AppHost({
    * owns its own, so a headless mount still advances generations across reloads.
    */
   reviewProducer?: ReviewProducer;
+  /**
+   * Resume bookkeeping for a session a terminal can restart. This host reports the input and view
+   * preferences a restart should reopen with; App reports the review state.
+   */
+  resume?: ReviewResumeBinding;
   startupNoticeResolver?: () => Promise<StartupNotice | null>;
   /** Session-owned committed theme state shared across routed surfaces. */
   themeController?: ThemeController;
@@ -121,8 +128,9 @@ export function AppHost({
     (preferences: PersistedViewPreferences) => {
       sessionPreferencesRef.current = preferences;
       onViewPreferencesChange?.(preferences);
+      resume?.recordViewPreferences(preferences);
     },
-    [onViewPreferencesChange],
+    [onViewPreferencesChange, resume],
   );
   const [appVersion, setAppVersion] = useState(0);
   const initialExtensionStartupPendingRef = useRef(true);
@@ -190,6 +198,11 @@ export function AppHost({
   useLayoutEffect(() => {
     onActiveBootstrapChange?.(activeBootstrap);
   }, [activeBootstrap, onActiveBootstrapChange]);
+
+  // Every committed review, the launch and each reload after it, is what a restart reopens.
+  useEffect(() => {
+    resume?.recordInput(activeBootstrap.input, activeBootstrap.reloadContext.cwd);
+  }, [activeBootstrap, resume]);
 
   useLayoutEffect(() => {
     // Child layout effects run before the parent's, so controls and generation
@@ -283,6 +296,7 @@ export function AppHost({
       onRequestExtensionReviewReload={requestExtensionReviewReload}
       onWorkspaceWriteCompleted={reloadAfterWorkspaceWrite}
       reviewProducer={coordinator.producer}
+      resume={resume}
       runWorkspaceWrite={runWorkspaceWrite}
       themeController={activeThemeController}
       watchRuntime={watchRuntime}
