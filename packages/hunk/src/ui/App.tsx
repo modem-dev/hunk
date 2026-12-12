@@ -136,6 +136,7 @@ import { maxFileHeaderStatsWidth } from "./lib/fileHeader";
 import { setMouseCapture } from "./lib/mouseCapture";
 import type { ReviewResumeBinding } from "../app/session/programResumeSession";
 import { openSelectedFileInEditor } from "./lib/openInEditor";
+import { writeSystemClipboard } from "./lib/systemClipboard";
 import { resolveResponsiveLayout, resolveResponsiveViewport } from "./lib/responsive";
 import type { WorkspaceRefreshRequest } from "./currentReviewRefresh";
 import { useActivePaneController } from "./hooks/useActivePaneController";
@@ -1309,7 +1310,14 @@ export function App({
       return;
     }
 
-    showTransientNotice("Clipboard copy unsupported in this terminal (enable OSC 52)");
+    // Terminals such as VTE ignore OSC 52, so fall back to a system clipboard tool.
+    void writeSystemClipboard(hunkText).then((copied) => {
+      showTransientNotice(
+        copied
+          ? "Copied hunk to clipboard"
+          : "Clipboard copy unavailable: this terminal lacks OSC 52 and no wl-copy, xclip, or xsel was found",
+      );
+    });
   }, [renderer, review.allFiles, review.getSelection, showTransientNotice]);
 
   /** Toggle the modal keyboard help overlay. */
