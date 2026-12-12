@@ -4,6 +4,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { testRender } from "@opentui/react/test-utils";
 import { act, useState } from "react";
 import { storedNoteToUserNote } from "../../lib/reviewNoteMapping";
+import { capturedTestColorToHex } from "../../../../../../test/helpers/test-color-helpers";
 import { resolveTheme } from "../../themes";
 import {
   AgentInlineNote,
@@ -203,6 +204,78 @@ test("AgentInlineNote continues an aggregate rail through the card", async () =>
       setup.renderer.destroy();
     });
   }
+});
+
+/** Return every distinct background painted on the captured row that contains `text`. */
+function backgroundsOnRowContaining(setup: Awaited<ReturnType<typeof testRender>>, text: string) {
+  const row = setup.captureSpans().lines.find((line) =>
+    line.spans
+      .map((span) => span.text)
+      .join("")
+      .includes(text),
+  );
+  expect(row).toBeDefined();
+  return new Set(row?.spans.map((span) => capturedTestColorToHex(span.bg)));
+}
+
+describe("AgentInlineNote note surface colors", () => {
+  const noteTheme = { ...theme, noteBackground: "#102030", noteTitleBackground: "#405060" };
+
+  test("paints a saved card with noteBackground and its title with noteTitleBackground", async () => {
+    const setup = await testRender(
+      <AgentInlineNote
+        annotation={{ source: "user", newRange: [2, 2], summary: "Saved body" }}
+        anchorSide="new"
+        layout="unified"
+        theme={noteTheme}
+        width={60}
+      />,
+      { width: 61, height: 5 },
+    );
+
+    try {
+      await flush(setup);
+
+      expect(backgroundsOnRowContaining(setup, "Saved body")).toEqual(new Set(["#102030"]));
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(new Set(["#102030", "#405060"]));
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("paints a draft card with noteBackground, including the composer", async () => {
+    const body = "Draft body";
+    const setup = await testRender(
+      <AgentInlineNote
+        annotation={draftAnnotation(body)}
+        anchorSide="new"
+        layout="unified"
+        theme={noteTheme}
+        width={60}
+        draft={{
+          body,
+          focused: true,
+          onInput: () => {},
+          onCancel: () => {},
+          onSave: () => {},
+        }}
+      />,
+      { width: 61, height: 8 },
+    );
+
+    try {
+      await flush(setup);
+
+      expect(backgroundsOnRowContaining(setup, body)).toEqual(new Set(["#102030"]));
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(new Set(["#102030", "#405060"]));
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
 });
 
 describe("draftVisualLineCount", () => {
