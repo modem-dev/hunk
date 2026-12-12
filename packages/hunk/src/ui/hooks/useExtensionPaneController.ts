@@ -93,20 +93,33 @@ export interface ExtensionPaneController {
   updatePaneResize: (event: TuiMouseEvent) => void;
 }
 
-/** Initialize pane choices while applying the launch-time files-pane preference to its active slot. */
+/** Initialize pane choices while applying the launch-time files-pane and review-info preferences. */
 function initialOpenState(
   panes: readonly SessionPane[],
   initialSidebar: SidebarVisibility | undefined,
+  initialReviewInfo: boolean | undefined,
 ): PaneOpenState {
   const initial = initialPaneOpenState(panes);
-  if (initialSidebar !== false) return initial;
-  const filesPaneKey = resolvePaneSlotKey({
-    panes,
-    slotKey: HUNK_FILES_PANE_KEY,
-    openKeys: initial.open,
-  });
-  return { ...initial, open: initial.open.filter((key) => key !== filesPaneKey) };
+  const closedKeys = new Set<string>();
+  if (initialSidebar === false) {
+    closedKeys.add(
+      resolvePaneSlotKey({
+        panes,
+        slotKey: HUNK_FILES_PANE_KEY,
+        openKeys: initial.open,
+      }),
+    );
+  }
+  // Both review info keys close together: the single-commit summary and the multi-commit list.
+  if (initialReviewInfo === false) {
+    for (const key of REVIEW_INFO_PANE_KEYS) closedKeys.add(key);
+  }
+  if (closedKeys.size === 0) return initial;
+  return { ...initial, open: initial.open.filter((key) => !closedKeys.has(key)) };
 }
+
+/** Bundled review info pane keys that `review_info = false` starts closed. */
+const REVIEW_INFO_PANE_KEYS = ["hunk:review-info", "hunk:comparison-review-info"] as const;
 
 /** Return whether one captured drag still owns the exact committed divider. */
 function activeResizePane(
@@ -136,6 +149,7 @@ export function useExtensionPaneController({
   createReviewCapabilityLease,
   currentLineCursor,
   extensions,
+  initialReviewInfo,
   initialSidebar,
   minReviewHeight,
   minReviewWidth,
@@ -150,6 +164,7 @@ export function useExtensionPaneController({
   createReviewCapabilityLease: () => ExtensionCapabilityLease;
   currentLineCursor: { fileId: string; stableKey: string } | null;
   extensions: ExtensionLoadResult | undefined;
+  initialReviewInfo?: boolean;
   initialSidebar: SidebarVisibility | undefined;
   minReviewHeight: number;
   minReviewWidth: number;
@@ -159,7 +174,7 @@ export function useExtensionPaneController({
 }): ExtensionPaneController {
   const sessionPanes = useMemo(() => buildSessionPanes(extensions), [extensions]);
   const [paneOpenState, setPaneOpenState] = useState(() =>
-    initialOpenState(sessionPanes, initialSidebar),
+    initialOpenState(sessionPanes, initialSidebar, initialReviewInfo),
   );
   const [paneSizeOverrides, setPaneSizeOverrides] = useState<Record<string, PaneSizeOverride>>({});
   const [paneResize, setPaneResize] = useState<PaneResizeState | null>(null);
@@ -167,7 +182,7 @@ export function useExtensionPaneController({
     const filesKey = resolvePaneSlotKey({
       panes: sessionPanes,
       slotKey: HUNK_FILES_PANE_KEY,
-      openKeys: initialOpenState(sessionPanes, initialSidebar).open,
+      openKeys: initialOpenState(sessionPanes, initialSidebar, initialReviewInfo).open,
     });
     const edge = sessionPanes.find((pane) => pane.key === filesKey)?.placement;
     const revealFiles = !pagerMode && initialSidebar === true;
