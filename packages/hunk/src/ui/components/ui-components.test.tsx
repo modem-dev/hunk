@@ -4288,7 +4288,7 @@ describe("UI components", () => {
       40,
     );
     expect(noFetcherFrame).toContain("unchanged lines");
-    expect(noFetcherFrame).not.toContain("▾");
+    expect(noFetcherFrame).not.toContain("▸");
 
     const fileWithFetcher = {
       ...baseFile,
@@ -4308,7 +4308,7 @@ describe("UI components", () => {
       120,
       40,
     );
-    expect(expandableFrame).toContain("▾");
+    expect(expandableFrame).toContain("▸");
   });
 
   test("DiffSectionBody hides add-note affordances on collapsed and hunk-header rows", async () => {
@@ -4411,7 +4411,7 @@ describe("UI components", () => {
       });
 
       const frame = setup.captureCharFrame();
-      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▾"));
+      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▸"));
       expect(gapLineIndex).toBeGreaterThanOrEqual(0);
 
       for (const y of [gapLineIndex, gapLineIndex + 1]) {
