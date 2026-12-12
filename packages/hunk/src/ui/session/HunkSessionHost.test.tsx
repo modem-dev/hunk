@@ -11,6 +11,7 @@ import { persistedViewPreferencesFromOptions } from "../../core/run/config";
 import { createEmptyExtensionLoadResult } from "../../extensions/types";
 import type { InteractiveHistoryRuntime } from "../history/types";
 import { LogController } from "../log/controller";
+import { orderThemesBySection } from "../hooks/useThemeSelectorController";
 import { availableThemes } from "../themes";
 import {
   HunkSessionHost,
@@ -107,15 +108,18 @@ async function settle(setup: Awaited<ReturnType<typeof testRender>>) {
   });
 }
 
-/** Preview the trailing custom theme from one known committed bundled theme. */
-async function previewTrailingCustomTheme(
+/** Preview the review custom theme from one known committed bundled theme. */
+async function previewReviewCustomTheme(
   setup: Awaited<ReturnType<typeof testRender>>,
   committedThemeId: string,
 ) {
-  const committedIndex = availableThemes().findIndex((theme) => theme.id === committedThemeId);
+  // The selector lists a custom theme at the end of its light or dark section.
+  const themes = orderThemesBySection(availableThemes([reviewCustomTheme]));
+  const committedIndex = themes.findIndex((theme) => theme.id === committedThemeId);
   if (committedIndex < 0) throw new Error(`Unknown bundled theme: ${committedThemeId}`);
+  const customIndex = themes.findIndex((theme) => theme.id === reviewCustomTheme.id);
   await act(async () => {
-    for (let step = 0; step <= committedIndex; step++) setup.mockInput.pressArrow("up");
+    for (let step = committedIndex; step < customIndex; step++) setup.mockInput.pressArrow("down");
   });
   await setup.renderOnce();
 }
@@ -314,7 +318,7 @@ test("shares committed themes across history and repeated review surfaces", asyn
 
     await act(async () => setup.mockInput.typeText("t"));
     await setup.renderOnce();
-    await previewTrailingCustomTheme(setup, "github-dark-dimmed");
+    await previewReviewCustomTheme(setup, "github-dark-dimmed");
     expect(setup.captureCharFrame()).toContain("Review only");
     expect(setup.captureCharFrame()).not.toContain("History only");
     await act(async () => setup.mockInput.pressEnter());

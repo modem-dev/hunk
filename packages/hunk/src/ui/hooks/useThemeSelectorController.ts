@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ThemeSelectorItem } from "../components/chrome/ThemeSelectorDialog";
+import type { KeyEvent } from "@opentui/core";
+import { TERMINAL_THEME_ID } from "../../core/theme/terminalColors";
+import type {
+  ThemeSelectorItem,
+  ThemeSelectorSection,
+} from "../components/chrome/ThemeSelectorDialog";
 import type { ThemeController } from "../theme/controller";
-import { availableThemes, resolveTheme, withTransparentSurfaces } from "../themes";
+import { availableThemes, resolveTheme, withTransparentSurfaces, type AppTheme } from "../themes";
 
 interface ThemeSelectorControllerState {
   open: boolean;
@@ -13,6 +18,38 @@ export interface UseThemeSelectorControllerOptions {
   onTransientNotice: (text: string) => void;
   themeController: ThemeController;
   transparentBackground: boolean;
+}
+
+/** Sections in list order, so browsing one never flashes themes of the other. */
+const THEME_SELECTOR_SECTIONS: readonly ThemeSelectorSection[] = ["dark", "light"];
+
+/** Return the section a theme is listed under; the terminal theme follows the terminal instead. */
+function themeSelectorSection(theme: AppTheme): ThemeSelectorSection | undefined {
+  return theme.id === TERMINAL_THEME_ID ? undefined : theme.appearance;
+}
+
+/** Keep the terminal theme first, then group dark and light themes, each in catalog order. */
+export function orderThemesBySection(themes: AppTheme[]) {
+  return [
+    ...themes.filter((theme) => themeSelectorSection(theme) === undefined),
+    ...THEME_SELECTOR_SECTIONS.flatMap((section) =>
+      themes.filter((theme) => themeSelectorSection(theme) === section),
+    ),
+  ];
+}
+
+/**
+ * Map the selector's section shortcuts: Left jumps to the dark themes and Right to the light ones.
+ *
+ * Arrows stay free in every keymap, while letters such as `d` already move the list.
+ */
+export function themeSelectorSectionForKey(
+  key: Pick<KeyEvent, "ctrl" | "meta" | "name" | "shift">,
+): ThemeSelectorSection | null {
+  if (key.ctrl || key.meta || key.shift) return null;
+  if (key.name === "left") return "dark";
+  if (key.name === "right") return "light";
+  return null;
 }
 
 /** Drive theme resolution, committed selection, and transient selector previews. */
@@ -39,7 +76,7 @@ export function useThemeSelectorController({
   // `terminalColors` is not passed along: the `terminal` theme reads the probed colors itself,
   // and listing it as a dependency re-derives every theme after the terminal switches schemes.
   const themeOptions = useMemo(
-    () => availableThemes(customThemes, themeMode ?? null),
+    () => orderThemesBySection(availableThemes(customThemes, themeMode ?? null)),
     [customThemes, themeMode, terminalColors],
   );
   const committedTheme = useMemo(
@@ -75,6 +112,7 @@ export function useThemeSelectorController({
         label: theme.label,
         description: theme.id === baseTheme.id ? "active" : "",
         active: theme.id === baseTheme.id,
+        section: themeSelectorSection(theme),
       })),
     [baseTheme.id, themeOptions],
   );
@@ -156,6 +194,22 @@ export function useThemeSelectorController({
     [themeOptions],
   );
 
+  /** Jump to the first theme of one section and preview it. */
+  const jumpThemeSelectorToSection = useCallback(
+    (section: ThemeSelectorSection) => {
+      const item = themeOptions.find((theme) => themeSelectorSection(theme) === section);
+      if (!item) return;
+
+      selectedThemeIdRef.current = item.id;
+      setState((current) => ({
+        ...current,
+        previewThemeId: item.id,
+        selectedThemeId: item.id,
+      }));
+    },
+    [themeOptions],
+  );
+
   /** Preview one pointer-highlighted item without changing the committed identity. */
   const previewThemeSelectorItem = useCallback(
     (index: number) => {
@@ -215,6 +269,7 @@ export function useThemeSelectorController({
     acceptThemeSelector,
     acceptThemeSelectorItem,
     closeThemeSelector,
+    jumpThemeSelectorToSection,
     moveThemeSelector,
     openThemeSelector,
     previewThemeSelectorItem,
