@@ -37,6 +37,41 @@ function isCtrlZ(key: KeyEvent) {
   return key.ctrl && !key.meta && !key.shift && key.name === "z";
 }
 
+/** Return true when Ctrl-C was used for something else and the session should keep running. */
+type InterruptClaim = () => boolean;
+
+const interruptClaims = new WeakMap<object, Set<InterruptClaim>>();
+
+/**
+ * Let a mounted surface take raw-mode Ctrl-C before it ends the session.
+ *
+ * Terminals without the kitty keyboard protocol, such as VTE ones, send the same byte for Ctrl-C
+ * and Ctrl-Shift-C. With mouse capture on, the terminal has no selection of its own to copy, so
+ * its copy shortcut reaches Hunk as a plain Ctrl-C. A surface holding a selection claims that key
+ * instead of losing the session. Returns the function that removes the claim.
+ */
+export function claimJobControlInterrupt(renderer: object, claim: InterruptClaim) {
+  let claims = interruptClaims.get(renderer);
+  if (!claims) {
+    claims = new Set();
+    interruptClaims.set(renderer, claims);
+  }
+  claims.add(claim);
+  return () => {
+    claims.delete(claim);
+  };
+}
+
+/** Ask each mounted claim in turn; the first one that uses the key keeps the session alive. */
+function isInterruptClaimed(renderer: object) {
+  const claims = interruptClaims.get(renderer);
+  if (!claims) return false;
+  for (const claim of claims) {
+    if (claim()) return true;
+  }
+  return false;
+}
+
 /** Install Ctrl-C handling that routes through the app's full shutdown path. */
 export function installJobControlInterruptSupport(
   renderer: Pick<JobControlRenderer, "isDestroyed" | "keyInput">,
@@ -51,6 +86,7 @@ export function installJobControlInterruptSupport(
 
     key.preventDefault();
     key.stopPropagation();
+    if (isInterruptClaimed(renderer)) return;
     onInterrupt();
   };
 

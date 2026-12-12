@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { claimJobControlInterrupt } from "../core/process/jobControl";
 import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
@@ -329,6 +330,12 @@ export function App({
   const layoutToggleScrollTopRef = useRef<number | null>(null);
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
+  // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
+  // instead of ending the session and its notes.
+  useEffect(
+    () => claimJobControlInterrupt(renderer, () => selectionActionsRef.current?.copy() ?? false),
+    [renderer],
+  );
   const [layoutToggleRequestId, setLayoutToggleRequestId] = useState(0);
   const [scrollEdgeRequest, setScrollEdgeRequest] = useState<{
     id: number;

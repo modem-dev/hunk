@@ -6,6 +6,7 @@ import type { AppBootstrap } from "../core/bootstrap";
 import { createTestVcsAppBootstrap } from "../../../../test/helpers/app-bootstrap";
 import { createTestDiffFile, lines } from "../../../../test/helpers/diff-helpers";
 import { changesetFromPatch } from "../core/changeset/fromPatch";
+import { installJobControlInterruptSupport } from "../core/process/jobControl";
 import { measureTextWidth } from "./lib/text";
 
 // These tests drive the DiffPane mouse-drag text-selection path end to end: begin/update/end
@@ -129,7 +130,12 @@ async function renderSelectionApp(
   }: { width?: number; height?: number; osc52?: boolean } = {},
 ) {
   const { TestAppHost: AppHost } = await import("../../../../test/helpers/app-host");
-  const setup = await testRender(<AppHost bootstrap={bootstrap} />, { width, height });
+  // Leave Ctrl-C to Hunk's job-control handler, as the real session does.
+  const setup = await testRender(<AppHost bootstrap={bootstrap} />, {
+    width,
+    height,
+    exitOnCtrlC: false,
+  });
 
   const copied: string[] = [];
   setup.renderer.isOsc52Supported = () => osc52;
@@ -744,6 +750,45 @@ describe("DiffPane copy selection", () => {
       await act(async () => {
         setup.renderer.destroy();
       });
+    }
+  });
+
+  test("a VTE Ctrl-Shift-C byte copies a held selection instead of quitting", async () => {
+    const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
+    let interrupts = 0;
+    const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+      interrupts += 1;
+    });
+    // VTE sends Ctrl-Shift-C as the same ETX byte as Ctrl-C.
+    const pressVteCtrlShiftC = async () => {
+      await act(async () => {
+        setup.renderer.stdin.emit("data", Buffer.from("\x03"));
+      });
+      await flush(setup);
+    };
+
+    try {
+      // With nothing selected, Ctrl-C still ends the session.
+      await pressVteCtrlShiftC();
+      expect(interrupts).toBe(1);
+      expect(copied).toEqual([]);
+
+      const frame = setup.captureCharFrame();
+      const start = locateText(frame, "item01");
+      const end = locateText(frame, "item03");
+      expect(start).not.toBeNull();
+      expect(end).not.toBeNull();
+      await act(async () => {
+        await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+      await pressVteCtrlShiftC();
+
+      expect(interrupts).toBe(1);
+      expect(copied.at(-1)).toContain("item02");
+    } finally {
+      interrupt.dispose();
+      await act(async () => setup.renderer.destroy());
     }
   });
 });
