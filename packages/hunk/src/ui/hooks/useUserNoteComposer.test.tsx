@@ -124,7 +124,7 @@ describe("useUserNoteComposer", () => {
     });
   }
 
-  test("prefers explicit targets, then hover, then the enabled keyboard cursor", async () => {
+  test("prefers explicit targets, then the enabled keyboard cursor over hover", async () => {
     const starts: Parameters<UseUserNoteComposerOptions["startDraft"]>[] = [];
     let cursorReads = 0;
     const cursor = lineCursor("cursor-file", 4, { side: "old", line: 18 });
@@ -153,12 +153,12 @@ describe("useUserNoteComposer", () => {
 
       await act(async () => harness.composer().startUserNote());
       expect(starts[0]).toEqual([
-        "hover-file",
-        3,
-        { side: "new", line: 31 },
+        "cursor-file",
+        4,
+        { side: "old", line: 18 },
         { preserveViewport: true },
       ]);
-      expect(cursorReads).toBe(0);
+      expect(cursorReads).toBe(1);
 
       await act(async () => {
         harness.composer().onActiveAddNoteAffordanceChange({
@@ -171,10 +171,10 @@ describe("useUserNoteComposer", () => {
       const explicitTarget = { side: "old", line: 7 } as const;
       await act(async () => harness.composer().startUserNote(undefined, undefined, explicitTarget));
       expect(starts[1]).toEqual([undefined, undefined, explicitTarget, { preserveViewport: true }]);
-      expect(cursorReads).toBe(0);
+      expect(cursorReads).toBe(1);
 
-      // The successful implicit start cleared the hover affordance, so the next
-      // implicit start falls through to the measured keyboard cursor.
+      // The successful implicit start cleared the hover affordance; the next implicit
+      // start still uses the measured keyboard cursor.
       await act(async () => setupRender(harness.setup));
       await act(async () => harness.composer().startUserNote());
       expect(starts[2]).toEqual([
@@ -183,7 +183,7 @@ describe("useUserNoteComposer", () => {
         { side: "old", line: 18 },
         { preserveViewport: true },
       ]);
-      expect(cursorReads).toBe(1);
+      expect(cursorReads).toBe(2);
     } finally {
       await act(async () => harness.setup.renderer.destroy());
     }
