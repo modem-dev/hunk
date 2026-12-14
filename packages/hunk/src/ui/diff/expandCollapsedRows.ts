@@ -113,7 +113,8 @@ function buildUnifiedContextRow(
  * represents. The original collapsed row stays in place as a status row, and
  * synthesized context rows follow it when source has loaded. When source is
  * still loading or failed, only the row label changes so the user sees the
- * state of the request.
+ * state of the request. Every row whose gap is open carries `expanded`, so its
+ * chevron matches what a click does (collapse), whatever the load state.
  */
 export function expandCollapsedRows(
   rows: DiffRow[],
@@ -152,12 +153,12 @@ export function expandCollapsedRows(
     const lineCount = Math.max(0, range[1] - range[0] + 1);
 
     if (sourceStatus?.kind === "loading") {
-      result.push({ ...row, text: loadingRowText(lineCount) });
+      result.push({ ...row, text: loadingRowText(lineCount), expanded: true });
       continue;
     }
 
     if (sourceStatus?.kind === "error") {
-      result.push({ ...row, text: errorRowText(lineCount, sourceStatus.reason) });
+      result.push({ ...row, text: errorRowText(lineCount, sourceStatus.reason), expanded: true });
       continue;
     }
 
@@ -176,13 +177,14 @@ export function expandCollapsedRows(
         sourceEndIndex < sourceStartIndex ||
         sourceEndIndex >= sourceLines.length)
     ) {
-      result.push({ ...row, text: errorRowText(lineCount) });
+      result.push({ ...row, text: errorRowText(lineCount), expanded: true });
       continue;
     }
 
     result.push({
       ...row,
       text: expandedRowText(lineCount),
+      expanded: true,
     });
 
     for (let offset = 0; offset < lineCount; offset += 1) {
