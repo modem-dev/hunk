@@ -10,10 +10,10 @@
   {
     "slug": "0.26",
     "title": "Hunk 0.26",
-    "tagline": "Hunk 0.26 opens local and GitHub diffs in a browser with keyboard navigation, threaded notes, and viewed-file progress, and keeps Hunk's…",
-    "meta": "Prerelease · December 7, 2026 – December 13, 2026 · 2 releases · 32 changes",
+    "tagline": "Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back…",
+    "meta": "Prerelease · December 7, 2026 – December 13, 2026 · 3 releases · 64 changes",
     "chips": ["0.26.0-beta.1", "0.26.0-beta.0"],
-    "alt": "Hunk 0.26 release notes — Prerelease · December 7, 2026 – December 13, 2026 · 2 releases · 32 changes"
+    "alt": "Hunk 0.26 release notes — Prerelease · December 7, 2026 – December 13, 2026 · 3 releases · 64 changes"
   },
   {
     "slug": "0.25",
