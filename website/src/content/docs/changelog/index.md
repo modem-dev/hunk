@@ -24,7 +24,7 @@ head:
 
 ## [Hunk 0.26](/changelog/0.26/)
 
-Prerelease · December 7, 2026 · 1 release · 28 changes
+Prerelease · December 7, 2026 – December 13, 2026 · 2 releases · 32 changes
 
 Hunk 0.26 opens local and GitHub diffs in a browser with keyboard navigation, threaded notes, and viewed-file progress, and keeps Hunk's diff rendering visible while you stage in LazyGit.
 
