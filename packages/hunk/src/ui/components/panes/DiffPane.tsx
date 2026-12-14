@@ -1613,10 +1613,24 @@ export function DiffPane({
       return;
     }
 
-    // An active note is the vertical cursor. Card relayout after save or click must not let
-    // viewport settlement manufacture a simultaneous source-line cursor and clear that target.
+    // An active note is the vertical cursor while its card is on screen. Card relayout after save
+    // or click must not let viewport settlement manufacture a simultaneous source-line cursor and
+    // clear that target.
     if (activeNoteId) {
-      return;
+      const activeNoteStop = reviewVerticalStops.find(
+        (stop) => stop.kind === "note" && stop.noteId === activeNoteId,
+      );
+      const noteBounds =
+        activeNoteStop?.kind === "note"
+          ? rowBoundsInStream(activeNoteStop.fileId, activeNoteStop.stableKey)
+          : undefined;
+      if (
+        !noteBounds ||
+        (noteBounds.top < scrollViewport.top + scrollViewport.height &&
+          noteBounds.top + noteBounds.height > scrollViewport.top)
+      ) {
+        return;
+      }
     }
 
     // A deliberate cursor move (a click, a step) ends any clamp unwind: the reviewer chose
@@ -1677,6 +1691,8 @@ export function DiffPane({
     lineCursors,
     onViewportCenteredHunkChange,
     onViewportLineCursorChange,
+    reviewVerticalStops,
+    rowBoundsInStream,
     scrollViewport.height,
     scrollViewport.top,
     sectionGeometry,
