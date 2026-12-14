@@ -75,6 +75,7 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.review.editActiveNote": IMPLEMENTED,
   "hunk.review.replyToActiveNote": IMPLEMENTED,
   "hunk.review.deleteActiveNote": IMPLEMENTED,
+  "hunk.review.toggleActiveThreadResolved": IMPLEMENTED,
   "hunk.review.previousNote": IMPLEMENTED,
   "hunk.review.nextNote": IMPLEMENTED,
   // Its catalog chord `ctrl+s` is the browser's; composers save with Ctrl/Cmd+Enter.
@@ -109,6 +110,7 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.app.refresh": IMPLEMENTED,
   "hunk.view.openThemeSelector": IMPLEMENTED,
   "hunk.view.toggleAgentNotes": IMPLEMENTED,
+  "hunk.view.toggleResolvedThreads": IMPLEMENTED,
   "hunk.view.toggleLineNumbers": IMPLEMENTED,
   "hunk.view.toggleLineWrap": IMPLEMENTED,
   "hunk.view.toggleMenuBar": terminalOnly("The page's toolbar is always shown."),

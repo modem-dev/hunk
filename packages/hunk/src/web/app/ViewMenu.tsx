@@ -5,7 +5,8 @@
  *
  * Rows: Wrap long lines, Line numbers (this browser's view preferences), Agent notes (shared
  * with every surface through the `hunk.view.toggleAgentNotes` command path, and labelled as
- * shared), Hide viewed files (this browser only), and Theme, which opens the theme listbox
+ * shared), Resolved thread replies (shared the same way, through
+ * `hunk.view.toggleResolvedThreads`), Hide viewed files (this browser only), and Theme, which opens the theme listbox
  * (`ThemeMenu`) in place of the menu. Each row names its shortcut from the page's keymap, so a
  * remap shows up here too; the shortcuts work with the menu closed.
  *
@@ -32,6 +33,9 @@ export interface ViewMenuProps {
   onPreferences: (next: { wrapLines?: boolean; showLineNumbers?: boolean }) => void;
   agentNotesVisible: boolean;
   onToggleAgentNotes: () => void;
+  /** Resolved threads show their replies rather than collapsing to the first note. */
+  resolvedThreadsVisible: boolean;
+  onToggleResolvedThreads: () => void;
   hideViewed: boolean;
   onToggleHideViewed: () => void;
   /** The session has ended: shared toggles need it, so they are disabled. */
@@ -49,6 +53,7 @@ export interface ViewMenuProps {
     wrap: string | undefined;
     lineNumbers: string | undefined;
     agentNotes: string | undefined;
+    resolvedThreads: string | undefined;
     hideViewed: string | undefined;
     theme: string | undefined;
   };
@@ -237,6 +242,17 @@ export function ViewMenu(props: ViewMenuProps) {
             {...(props.sessionEnded ? { disabled: true } : {})}
             testId="toggle-agent-notes"
             onToggle={props.onToggleAgentNotes}
+          />
+          <ToggleRow
+            label="Resolved thread replies"
+            spokenSuffix=", shared with the terminal"
+            note="shared"
+            title="Show the replies of resolved threads; shared with the terminal and every other window on this review"
+            checked={props.resolvedThreadsVisible}
+            {...(props.hints.resolvedThreads ? { hint: props.hints.resolvedThreads } : {})}
+            {...(props.sessionEnded ? { disabled: true } : {})}
+            testId="toggle-resolved-threads"
+            onToggle={props.onToggleResolvedThreads}
           />
           <ToggleRow
             label="Hide viewed files"

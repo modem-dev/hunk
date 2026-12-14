@@ -41,6 +41,7 @@ import {
   selectNormalizedSelection,
   selectReviewFileByKey,
   selectReviewNavigationFiles,
+  selectReviewThreadRootId,
   selectStoredReviewNoteById,
   selectStoredReviewNotes,
 } from "./selectors";
@@ -176,6 +177,19 @@ export type ReviewIntent =
   | { type: "notes/edit-user"; noteId: string; body: string }
   /** Mark or unmark one file viewed at the content it currently has. */
   | { type: "files/set-viewed"; fileKey: string; viewed: boolean }
+  /**
+   * Resolve or reopen the discussion thread one stored note belongs to. Any note of the
+   * thread addresses it; the mark is kept on the thread's root.
+   */
+  | {
+      type: "threads/set-resolved";
+      noteId: string;
+      resolved: boolean;
+      /** Display label recorded with a resolution; omitted when the caller knows none. */
+      resolvedBy?: string;
+    }
+  /** Show or collapse the replies of resolved threads. */
+  | { type: "threads/set-visibility"; visible: boolean }
   /** Flip one addressable collapsed gap between collapsed and expanded. */
   | { type: "expansion/toggle"; fileKey: string; gapId: string };
 
@@ -208,6 +222,8 @@ export const REVIEW_INTENT_TYPES = [
   "notes/add-user",
   "notes/edit-user",
   "files/set-viewed",
+  "threads/set-resolved",
+  "threads/set-visibility",
   "expansion/toggle",
 ] as const satisfies readonly ReviewIntent["type"][];
 
@@ -278,6 +294,13 @@ export interface ReviewExpansionToggledOutcome {
   sourceIdentity?: string;
 }
 
+/** Which thread a resolve or reopen addressed, and whether it is now resolved. */
+export interface ReviewThreadResolutionOutcome {
+  type: "threads/resolution";
+  rootId: string;
+  resolved: boolean;
+}
+
 export type ReviewIntentOutcome =
   | ReviewSelectionChangedOutcome
   | ReviewDraftStartedOutcome
@@ -285,6 +308,7 @@ export type ReviewIntentOutcome =
   | ReviewNoteUpdatedOutcome
   | ReviewNoteRemovedOutcome
   | ReviewNotesClearedOutcome
+  | ReviewThreadResolutionOutcome
   | ReviewExpansionToggledOutcome;
 
 /**
@@ -315,6 +339,8 @@ export interface ReviewIntentOutcomeByType {
   "notes/add-user": ReviewNoteCreatedOutcome;
   "notes/edit-user": ReviewNoteUpdatedOutcome;
   "files/set-viewed": undefined;
+  "threads/set-resolved": ReviewThreadResolutionOutcome;
+  "threads/set-visibility": undefined;
   "expansion/toggle": ReviewExpansionToggledOutcome;
 }
 
@@ -1166,7 +1192,62 @@ export function planReviewIntent(
         ],
       };
     }
+    case "threads/set-resolved":
+      return planThreadResolution(state, intent, facts);
+    case "threads/set-visibility":
+      return { actions: [{ type: "threads/set-visibility", visible: intent.visible }] };
   }
+}
+
+/**
+ * Plan resolving or reopening the thread one stored note belongs to.
+ *
+ * The mark lands on the thread's root whichever note was named, so a surface may act on the
+ * reply it has focused. Resolving needs the caller's timestamp and keeps an existing mark;
+ * reopening an open thread is a no-op rather than an error, so retries are safe. When the
+ * focused note is a reply the resolution is about to collapse, focus moves to the root so the
+ * same key can reopen the thread.
+ */
+function planThreadResolution(
+  state: ReviewState,
+  intent: Extract<ReviewIntent, { type: "threads/set-resolved" }>,
+  facts: ReviewIntentFacts,
+): ReviewIntentPlan {
+  const entry = selectStoredReviewNoteById(state, intent.noteId);
+  const rootId = entry ? selectReviewThreadRootId(state, intent.noteId) : undefined;
+  if (!entry || entry.resolution === "orphaned" || rootId === undefined) {
+    throw new ReviewIntentPlanningError(
+      "note-not-found",
+      `No review note matches id ${intent.noteId}.`,
+    );
+  }
+
+  const actions: ReviewAction[] = [
+    intent.resolved
+      ? {
+          type: "threads/set-resolved",
+          rootId,
+          mark: {
+            resolvedAt: requireFact(facts.timestamp, "timestamp"),
+            ...(intent.resolvedBy ? { resolvedBy: intent.resolvedBy } : {}),
+          },
+        }
+      : { type: "threads/set-resolved", rootId },
+  ];
+  const { fileKey, hunkIndex } = state.selection;
+  if (
+    intent.resolved &&
+    fileKey !== null &&
+    state.activeNoteId !== null &&
+    state.activeNoteId !== rootId &&
+    selectReviewThreadRootId(state, state.activeNoteId) === rootId
+  ) {
+    actions.push({ type: "selection/select", fileKey, hunkIndex, activeNoteId: rootId });
+  }
+  return {
+    actions,
+    outcome: { type: "threads/resolution", rootId, resolved: intent.resolved },
+  };
 }
 
 /**

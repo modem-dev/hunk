@@ -61,6 +61,13 @@ to its first visible stored note. Replies inherit the code anchor and may be nes
 product depth limit. Static sidecar annotations are not reply targets, and a parent cannot be
 deleted until its replies are removed.
 
+A thread can be resolved without deleting anything: `C` (or the card's **resolve** action)
+resolves the active note's thread and pressing it again reopens it. A resolved thread collapses to
+its first note with a "Resolved" line; **Agent → Resolved thread replies**
+(`hunk.view.toggleResolvedThreads`) shows the replies again. A new reply reopens its thread.
+Resolution is shared review state, so the browser review and `hunk session comment resolve` /
+`reopen` see and change the same threads.
+
 The built-in commands and the keys they ship with:
 
 On a terminal, `hunk log` opens its read-only history browser automatically. Its `hunk.history.*`
@@ -158,6 +165,7 @@ Review and shared commands:
 | `hunk.review.startVisualSelection`             | Start visual line selection                    | `v`                          |
 | `hunk.review.stepDown`                         | Move down one line or note                     | `down`, `j`                  |
 | `hunk.review.stepUp`                           | Move up one line or note                       | `up`, `k`                    |
+| `hunk.review.toggleActiveThreadResolved`       | Resolve or reopen active thread                | `C`                          |
 | `hunk.review.toggleHunkGap`                    | Expand or collapse the selected context        | `z`                          |
 | `hunk.search.find`                             | Search diff content                            | `/`                          |
 | `hunk.search.next`                             | Next search match                              | `n`                          |
@@ -177,6 +185,7 @@ Review and shared commands:
 | `hunk.view.toggleLineNumbers`                  | Toggle line numbers                            | `l`                          |
 | `hunk.view.toggleLineWrap`                     | Toggle line wrapping                           | `w`                          |
 | `hunk.view.toggleMenuBar`                      | Toggle menu bar                                | `M`                          |
+| `hunk.view.toggleResolvedThreads`              | Toggle resolved thread replies                 | _(none)_                     |
 
 The files-pane command follows the named `hunk:files` role. If an extension
 replaces that role, the command and **View → Files pane** toggle the resolved

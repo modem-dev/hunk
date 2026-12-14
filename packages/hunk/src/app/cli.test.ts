@@ -1305,6 +1305,47 @@ describe("parseCli", () => {
     });
   });
 
+  test("parses session comment resolve and reopen", async () => {
+    for (const verb of ["resolve", "reopen"] as const) {
+      const parsed = await parseCli([
+        "bun",
+        "hunk",
+        "session",
+        "comment",
+        verb,
+        "session-1",
+        "comment-1",
+        "--json",
+      ]);
+
+      expect(parsed).toEqual({
+        kind: "session",
+        action: verb === "resolve" ? "comment-resolve" : "comment-reopen",
+        selector: { sessionId: "session-1" },
+        commentId: "comment-1",
+        output: "json",
+      });
+    }
+  });
+
+  test("parses session comment list with a thread status", async () => {
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "comment",
+      "list",
+      "session-1",
+      "--status",
+      "resolved",
+    ]);
+
+    expect(parsed).toMatchObject({ action: "comment-list", status: "resolved" });
+    await expect(
+      parseCli(["bun", "hunk", "session", "comment", "list", "session-1", "--status", "done"]),
+    ).rejects.toThrow("Comment status must be open or resolved.");
+  });
+
   test("parses session comment rm with a repo selector", async () => {
     const repo = createTempDir("hunk-cli-rm-repo-");
     mkdirSync(join(repo, ".git"));
@@ -2188,7 +2229,9 @@ describe("parseCli argument validation", () => {
     );
     await expect(
       parseCli(["bun", "hunk", "session", "comment", "bogus", "session-1"]),
-    ).rejects.toThrow("Supported comment subcommands are add, apply, list, rm, and clear.");
+    ).rejects.toThrow(
+      "Supported comment subcommands are add, apply, list, rm, resolve, reopen, and clear.",
+    );
   });
 
   test("rejects a comment-add target that is not exactly one of --old-line or --new-line", async () => {

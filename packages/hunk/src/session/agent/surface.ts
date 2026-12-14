@@ -397,10 +397,18 @@ export const SESSION_AGENT_COMMANDS = {
       repoOption,
       { flag: "--file <path>", description: "filter comments to one diff file" },
       { flag: "--type <type>", description: "filter to live, all, ai, agent, or user comments" },
+      {
+        flag: "--status <status>",
+        description: "filter to comments in open or resolved threads",
+      },
       jsonOption,
     ],
     synopsis: [
-      `hunk session comment list ${SESSION_SELECTOR_SYNOPSIS} [--file <path>] [--type <live|all|ai|agent|user>] [--json]`,
+      `hunk session comment list ${SESSION_SELECTOR_SYNOPSIS} [--file <path>] [--type <live|all|ai|agent|user>] [--status <open|resolved>] [--json]`,
+    ],
+    examples: [
+      "hunk session comment list --repo . --type all --status open",
+      "hunk session comment list --repo . --type all --status resolved --json",
     ],
   },
   "comment-rm": {
@@ -414,6 +422,36 @@ export const SESSION_AGENT_COMMANDS = {
     ],
     options: [repoOption, jsonOption],
     synopsis: [`hunk session comment rm ${SESSION_SELECTOR_SYNOPSIS} <comment-id> [--json]`],
+  },
+  "comment-resolve": {
+    name: "session comment resolve",
+    summary: "resolve the discussion thread a comment belongs to",
+    positionals: [
+      {
+        token: "[targets...]",
+        description: "<session-id> <comment-id>, or <comment-id> with --repo",
+      },
+    ],
+    options: [repoOption, jsonOption],
+    synopsis: [`hunk session comment resolve ${SESSION_SELECTOR_SYNOPSIS} <comment-id> [--json]`],
+    examples: ["hunk session comment resolve --repo . user:123"],
+    helpExtra: [
+      "Any note of a thread resolves the whole thread. Notes, ids, anchors, and replies are kept;",
+      "a resolved thread collapses to its root until it is reopened or receives a new reply.",
+    ],
+  },
+  "comment-reopen": {
+    name: "session comment reopen",
+    summary: "reopen a resolved discussion thread",
+    positionals: [
+      {
+        token: "[targets...]",
+        description: "<session-id> <comment-id>, or <comment-id> with --repo",
+      },
+    ],
+    options: [repoOption, jsonOption],
+    synopsis: [`hunk session comment reopen ${SESSION_SELECTOR_SYNOPSIS} <comment-id> [--json]`],
+    examples: ["hunk session comment reopen --repo . user:123"],
   },
   "comment-clear": {
     name: "session comment clear",

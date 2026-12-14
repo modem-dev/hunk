@@ -1296,6 +1296,19 @@ body {
   opacity: 0.8;
 }
 
+/* A resolved thread recedes: its words stay readable, its chip says why it is quiet. */
+.note-thread[data-resolved]:not([data-active]) .note-main {
+  opacity: 0.72;
+}
+
+.note-thread-folded {
+  display: block;
+  padding: 6px 12px 6px 46px;
+  color: var(--hunk-muted);
+  font-size: 12px;
+  border-top: 1px solid var(--hunk-border);
+}
+
 .note-avatar {
   display: grid;
   flex: none;
@@ -1361,6 +1374,16 @@ body {
 
 .note-range {
   flex: none;
+}
+
+.note-resolved {
+  flex: none;
+  padding: 0 6px;
+  color: var(--hunk-added-sign-color, #1a7f37);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .note-stale {

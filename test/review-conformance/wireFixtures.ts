@@ -89,6 +89,30 @@ export const REVIEW_WIRE_FIXTURES: readonly ReviewWireFixture[] = [
     expected: { accepted: true, intent: { type: "notes/set-visibility", visible: true } },
   },
   {
+    id: "resolve-thread",
+    findings: ["B12"],
+    description: "Resolving a review thread is shared review state; the note named may be a reply.",
+    action: { type: "threads/set-resolved", noteId: "live:1", resolved: true },
+    expected: {
+      accepted: true,
+      intent: { type: "threads/set-resolved", noteId: "live:1", resolved: true },
+    },
+  },
+  {
+    id: "reject-thread-resolution-without-a-state",
+    findings: ["B12"],
+    description: "A thread resolution must say whether it resolves or reopens.",
+    action: { type: "threads/set-resolved", noteId: "live:1" },
+    expected: { accepted: false },
+  },
+  {
+    id: "set-resolved-thread-visibility",
+    findings: ["B12"],
+    description: "Whether resolved threads show their replies, shared like note visibility.",
+    action: { type: "threads/set-visibility", visible: true },
+    expected: { accepted: true, intent: { type: "threads/set-visibility", visible: true } },
+  },
+  {
     id: "start-draft-on-a-hunk",
     findings: ["B12"],
     description: "Opening a draft with no line stated; the whole-hunk default supplies one.",

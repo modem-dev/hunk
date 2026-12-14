@@ -350,6 +350,54 @@ describe.skipIf(process.platform === "win32")("headless review session", () => {
         sessionId,
       ]);
       expect(listed.comments).toHaveLength(2);
+
+      // Resolving keeps the comment and its discussion; the list and the browser see the mark.
+      expect(
+        sessionJson<{ result: { commentId: string; resolved: boolean } }>(port, [
+          "comment",
+          "resolve",
+          sessionId,
+          added.result.commentId,
+        ]).result,
+      ).toEqual({ commentId: added.result.commentId, resolved: true });
+      const resolvedList = await waitUntil("the resolved comment in the list", async () => {
+        const body = sessionJson<{
+          comments: Array<{ commentId: string; resolved?: { threadId: string } }>;
+        }>(port, ["comment", "list", sessionId, "--status", "resolved"]);
+        return body.comments.length === 1 ? body : null;
+      });
+      expect(resolvedList.comments[0]).toMatchObject({
+        commentId: added.result.commentId,
+        resolved: { threadId: added.result.commentId },
+      });
+      expect(
+        sessionJson<{ comments: unknown[] }>(port, [
+          "comment",
+          "list",
+          sessionId,
+          "--status",
+          "open",
+        ]).comments,
+      ).toHaveLength(1);
+      await waitUntil("the resolved thread in the shared state", async () => {
+        const response = await reviewApi(url, sessionId, "state");
+        if (response.status !== 200) return null;
+        const body = (await response.json()) as {
+          state: { resolvedThreads: Record<string, unknown> };
+        };
+        return added.result.commentId in body.state.resolvedThreads ? body : null;
+      });
+      sessionJson(port, ["comment", "reopen", sessionId, added.result.commentId]);
+      await waitUntil("the reopened comment in the list", async () => {
+        const body = sessionJson<{ comments: unknown[] }>(port, [
+          "comment",
+          "list",
+          sessionId,
+          "--status",
+          "open",
+        ]);
+        return body.comments.length === 2 ? body : null;
+      });
       expect(
         sessionJson<{ result: Record<string, unknown> }>(port, [
           "navigate",

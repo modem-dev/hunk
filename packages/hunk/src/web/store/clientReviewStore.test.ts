@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { reviewGapSourceForFile, reviewLeadingGap } from "../../core/review/expansion";
+import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
   createTestDiffFile,
   createTestSourceFetcher,
@@ -175,6 +176,8 @@ describe("ClientReviewStore", () => {
         notes,
         filter: "",
         showAgentNotes: true,
+        resolvedThreads: {},
+        showResolvedThreads: false,
       }) as unknown as ReviewSharedState;
     review.adoptShared(snapshot([first], 1));
     review.store.dispatch({
@@ -191,6 +194,46 @@ describe("ClientReviewStore", () => {
     expect(review.store.getSnapshot().activeNoteId).toBeNull();
   });
 
+  // Intent: the page collapses and labels resolved threads exactly as the producer listed them,
+  // and a later snapshot that reopens a thread clears the page's copy of the mark.
+  test("adopts the snapshot's resolved threads and their visibility", async () => {
+    const { review } = await loadTestStore();
+    const fileKey = review.store.getSnapshot().document.files[0]!.key;
+    const root = createTestLiveNote("live:1", fileKey);
+    const reply = createTestLiveNote("live:2", fileKey);
+    reply.note.parentId = "live:1";
+    const mark = { resolvedAt: "2026-12-14T00:00:00.000Z", resolvedBy: "Ana" };
+    const snapshot = (
+      revision: number,
+      resolvedThreads: Record<string, typeof mark>,
+      showResolvedThreads: boolean,
+    ) =>
+      ({
+        sharedStateRevision: revision,
+        files: [],
+        notes: [root, reply],
+        filter: "",
+        showAgentNotes: true,
+        resolvedThreads,
+        showResolvedThreads,
+      }) as unknown as ReviewSharedState;
+
+    review.adoptShared(snapshot(1, { "live:1": mark }, false));
+    expect(review.store.getSnapshot().resolvedThreads).toEqual({ "live:1": mark });
+    expect(
+      selectVisibleThreadedStoredReviewNotes(review.store.getSnapshot()).map(
+        (item) => item.entry.note.id,
+      ),
+    ).toEqual(["live:1"]);
+
+    review.adoptShared(snapshot(2, { "live:1": mark }, true));
+    expect(review.store.getSnapshot().showResolvedThreads).toBe(true);
+    expect(selectVisibleThreadedStoredReviewNotes(review.store.getSnapshot())).toHaveLength(2);
+
+    review.adoptShared(snapshot(3, {}, true));
+    expect(review.store.getSnapshot().resolvedThreads).toEqual({});
+  });
+
   // Intent: if the shared-state fetch for a new generation fails, the new document must not
   // keep presenting the previous generation's notes as current.
   test("drops the previous generation's notes when the document moves to a new generation", async () => {
@@ -204,6 +247,8 @@ describe("ClientReviewStore", () => {
       notes: [createTestLiveNote("live:1", fileKey)],
       filter: "",
       showAgentNotes: true,
+      resolvedThreads: {},
+      showResolvedThreads: false,
     } as unknown as ReviewSharedState);
     expect(review.store.getSnapshot().liveNotes).toHaveLength(1);
 

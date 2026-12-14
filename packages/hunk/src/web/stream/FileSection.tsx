@@ -35,7 +35,7 @@ import {
 } from "react";
 import type { ReviewEmptyDiffReason } from "../../core/review/document";
 import { reviewEmptyDiffReason } from "../../core/review/document";
-import type { ReviewStoredNote } from "../../core/review/state";
+import type { ReviewState, ReviewStoredNote } from "../../core/review/state";
 import type { ReviewAgentHighlight, ReviewSharedNote } from "../../session/reviewSharedState";
 import type { NoteComposer } from "../notes/composerStore";
 import { planReviewFileNotes } from "../notes/noteProjection";
@@ -101,6 +101,9 @@ export interface FileSectionProps {
   liveNotes: readonly ReviewStoredNote[];
   userNotes: readonly ReviewStoredNote[];
   showAgentNotes: boolean;
+  /** Resolved threads by root note id, and whether their replies show. */
+  resolvedThreads: ReviewState["resolvedThreads"];
+  showResolvedThreads: boolean;
   /** The shared snapshot's sidecar annotations. */
   sidecarNotes: readonly ReviewSharedNote[];
   /** This file's agent attention marks. */
@@ -370,6 +373,7 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
   const { fileKey, index, plan, mounted, measuredHeight, layout } = props;
   const expandedGaps = plan?.gaps.filter((gap) => gap.state !== "collapsed").length ?? 0;
   const { liveNotes, userNotes, showAgentNotes, sidecarNotes } = props;
+  const { resolvedThreads, showResolvedThreads } = props;
   const sessionEnded = useContext(SessionEndedContext);
   // Notes hang from lines as drawn, so expanded context counts; the plan's metadata is that.
   const noteGroups = useMemo(() => {
@@ -380,6 +384,8 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
         liveNotes: liveNotes as ReviewStoredNote[],
         userNotes: userNotes as ReviewStoredNote[],
         showAgentNotes,
+        ...(resolvedThreads ? { resolvedThreads } : {}),
+        showResolvedThreads,
       },
       sidecar: sidecarNotes,
     });
@@ -388,7 +394,17 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
       ...group,
       cards: group.cards.map((card) => ({ ...card, actionsDisabled: true })),
     }));
-  }, [fileKey, plan, liveNotes, userNotes, showAgentNotes, sidecarNotes, sessionEnded]);
+  }, [
+    fileKey,
+    plan,
+    liveNotes,
+    userNotes,
+    showAgentNotes,
+    resolvedThreads,
+    showResolvedThreads,
+    sidecarNotes,
+    sessionEnded,
+  ]);
   // Collapsing a file removes its body and expanding creates a new one; each is handed to the
   // stream's observer for its whole life.
   const { observeBody } = props;

@@ -849,6 +849,8 @@ export function ReviewStream(props: ReviewStreamProps) {
             liveNotes={review.liveNotes}
             userNotes={review.userNotes}
             showAgentNotes={review.showAgentNotes}
+            resolvedThreads={review.resolvedThreads}
+            showResolvedThreads={review.showResolvedThreads === true}
             sidecarNotes={props.sidecarNotes}
             highlights={props.highlights[slot.key] ?? NO_HIGHLIGHTS}
             composers={composersByFile.get(slot.key) ?? NO_COMPOSERS}

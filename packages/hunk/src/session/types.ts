@@ -188,6 +188,14 @@ export interface OpenReviewToolInput extends SessionTargetInput {
   open: boolean;
 }
 
+/** The resolved state of the discussion thread one listed note belongs to. */
+export interface SessionThreadResolution {
+  /** Id of the thread's root note, which carries the mark. */
+  threadId: string;
+  resolvedAt: string;
+  resolvedBy?: string;
+}
+
 export interface SessionLiveCommentSummary {
   commentId: string;
   parentId?: string;
@@ -199,6 +207,8 @@ export interface SessionLiveCommentSummary {
   rationale?: string;
   author?: string;
   createdAt: string;
+  /** Present when this comment's thread is resolved. */
+  resolved?: SessionThreadResolution;
 }
 
 export interface SessionReviewNoteSummary {
@@ -215,6 +225,8 @@ export interface SessionReviewNoteSummary {
   createdAt: string;
   updatedAt?: string;
   editable: boolean;
+  /** Present when this note's thread is resolved; sidecar annotations are never resolved. */
+  resolved?: SessionThreadResolution;
 }
 
 export interface AppliedCommentResult {
@@ -283,6 +295,13 @@ export interface RemovedCommentResult {
   removed: boolean;
   remainingCommentCount: number;
   source?: ReviewNoteSource;
+}
+
+/** What resolving or reopening one comment's thread produced. */
+export interface ResolvedCommentThreadResult {
+  commentId: string;
+  /** Whether the thread is resolved now; resolving a resolved thread keeps its first mark. */
+  resolved: boolean;
 }
 
 export interface ClearedCommentsResult {
