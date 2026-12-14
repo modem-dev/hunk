@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.26.0-beta.1
+
+### Minor Changes
+
+- [#1394](https://github.com/modem-dev/hunk/pull/1394) [`c6bfe5a`](https://github.com/modem-dev/hunk/commit/c6bfe5a4298fa0e2645d19b6fb2cb33b30a05b4f) - Come back after a terminal restart: in a terminal that supports the Program Resume Protocol (OSC 7577), such as Rex, Hunk reports `hunk resume <session-id>` for each terminal review it can reopen, so the terminal can start the review again in the same pane with the same session id, view options, selected hunk, and notes.
+
+  `resume` is now a built-in command name, so an extension can no longer register a CLI command called `resume`. Hunk also removes `OSC7577_TOKEN` from its environment at startup, so the processes it starts no longer inherit it.
+
+### Patch Changes
+
+- [#1395](https://github.com/modem-dev/hunk/pull/1395) [`46e25a5`](https://github.com/modem-dev/hunk/commit/46e25a579a2c27a2a296d74a9179d786b058636c) - `hunk diff --watch` and other long-running reviews no longer use more memory with every reload; Hunk now ships React's production build.
+
+- [#1388](https://github.com/modem-dev/hunk/pull/1388) [`924f95a`](https://github.com/modem-dev/hunk/commit/924f95a1fec4d554ce61abae61e3a75333820809) - Update the Hunk review skill to fall back to reviewing the diff without live controls when the agent cannot reach the local daemon, rather than asking for broader permissions.
+
+- [#1387](https://github.com/modem-dev/hunk/pull/1387) [`56ed087`](https://github.com/modem-dev/hunk/commit/56ed087e0d9ea3ea98860b5121cbe0c268d4186e) - Restore terminal syntax highlighting in compiled Hunk binaries while keeping browser review available from the same executable.
+
 ## 0.26.0-beta.0
 
 ### Minor Changes
