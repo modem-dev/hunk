@@ -32,6 +32,12 @@ scenes, captions, and cards on top of it.
 
 ## Choosing a recipe
 
+For release videos, read [Planning a Hunk release video](references/release-storytelling.md)
+before choosing scenes. Use it to agree on the story, evidence and shot list,
+then revisit its review checklist before delivery. Treat any feature counts and
+highlights below as starting points, not requirements. Confirm the shot list
+before capture, even when the release has curated highlights.
+
 The pipeline is not release-specific. Choose the editorial scope, then use the
 same capture → composite → encode stages:
 
@@ -384,9 +390,9 @@ rectangle that fits within the source can still lose an edge after zooming.
 
 Use this framing process:
 
-1. Start with a full-frame establishing shot, then pan or zoom to one readable
-   subject. Use `motion` around 0.7–0.9s for a deliberate move rather than a
-   cut disguised as animation.
+1. Establish the full view. If the subject is already readable, stay there.
+   Otherwise pan or zoom to one subject, using `motion` around 0.7–0.9s for a
+   deliberate move rather than a cut disguised as animation.
 2. Fit the target plus its outline inside the camera viewport. Leave about 1%
    of the visible width on each side and at least one terminal row above and
    below the meaningful content. If that does not fit, reduce `camera.scale`.
@@ -449,7 +455,8 @@ be read when the 1920x1080 video is displayed at 50% size, revise the shot.
   so keep their titles generic (`shell — …`) rather than naming a shell the
   capture doesn't launch.
 - STML requires `--experimental`; say so on the outro card.
-- The video is silent — never imply audio in the video or its announcement copy.
+- The default encodes are silent. If adding approved audio, mux it explicitly,
+  verify the final audio stream and keep the story understandable on mute.
 
 ## Verification and delivery
 
@@ -472,9 +479,9 @@ be read when the 1920x1080 video is displayed at 50% size, revise the shot.
     -of default=noprint_wrappers=1 "$VIDEO"
   ```
 
-  Captions must persist through extracted animation frames. Every callout must
-  show all four borders, keep its label clear of terminal text, leave visible
-  padding around its subject, and avoid clipping right-aligned metadata.
+  Captions must persist through extracted animation frames. Keep callouts fully
+  visible, labels clear of the action and padding around the subject. Check for
+  clipped right-aligned metadata.
 
 - Compare the storyboard planner's reported duration with `ffprobe`; they
   should agree within one frame. The concat manifest declares the PNG input
