@@ -13,7 +13,8 @@ Maintainer-focused and source-checkout only. The tag workflow publishes `hunkdif
 
 - Ask when the version, release branch, previous tag, or channel is ambiguous.
 - Get explicit confirmation before pushing a tag, triggering publication, or editing a public release.
-- Never reuse an npm version or move a tag after publication.
+- Never reuse an npm version, and never move or delete a pushed release tag. A tag is public as soon as it is pushed: Homebrew Autobump and other source-tarball consumers pin its archive checksum before the release workflow finishes, so a tag counts as published even when npm and the GitHub release do not exist yet.
+- The `release-tags` repository ruleset blocks updating or deleting `v*` tags and has no bypass actors. Never disable it to retag; recover with a new version instead.
 - Never bypass a benchmark regression without an approved, recorded reason.
 - Never retry a partial publish before inventorying every package and artifact.
 
@@ -147,7 +148,7 @@ gh run view "$run_id" --json url,status,conclusion
 gh run watch "$run_id" --exit-status
 ```
 
-If lookup is empty, repeat it after GitHub registers the run; never select an unrelated run. Success requires the benchmark, all builds, staging smoke test, npm publish, attestation, and GitHub release jobs.
+If lookup is empty, repeat it after GitHub registers the run; never select an unrelated run. Success requires the benchmark, all builds, staging smoke test, npm publish, attestation, and GitHub release jobs. If the run fails or is cancelled, stop and follow the failure invariants below; do not re-point the tag at a fixed commit.
 
 ## 4. Verify publication
 
@@ -308,5 +309,6 @@ Use `mise cache clear` only when cached registry data is stale. Do not claim Hom
 ## Failure invariants
 
 - Before tag push: fix, regenerate, validate, and request confirmation again.
+- After tag push but before any npm publication: leave the tag where it is. Land the fix on the release branch with a `patch` Changeset (or continue the prerelease series), then repeat steps 2 and 3 for the next version. The abandoned tag keeps no npm packages or GitHub release; mention in the next release notes that it was tagged but never published.
 - After any npm publication: keep the version and tag; inventory all six packages before recovery.
 - Keep a verified software release intact when video or notes fail; retry only the approved media/edit step.
