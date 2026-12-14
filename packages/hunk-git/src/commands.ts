@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   HunkExtensionUserError,
   type ExtensionVcsDiffInput,
@@ -7,9 +7,9 @@ import {
   type ExtensionVcsStashShowInput,
 } from "hunkdiff/extension";
 import { LARGE_DIFF_FILE_MAX_BYTES, LARGE_DIFF_FILE_MAX_LINES } from "@hunk/vcs/large-file";
-import { normalizePathForOS } from "@hunk/vcs/path";
+import { normalizePathForOS, resolveCanonicalPath } from "@hunk/vcs/path";
 import { describeDiffRange, describeDiffTargets } from "@hunk/vcs/diff-target";
-import { runAbortableCommand } from "@hunk/vcs/async-process";
+import { CommandOutputLimitError, runAbortableCommand } from "@hunk/vcs/async-process";
 
 /**
  * Every Git command Hunk runs, and the failures they translate into.
@@ -176,7 +176,7 @@ export function buildGitDiffArgs(
     args.push(
       "--",
       ...(input.pathspecs ?? []),
-      ...excludedPathspecs.map((path) => `:(exclude)${path}`),
+      ...excludedPathspecs.map((path) => `:(top,exclude,literal)${path}`),
     );
   } else {
     appendGitPathspecs(args, input.pathspecs);
@@ -208,6 +208,25 @@ export interface GitNumstatFile {
   deletions: number;
 }
 
+/** Map names from Git's diff output back to the repository root for pathspecs and file reads. */
+export async function resolveGitDiffPathPrefix(
+  input: ExtensionVcsDiffInput,
+  repoRoot: string,
+  { cwd = process.cwd(), gitExecutable, signal }: Omit<RunGitTextOptions, "input" | "args">,
+) {
+  const prefix = relative(repoRoot, resolveCanonicalPath(cwd));
+  if (!prefix) return "";
+
+  const setting = await runGitTextAsync({
+    input,
+    args: ["config", "--type=bool", "--default=false", "--get", "diff.relative"],
+    cwd,
+    gitExecutable,
+    signal,
+  });
+  return setting.trim() === "true" ? prefix.split(sep).join("/") + "/" : "";
+}
+
 /** Parse `git diff --numstat -z` output for normal path entries. */
 export function parseGitNumstat(text: string): GitNumstatFile[] {
   return text
@@ -229,17 +248,48 @@ export function parseGitNumstat(text: string): GitNumstatFile[] {
     });
 }
 
-/** Return whether tracked diff stats are too large to render by default. */
-export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, repoRoot: string) {
+/** For large sources, check the patch itself with a bounded Git read. */
+export async function shouldSkipLargeTrackedDiff(
+  file: GitNumstatFile,
+  repoRoot: string,
+  input: ExtensionVcsDiffInput,
+  {
+    colorMoved = null,
+    gitExecutable = "git",
+    signal,
+  }: {
+    colorMoved?: GitColorMovedOptions | null;
+    gitExecutable?: string;
+    signal?: AbortSignal;
+  } = {},
+) {
   if (file.additions + file.deletions > LARGE_DIFF_FILE_MAX_LINES) {
     return true;
   }
 
   try {
     // lstat: a tracked symlink's content is its short link text, not the size of its target.
-    return fs.lstatSync(join(repoRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
+    if (fs.lstatSync(join(repoRoot, file.path)).size <= LARGE_DIFF_FILE_MAX_BYTES) return false;
   } catch {
     return false;
+  }
+
+  const args = buildGitDiffArgs(
+    { ...input, pathspecs: [`:(top,literal)${file.path}`] },
+    [],
+    colorMoved,
+  );
+  try {
+    const result = await runAbortableCommand([gitExecutable, ...args], {
+      cwd: repoRoot,
+      signal,
+      maxOutputBytes: LARGE_DIFF_FILE_MAX_BYTES,
+    });
+    if (result.exitCode !== 0) throw translateGitExitFailure(input, result.stderr);
+    return false;
+  } catch (error) {
+    if (error instanceof CommandOutputLimitError) return true;
+    throw error;
   }
 }
 
