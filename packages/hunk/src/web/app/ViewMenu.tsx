@@ -23,10 +23,18 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import type { LayoutMode } from "../../core/run/commandInputs";
 import { Icon } from "../icons/Icon";
+import { useCopyLinkFeedback } from "./ReviewControls";
 import { ThemeMenu, type ThemeMenuOption } from "./ThemeMenu";
 
 export interface ViewMenuProps {
+  layout: LayoutMode;
+  onLayout: (layout: LayoutMode) => void;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onCopyLink: () => Promise<boolean>;
+  onOpenCommands: () => void;
   wrapLines: boolean;
   showLineNumbers: boolean;
   onPreferences: (next: { wrapLines?: boolean; showLineNumbers?: boolean }) => void;
@@ -55,7 +63,8 @@ export interface ViewMenuProps {
 }
 
 /** The selector for every row the arrow keys move between. */
-const ROW_SELECTOR = '[role="menuitemcheckbox"]:not(:disabled), [role="menuitem"]:not(:disabled)';
+const ROW_SELECTOR =
+  ':is([role="menuitemcheckbox"], [role="menuitemradio"], [role="menuitem"]):not(:disabled)';
 
 interface ToggleRowProps {
   label: string;
@@ -119,6 +128,7 @@ function RowGroup({ label, children }: { label: string; children: ReactNode }) {
 
 /** The toolbar's View button and menu. */
 export function ViewMenu(props: ViewMenuProps) {
+  const { copyLabel, copy } = useCopyLinkFeedback(props.onCopyLink);
   const { themeMenuOpen, onThemeMenuOpen } = props;
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -129,7 +139,11 @@ export function ViewMenu(props: ViewMenuProps) {
     props.themeLabel ?? props.themes.find((theme) => theme.id === props.themeId)?.label;
 
   const rows = (): HTMLElement[] =>
-    menuRef.current ? Array.from(menuRef.current.querySelectorAll<HTMLElement>(ROW_SELECTOR)) : [];
+    menuRef.current
+      ? Array.from(menuRef.current.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
+          (row) => row.offsetParent !== null,
+        )
+      : [];
 
   // Opening moves focus to the first row.
   useEffect(() => {
@@ -207,6 +221,56 @@ export function ViewMenu(props: ViewMenuProps) {
         hidden={!open}
         onKeyDown={onMenuKeyDown}
       >
+        <div className="menu-narrow-only">
+          <RowGroup label="Layout">
+            {(["auto", "split", "unified"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="menuitemradio"
+                className="menu-row"
+                aria-checked={props.layout === mode}
+                tabIndex={-1}
+                onClick={() => props.onLayout(mode)}
+              >
+                {mode[0]!.toUpperCase() + mode.slice(1)}
+                {props.layout === mode && <Icon name="check" />}
+              </button>
+            ))}
+          </RowGroup>
+          <RowGroup label="Actions">
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-row"
+              tabIndex={-1}
+              disabled={props.refreshing || props.sessionEnded}
+              onClick={() => {
+                setOpen(false);
+                focusButton();
+                props.onRefresh();
+              }}
+            >
+              {props.refreshing ? "Refreshing…" : "Refresh"}
+            </button>
+            <button type="button" role="menuitem" className="menu-row" tabIndex={-1} onClick={copy}>
+              <span aria-live="polite">{copyLabel}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-row"
+              tabIndex={-1}
+              onClick={() => {
+                setOpen(false);
+                focusButton();
+                props.onOpenCommands();
+              }}
+            >
+              Commands
+            </button>
+          </RowGroup>
+        </div>
         <RowGroup label="Lines">
           <ToggleRow
             label="Wrap long lines"
