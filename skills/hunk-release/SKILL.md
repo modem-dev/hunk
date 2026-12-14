@@ -182,6 +182,10 @@ Prereleases publish to `hunk.dev/changelog` after their tag exists. A beta contr
 
 ## 5. Add the release video and final notes
 
+Use the [release storytelling guide](../hunk-launch-video/references/release-storytelling.md)
+to agree on the viewer benefit, scene order and evidence for each claim. Let the
+release determine the number of demonstrations, not the previous video's structure.
+
 Only after publication verifies, create a detached worktree at the released tag and follow `skills/hunk-launch-video/SKILL.md`'s full-release recipe:
 
 ```sh
