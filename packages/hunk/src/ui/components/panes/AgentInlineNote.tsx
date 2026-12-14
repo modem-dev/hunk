@@ -276,10 +276,10 @@ export function AgentInlineNote({
         style={{
           width: rangeConnectorGap + 1,
           height: 1,
-          backgroundColor: theme.panel,
+          backgroundColor: theme.noteBackground,
         }}
       >
-        <text fg={theme.noteBorder} bg={theme.panel}>
+        <text fg={theme.noteBorder} bg={theme.noteBackground}>
           {`${"─".repeat(rangeConnectorGap)}${rangeGuideConnection === "continue" ? "┤" : "┘"}`}
         </text>
       </box>
@@ -297,7 +297,11 @@ export function AgentInlineNote({
         }}
       >
         {Array.from({ length: Math.max(0, height - 1) }, (_, index) => (
-          <text key={`range-guide-continuation:${index}`} fg={theme.noteBorder} bg={theme.panel}>
+          <text
+            key={`range-guide-continuation:${index}`}
+            fg={theme.noteBorder}
+            bg={theme.noteBackground}
+          >
             │
           </text>
         ))}
@@ -466,19 +470,19 @@ export function AgentInlineNote({
           width: boxWidth,
           height: 1,
           flexDirection: "row",
-          backgroundColor: theme.panel,
+          backgroundColor: theme.noteBackground,
         }}
         onMouseMove={showActions}
         onMouseOver={showActions}
         onMouseOut={() => setActionsHovered(false)}
         onMouseUp={onActivate}
       >
-        <text fg={borderColor} bg={theme.panel}>
+        <text fg={borderColor} bg={theme.noteBackground}>
           {`╰${"─".repeat(leadingWidth)} `}
         </text>
         {renderedItems.map((item, index) => {
           const hovered = hoveredActionId === item.id;
-          const backgroundColor = hovered ? theme.accentMuted : theme.panel;
+          const backgroundColor = hovered ? theme.accentMuted : theme.noteBackground;
           const renderedItemWidth = itemWidth(item.keyLabel, item.displayLabel);
           return (
             <box
@@ -487,10 +491,10 @@ export function AgentInlineNote({
                 width: renderedItemWidth + (index > 0 ? 1 : 0),
                 height: 1,
                 flexDirection: "row",
-                backgroundColor: theme.panel,
+                backgroundColor: theme.noteBackground,
               }}
             >
-              {index > 0 ? <text bg={theme.panel}> </text> : null}
+              {index > 0 ? <text bg={theme.noteBackground}> </text> : null}
               <box
                 onMouseOver={() => setHoveredActionId(item.id)}
                 onMouseOut={() =>
@@ -511,7 +515,7 @@ export function AgentInlineNote({
             </box>
           );
         })}
-        <text fg={borderColor} bg={theme.panel}>
+        <text fg={borderColor} bg={theme.noteBackground}>
           {" ╯"}
         </text>
       </box>
@@ -537,25 +541,32 @@ export function AgentInlineNote({
       Array.from({ length: rowCount }, (_, rowIndex) => (
         <box
           key={`${keyPrefix}:${rowIndex}`}
-          style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}
+          style={{
+            width: "100%",
+            height: 1,
+            flexDirection: "row",
+            backgroundColor: theme.noteBackground,
+          }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-            <text fg={threadGuideColor} bg={theme.panel}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={threadGuideColor} bg={theme.noteBackground}>
               {threadGutterText("continuation")}
             </text>
           </box>
-          <box style={{ width: 1, height: 1, backgroundColor: theme.panel }}>
-            <text fg={theme.noteBorder} bg={theme.panel}>
+          <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={theme.noteBorder} bg={theme.noteBackground}>
               │
             </text>
           </box>
-          <box style={{ width: 1, height: 1, backgroundColor: theme.panel }} />
-          <box style={{ width: draftContentWidth, height: 1, backgroundColor: theme.panel }}>
-            <text bg={theme.panel}>{" ".repeat(draftContentWidth)}</text>
+          <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }} />
+          <box
+            style={{ width: draftContentWidth, height: 1, backgroundColor: theme.noteBackground }}
+          >
+            <text bg={theme.noteBackground}>{" ".repeat(draftContentWidth)}</text>
           </box>
-          <box style={{ width: 1, height: 1, backgroundColor: theme.panel }} />
-          <box style={{ width: 1, height: 1, backgroundColor: theme.panel }}>
-            <text fg={theme.noteBorder} bg={theme.panel}>
+          <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }} />
+          <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={theme.noteBorder} bg={theme.noteBackground}>
               │
             </text>
           </box>
@@ -569,26 +580,31 @@ export function AgentInlineNote({
           width: "100%",
           flexDirection: "column",
           overflow: "visible",
-          backgroundColor: theme.panel,
+          backgroundColor: theme.noteBackground,
         }}
       >
         <box
-          style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}
+          style={{
+            width: "100%",
+            height: 1,
+            flexDirection: "row",
+            backgroundColor: theme.noteBackground,
+          }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-            <text fg={threadGuideColor} bg={theme.panel}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={threadGuideColor} bg={theme.noteBackground}>
               {threadGutterText("top")}
             </text>
           </box>
-          <box style={{ width: boxWidth, height: 1, backgroundColor: theme.panel }}>
+          <box style={{ width: boxWidth, height: 1, backgroundColor: theme.noteBackground }}>
             <text>
-              <span fg={theme.noteBorder} bg={theme.panel}>
+              <span fg={theme.noteBorder} bg={theme.noteBackground}>
                 ╭─
               </span>
-              <span fg={theme.noteTitleText} bg={theme.panel}>
+              <span fg={theme.noteTitleText} bg={theme.noteTitleBackground}>
                 {draftTitleText}
               </span>
-              <span fg={theme.noteBorder} bg={theme.panel}>
+              <span fg={theme.noteBorder} bg={theme.noteBackground}>
                 {draftTopBorderSuffix}
               </span>
             </text>
@@ -603,7 +619,7 @@ export function AgentInlineNote({
             width: "100%",
             height: draftTextareaRows,
             flexDirection: "row",
-            backgroundColor: theme.panel,
+            backgroundColor: theme.noteBackground,
           }}
         >
           <box
@@ -611,14 +627,14 @@ export function AgentInlineNote({
               width: boxLeft,
               height: draftTextareaRows,
               flexDirection: "column",
-              backgroundColor: theme.panel,
+              backgroundColor: theme.noteBackground,
             }}
           >
             {Array.from({ length: draftTextareaRows }, (_, rowIndex) => (
               <text
                 key={`draft-textarea-thread-gutter:${rowIndex}`}
                 fg={threadGuideColor}
-                bg={theme.panel}
+                bg={theme.noteBackground}
               >
                 {threadGutterText("continuation")}
               </text>
@@ -629,20 +645,22 @@ export function AgentInlineNote({
               width: 1,
               height: draftTextareaRows,
               flexDirection: "column",
-              backgroundColor: theme.panel,
+              backgroundColor: theme.noteBackground,
             }}
           >
             {Array.from({ length: draftTextareaRows }, (_, rowIndex) => (
               <text
                 key={`draft-textarea-left-border:${rowIndex}`}
                 fg={theme.noteBorder}
-                bg={theme.panel}
+                bg={theme.noteBackground}
               >
                 │
               </text>
             ))}
           </box>
-          <box style={{ width: 1, height: draftTextareaRows, backgroundColor: theme.panel }} />
+          <box
+            style={{ width: 1, height: draftTextareaRows, backgroundColor: theme.noteBackground }}
+          />
           <textarea
             ref={textareaRef}
             width={draftContentWidth}
@@ -651,9 +669,9 @@ export function AgentInlineNote({
             placeholder="Write a note…"
             focused={draft.focused}
             wrapMode="char"
-            backgroundColor={theme.panel}
+            backgroundColor={theme.noteBackground}
             textColor={theme.text}
-            focusedBackgroundColor={theme.panel}
+            focusedBackgroundColor={theme.noteBackground}
             focusedTextColor={theme.text}
             keyBindings={[{ name: "j", ctrl: true, action: "newline" }]}
             onContentChange={() => {
@@ -666,20 +684,22 @@ export function AgentInlineNote({
               draft.onInput(nextBody);
             }}
           />
-          <box style={{ width: 1, height: draftTextareaRows, backgroundColor: theme.panel }} />
+          <box
+            style={{ width: 1, height: draftTextareaRows, backgroundColor: theme.noteBackground }}
+          />
           <box
             style={{
               width: 1,
               height: draftTextareaRows,
               flexDirection: "column",
-              backgroundColor: theme.panel,
+              backgroundColor: theme.noteBackground,
             }}
           >
             {Array.from({ length: draftTextareaRows }, (_, rowIndex) => (
               <text
                 key={`draft-textarea-right-border:${rowIndex}`}
                 fg={theme.noteBorder}
-                bg={theme.panel}
+                bg={theme.noteBackground}
               >
                 │
               </text>
@@ -688,10 +708,15 @@ export function AgentInlineNote({
         </box>
 
         <box
-          style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}
+          style={{
+            width: "100%",
+            height: 1,
+            flexDirection: "row",
+            backgroundColor: theme.noteBackground,
+          }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-            <text fg={threadGuideColor} bg={theme.panel}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={threadGuideColor} bg={theme.noteBackground}>
               {threadGutterText("continuation")}
             </text>
           </box>
@@ -707,7 +732,7 @@ export function AgentInlineNote({
   /** Resolve one STML span into concrete OpenTUI text props for this theme. */
   const markupSpanProps = (span: StmlSpan) => ({
     fg: resolveStmlColor(span.fg, theme) ?? theme.text,
-    bg: resolveStmlColor(span.bg, theme) ?? theme.panel,
+    bg: resolveStmlColor(span.bg, theme) ?? theme.noteBackground,
     attributes: createTextAttributes({
       bold: span.bold,
       italic: span.italic,
@@ -721,10 +746,15 @@ export function AgentInlineNote({
   const renderBodyRow = (key: string, content: ReactNode) => (
     <box
       key={key}
-      style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}
+      style={{
+        width: "100%",
+        height: 1,
+        flexDirection: "row",
+        backgroundColor: theme.noteBackground,
+      }}
     >
-      <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-        <text fg={threadGuideColor} bg={theme.panel}>
+      <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+        <text fg={threadGuideColor} bg={theme.noteBackground}>
           {threadGutterText("continuation")}
         </text>
       </box>
@@ -733,7 +763,7 @@ export function AgentInlineNote({
           width: boxWidth,
           height: 1,
           flexDirection: "row",
-          backgroundColor: theme.panel,
+          backgroundColor: theme.noteBackground,
         }}
         onMouseMove={showActions}
         onMouseOver={showActions}
@@ -741,22 +771,22 @@ export function AgentInlineNote({
         onMouseDown={onActivate}
         onMouseUp={onActivate}
       >
-        <box style={{ width: 1, height: 1, backgroundColor: theme.panel }}>
-          <text fg={savedBorderColor} bg={theme.panel}>
+        <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }}>
+          <text fg={savedBorderColor} bg={theme.noteBackground}>
             │
           </text>
         </box>
-        <box style={{ width: 1, height: 1, backgroundColor: theme.panel }} />
+        <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }} />
         <box
-          style={{ width: contentWidth, height: 1, backgroundColor: theme.panel }}
+          style={{ width: contentWidth, height: 1, backgroundColor: theme.noteBackground }}
           onMouseDown={onActivate}
           onMouseUp={onActivate}
         >
           {content}
         </box>
-        <box style={{ width: 1, height: 1, backgroundColor: theme.panel }} />
-        <box style={{ width: 1, height: 1, backgroundColor: theme.panel }}>
-          <text fg={savedBorderColor} bg={theme.panel}>
+        <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }} />
+        <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }}>
+          <text fg={savedBorderColor} bg={theme.noteBackground}>
             │
           </text>
         </box>
@@ -768,14 +798,14 @@ export function AgentInlineNote({
     const usedWidth = line.spans.reduce((total, span) => total + measureTextWidth(span.text), 0);
     return renderBodyRow(
       key,
-      <text bg={theme.panel} onMouseDown={onActivate} onMouseUp={onActivate}>
+      <text bg={theme.noteBackground} onMouseDown={onActivate} onMouseUp={onActivate}>
         {line.spans.map((span, spanIndex) => (
           <span key={`${key}:span:${spanIndex}`} {...markupSpanProps(span)}>
             {span.text}
           </span>
         ))}
         {usedWidth < contentWidth ? (
-          <span bg={theme.panel}>{" ".repeat(contentWidth - usedWidth)}</span>
+          <span bg={theme.noteBackground}>{" ".repeat(contentWidth - usedWidth)}</span>
         ) : null}
       </text>,
     );
@@ -786,7 +816,7 @@ export function AgentInlineNote({
       key,
       <text
         fg={kind === "summary" ? theme.text : theme.muted}
-        bg={theme.panel}
+        bg={theme.noteBackground}
         onMouseDown={onActivate}
         onMouseUp={onActivate}
       >
@@ -806,12 +836,19 @@ export function AgentInlineNote({
         width: "100%",
         flexDirection: "column",
         overflow: "visible",
-        backgroundColor: theme.panel,
+        backgroundColor: theme.noteBackground,
       }}
     >
-      <box style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}>
-        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-          <text fg={threadGuideColor} bg={theme.panel}>
+      <box
+        style={{
+          width: "100%",
+          height: 1,
+          flexDirection: "row",
+          backgroundColor: theme.noteBackground,
+        }}
+      >
+        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+          <text fg={threadGuideColor} bg={theme.noteBackground}>
             {threadGutterText("top")}
           </text>
         </box>
@@ -820,7 +857,7 @@ export function AgentInlineNote({
             width: boxWidth,
             height: 1,
             flexDirection: "row",
-            backgroundColor: theme.panel,
+            backgroundColor: theme.noteBackground,
           }}
           onMouseMove={showActions}
           onMouseOver={showActions}
@@ -828,39 +865,39 @@ export function AgentInlineNote({
           onMouseUp={onActivate}
         >
           <box
-            style={{ width: savedTopPrefixWidth, height: 1, backgroundColor: theme.panel }}
+            style={{ width: savedTopPrefixWidth, height: 1, backgroundColor: theme.noteBackground }}
             onMouseDown={onActivate}
             onMouseUp={onActivate}
           >
             <text onMouseDown={onActivate} onMouseUp={onActivate}>
-              <span fg={savedBorderColor} bg={theme.panel}>
+              <span fg={savedBorderColor} bg={theme.noteBackground}>
                 ╭─
               </span>
-              <span fg={theme.noteTitleText} bg={theme.panel}>
+              <span fg={theme.noteTitleText} bg={theme.noteTitleBackground}>
                 {displayedSavedTitleText}
               </span>
-              <span fg={savedBorderColor} bg={theme.panel}>
+              <span fg={savedBorderColor} bg={theme.noteBackground}>
                 {"─".repeat(savedTopBorderSuffixWidth)}
               </span>
             </text>
           </box>
           {closeText ? (
-            <box style={{ width: closeGapWidth, height: 1, backgroundColor: theme.panel }}>
-              <text bg={theme.panel}>{" ".repeat(closeGapWidth)}</text>
+            <box style={{ width: closeGapWidth, height: 1, backgroundColor: theme.noteBackground }}>
+              <text bg={theme.noteBackground}>{" ".repeat(closeGapWidth)}</text>
             </box>
           ) : null}
           {closeText ? (
             <box
               onMouseUp={onClose}
-              style={{ width: closeWidth, height: 1, backgroundColor: theme.panel }}
+              style={{ width: closeWidth, height: 1, backgroundColor: theme.noteBackground }}
             >
-              <text fg={theme.noteTitleText} bg={theme.panel}>
+              <text fg={theme.noteTitleText} bg={theme.noteTitleBackground}>
                 {closeText}
               </text>
             </box>
           ) : null}
-          <box style={{ width: 1, height: 1, backgroundColor: theme.panel }}>
-            <text fg={savedBorderColor} bg={theme.panel}>
+          <box style={{ width: 1, height: 1, backgroundColor: theme.noteBackground }}>
+            <text fg={savedBorderColor} bg={theme.noteBackground}>
               {rangeGuideConnection ? "┬" : "╮"}
             </text>
           </box>
@@ -876,9 +913,16 @@ export function AgentInlineNote({
             renderSavedBodyRow(`${line.kind}:${index}`, line.text, line.kind),
           )}
 
-      <box style={{ width: "100%", height: 1, flexDirection: "row", backgroundColor: theme.panel }}>
-        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
-          <text fg={threadGuideColor} bg={theme.panel}>
+      <box
+        style={{
+          width: "100%",
+          height: 1,
+          flexDirection: "row",
+          backgroundColor: theme.noteBackground,
+        }}
+      >
+        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
+          <text fg={threadGuideColor} bg={theme.noteBackground}>
             {threadGutterText("continuation")}
           </text>
         </box>
@@ -886,12 +930,12 @@ export function AgentInlineNote({
           renderBottomBorder(savedActionItems, savedBorderColor)
         ) : (
           <box
-            style={{ width: boxWidth, height: 1, backgroundColor: theme.panel }}
+            style={{ width: boxWidth, height: 1, backgroundColor: theme.noteBackground }}
             onMouseOver={showActions}
             onMouseOut={() => setActionsHovered(false)}
             onMouseUp={onActivate}
           >
-            <text fg={savedBorderColor} bg={theme.panel}>
+            <text fg={savedBorderColor} bg={theme.noteBackground}>
               {`╰${"─".repeat(bottomBorderInnerWidth)}╯`}
             </text>
           </box>
