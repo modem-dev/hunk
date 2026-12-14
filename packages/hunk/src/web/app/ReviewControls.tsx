@@ -27,7 +27,7 @@ export const FilterField = forwardRef<HTMLInputElement, FilterFieldProps>(
     return (
       <label
         className="filter-field"
-        title={`The filter is shared with the terminal and every other window on this review.${
+        title={`Every word must match; "quotes" match literally; *, ? or { make a path glob; !word or !glob hides matching files. The filter is shared with the terminal and every other window on this review.${
           props.filterKeyHint ? ` Focus it with ${props.filterKeyHint}.` : ""
         }`}
       >

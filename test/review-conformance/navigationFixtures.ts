@@ -196,6 +196,26 @@ export const REVIEW_NAVIGATION_FIXTURES: readonly ReviewNavigationFixture[] = [
     },
   },
   {
+    id: "exclude-and-include-words",
+    findings: ["B5"],
+    description:
+      "Filter words combine: a file must match every include word and no exclude word or glob, so beta (excluded by `!b*.ts`) and omicron (no `a`) both drop out of the walk between alpha and gamma.",
+    build: () => [
+      twoHunkFile("alpha"),
+      twoHunkFile("beta"),
+      twoHunkFile("omicron"),
+      twoHunkFile("gamma"),
+    ],
+    filter: "a  !b*.ts",
+    moves: [{ scope: "file", delta: 1, from: { file: 0, hunkIndex: 1 } }],
+    selections: [{ file: "vanished", hunkIndex: 0 }],
+    expected: {
+      moves: [{ to: { file: 3, hunkIndex: 0 }, reveal: FILE_TOP_REVEAL }],
+      normalizedSelections: [{ file: 0, hunkIndex: 0 }],
+      revealTargets: [...THREE_FILE_REVEAL_TARGETS, [...TWO_HUNK_REVEAL_TARGETS]],
+    },
+  },
+  {
     id: "selection-with-nothing-visible",
     findings: ["B4"],
     description:
