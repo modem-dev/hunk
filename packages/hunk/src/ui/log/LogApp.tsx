@@ -26,7 +26,10 @@ import { CommitMetadataText } from "../components/CommitMetadataText";
 import { RevisionIdControl } from "../components/RevisionIdControl";
 import { ViewPreferenceQuitDialog } from "../components/chrome/ViewPreferenceQuitDialog";
 import { useMenuController } from "../hooks/useMenuController";
-import { useThemeSelectorController } from "../hooks/useThemeSelectorController";
+import {
+  themeSelectorSectionForKey,
+  useThemeSelectorController,
+} from "../hooks/useThemeSelectorController";
 import {
   useViewPreferenceQuitController,
   type ViewPreferenceQuitScheduler,
@@ -530,11 +533,13 @@ export function LogApp({
       return;
     }
     if (themeSelector.themeSelectorOpen) {
+      const section = themeSelectorSectionForKey(key);
       if (name === "escape") themeSelector.closeThemeSelector();
       else if (name === "up") themeSelector.moveThemeSelector(-1);
       else if (name === "down" || name === "tab")
         themeSelector.moveThemeSelector(key.shift ? -1 : 1);
       else if (name === "return" || name === "enter") themeSelector.acceptThemeSelector();
+      else if (section) themeSelector.jumpThemeSelectorToSection(section);
       else return;
       consume();
       return;

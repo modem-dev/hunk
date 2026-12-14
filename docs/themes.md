@@ -9,7 +9,9 @@ theme = "github-dark-default"
 ```
 
 You can also change themes while reviewing: press `t` or choose
-`View -> Themes…`.
+`View -> Themes…`. The selector lists the `terminal` theme first, then dark
+themes, then light themes. Press `Left` to jump to the dark themes and `Right`
+to jump to the light ones.
 
 ## Terminal theme
 
@@ -91,9 +93,9 @@ built-in theme id. Hunk skips invalid ids with a startup notice instead of
 failing the session. `[custom_theme]` is the theme with id `custom`, so it
 takes precedence over a `[themes.custom]` table.
 
-Custom themes appear in the selector after the built-in themes, in the order
-you declare them. A repo `.hunk/config.toml` overrides a user config table by
-table for the same id.
+Custom themes appear in the selector after the built-in themes of the same
+light or dark appearance as their base, in the order you declare them. A repo
+`.hunk/config.toml` overrides a user config table by table for the same id.
 
 ## Syntax scopes
 

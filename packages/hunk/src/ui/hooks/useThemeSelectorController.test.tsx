@@ -170,6 +170,39 @@ describe("useThemeSelectorController", () => {
     }
   });
 
+  test("groups themes into dark and light sections and jumps to either one", async () => {
+    const harness = await renderThemeSelectorController({
+      customThemes: [customTheme("paper", "Paper", "#335577", "github-light-default")],
+      initialTheme: "github-dark-default",
+      onTransientNotice: noNotice,
+      transparentBackground: false,
+    });
+
+    try {
+      await act(async () => harness.controller.openThemeSelector());
+      const items = harness.controller.themeSelectorItems;
+      const sections = items.map((item) => item.section);
+      expect(items[0]?.id).toBe("terminal");
+      expect(sections[0]).toBeUndefined();
+      // One run of dark themes, then one run of light themes, custom themes included.
+      const firstLight = sections.indexOf("light");
+      expect(sections.slice(1, firstLight).every((section) => section === "dark")).toBe(true);
+      expect(sections.slice(firstLight).every((section) => section === "light")).toBe(true);
+      expect(items.at(-1)?.id).toBe("paper");
+
+      await act(async () => harness.controller.jumpThemeSelectorToSection("light"));
+      expect(harness.controller.themeSelectorSelectedIndex).toBe(firstLight);
+      expect(harness.controller.baseTheme.id).toBe(items[firstLight]!.id);
+      expect(harness.controller.themeId).toBe("github-dark-default");
+
+      await act(async () => harness.controller.jumpThemeSelectorToSection("dark"));
+      expect(harness.controller.themeSelectorSelectedIndex).toBe(1);
+      expect(harness.controller.baseTheme.id).toBe(items[1]!.id);
+    } finally {
+      await destroyController(harness.setup);
+    }
+  });
+
   test("pointer preview stays transient, cancel restores, and invalid item indexes are safe", async () => {
     const harness = await renderThemeSelectorController({
       initialTheme: "github-dark-default",

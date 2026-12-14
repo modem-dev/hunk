@@ -193,6 +193,7 @@ test("launch config and custom themes survive invalid sibling config during manu
     await session.waitForText(/statusAlpha = 1/, { timeout: 15_000 });
     await session.press("t");
     await session.waitForText(/›\s+Launch custom/, { timeout: 5000 });
+    // The custom theme closes the dark section, so Down accepts the first light theme.
     await session.press("down");
     await session.press("enter");
     await session.press("q");
@@ -200,7 +201,7 @@ test("launch config and custom themes survive invalid sibling config during manu
     await session.press("q");
     await session.waitForText(/Other worktrees/, { timeout: 15_000 });
     await session.press("t");
-    await session.waitForText(/›\s+terminal/, { timeout: 5000 });
+    await session.waitForText(/›\s+ayu-light/, { timeout: 5000 });
     session.writeRaw("\x03");
     await harness.waitForSnapshot(
       session,
