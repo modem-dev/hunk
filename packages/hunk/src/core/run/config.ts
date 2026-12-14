@@ -564,6 +564,15 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
       "Show the files pane if it fits, keep it closed, or let the responsive layout decide. Pager sessions always open with the files pane closed.",
   },
   {
+    key: "review_info",
+    property: "reviewInfo",
+    type: "boolean",
+    accepted: "`true` or `false`",
+    runtimeDefault: true,
+    description:
+      "Open the review info panes when a review starts. Set `false` to start with the commit summary and commit list closed.",
+  },
+  {
     key: "agent_notes",
     property: "agentNotes",
     type: "boolean",
@@ -1221,6 +1230,7 @@ function mergeOptions(base: CommonOptions, overrides: CommonOptions): CommonOpti
     menuBar: overrides.menuBar ?? base.menuBar,
     animations: overrides.animations ?? base.animations,
     sidebar: overrides.sidebar ?? base.sidebar,
+    reviewInfo: overrides.reviewInfo ?? base.reviewInfo,
     agentNotes: overrides.agentNotes ?? base.agentNotes,
     copyDecorations: overrides.copyDecorations ?? base.copyDecorations,
     promptSaveViewPreferences:
@@ -1552,6 +1562,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     menuBar: resolvedOptions.menuBar ?? DEFAULT_VIEW_PREFERENCES.showMenuBar,
     animations: resolvedOptions.animations ?? true,
     sidebar: resolvedOptions.sidebar ?? "auto",
+    reviewInfo: resolvedOptions.reviewInfo ?? true,
     agentNotes: resolvedOptions.agentNotes ?? DEFAULT_VIEW_PREFERENCES.showAgentNotes,
     copyDecorations: resolvedOptions.copyDecorations ?? DEFAULT_VIEW_PREFERENCES.copyDecorations,
     promptSaveViewPreferences: resolvedOptions.promptSaveViewPreferences ?? true,
