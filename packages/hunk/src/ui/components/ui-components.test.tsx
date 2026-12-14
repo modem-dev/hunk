@@ -37,7 +37,7 @@ const { DiffPane, storedReviewNoteActions } = await import("./panes/DiffPane");
 const { MenuBar } = await import("./chrome/MenuBar");
 const { MenuDropdown } = await import("./chrome/MenuDropdown");
 const { DiffFileHeaderRow } = await import("./panes/DiffFileHeaderRow");
-const { FileDirectoryRow } = await import("./panes/FileListItem");
+const { FileDirectoryRow, FileListItem } = await import("./panes/FileListItem");
 const { DiffSectionBody } = await import("../diff/DiffSectionBody");
 const { measurePlannedRenderedRowHeight, measureRenderedRowHeight } =
   await import("../diff/codeRowLayout");
@@ -467,6 +467,37 @@ describe("UI components", () => {
     expect(plural.slice(0, 32)).toEndWith("12 files");
     expect(singular.slice(32).trim()).toBe("");
     expect(plural.slice(32).trim()).toBe("");
+  });
+
+  test("file rows keep a readable filename when the tree nests deeper than the sidebar is wide", async () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const frame = await captureFrame(
+      <FileListItem
+        entry={{
+          kind: "file",
+          id: "file:deep",
+          name: "deeply-nested-file.ts",
+          depth: 12,
+          changeType: "change",
+          isUntracked: false,
+          agentCommentsText: null,
+          additionsText: "+12",
+          deletionsText: "-3",
+        }}
+        onSelectFile={() => {}}
+        paddingLeft={0}
+        selected={false}
+        statsWidth={6}
+        textWidth={32}
+        theme={theme}
+      />,
+      36,
+      1,
+    );
+
+    const row = frame.split(/\r?\n/)[0]!;
+
+    expect(row).toContain("deeply-n");
   });
 
   test("the bundled sidebar view renders grouped file rows from the public props", async () => {
