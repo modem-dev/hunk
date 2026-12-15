@@ -322,6 +322,7 @@ describe("builtinCommandKeyDefaults", () => {
       "hunk.view.cursorLineOff",
       "hunk.view.cursorLineRow",
       "hunk.view.toggleCopyDecorations",
+      "hunk.view.toggleResolvedThreads",
     ]);
   });
 });

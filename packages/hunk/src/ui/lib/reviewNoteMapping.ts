@@ -18,9 +18,14 @@ import {
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   type ReviewDraftNote,
+  type ReviewResolvedThreadMark,
   type ReviewStoredNote,
 } from "../../core/review/state";
-import type { ReviewThreadedStoredNote } from "../../core/review/selectors";
+import { reviewResolvedThreadLabel } from "../../core/review/noteLabels";
+import type {
+  ReviewThreadedStoredNote,
+  ReviewVisibleThreadedStoredNote,
+} from "../../core/review/selectors";
 import type { ReviewNote } from "../../core/review/types";
 import type { DiffFile } from "../../core/changeset/model";
 import type { AgentAnnotation } from "../../extension-api/types";
@@ -36,7 +41,40 @@ export interface StoredReviewNoteRenderMetadata {
   hasReplies?: boolean;
   hasNextSibling?: boolean;
   ancestorHasNextSibling?: readonly boolean[];
+  /** Present on every note of a resolved thread; the count marks its collapsed top card. */
+  threadResolved?: ReviewResolvedThreadMark & { collapsedReplyCount?: number };
   semanticallyStored: true;
+}
+
+/** The thread facts a render projection draws beside one stored note. */
+export type StoredReviewNoteThreadGuide = Pick<
+  StoredReviewNoteRenderMetadata,
+  "ancestorHasNextSibling" | "hasNextSibling" | "threadResolved"
+>;
+
+/**
+ * The note a card draws for one stored note, with a collapsed resolved thread's top card
+ * reduced to its first line and a line naming the resolution.
+ *
+ * Collapsing is a projection of the note rather than a card mode, so measurement and
+ * rendering read the same shortened body and planned row heights stay exact.
+ */
+export function resolvedThreadCardNote(
+  note: ReviewNote,
+  visible:
+    | Pick<ReviewVisibleThreadedStoredNote, "threadResolved" | "collapsedReplyCount">
+    | undefined,
+): ReviewNote {
+  if (!visible?.threadResolved || visible.collapsedReplyCount === undefined) {
+    return note;
+  }
+  const firstLine = note.summary.split("\n").find((line) => line.trim() !== "") ?? note.summary;
+  return {
+    ...note,
+    summary: firstLine.trim(),
+    rationale: reviewResolvedThreadLabel(visible.threadResolved, visible.collapsedReplyCount),
+    markup: undefined,
+  };
 }
 
 /** Read terminal-only semantic note metadata without granting it to static sidecars. */
@@ -125,7 +163,7 @@ export function storedNoteToLiveComment(
   filePath: string,
   threadDepth = 0,
   hasReplies = false,
-  threadGuide?: Pick<StoredReviewNoteRenderMetadata, "ancestorHasNextSibling" | "hasNextSibling">,
+  threadGuide?: StoredReviewNoteThreadGuide,
 ): LiveComment & OptionalStoredReviewNoteRenderMetadata {
   const anchorLine = reviewNoteAnchorLine(note);
   return {
@@ -154,7 +192,7 @@ export function storedNoteToUserNote(
   filePath: string,
   threadDepth = 0,
   hasReplies = false,
-  threadGuide?: Pick<StoredReviewNoteRenderMetadata, "ancestorHasNextSibling" | "hasNextSibling">,
+  threadGuide?: StoredReviewNoteThreadGuide,
 ): UserReviewNote {
   const anchorLine = reviewNoteAnchorLine(note);
   return {
@@ -219,7 +257,12 @@ export function groupStoredNotesByFileId<T>(
   return result;
 }
 
-/** Group a shared threaded stream by terminal file id without losing derived depth. */
+/**
+ * Group a shared threaded stream by terminal file id without losing derived depth.
+ *
+ * `include` drops entries from the result after reply facts are derived from the whole stream,
+ * so a root whose replies a collapsed thread hides still knows it has replies.
+ */
 export function groupThreadedStoredNotesByFileId<T>(
   entries: readonly ReviewThreadedStoredNote[],
   fileByKey: ReadonlyMap<string, DiffFile>,
@@ -230,13 +273,14 @@ export function groupThreadedStoredNotesByFileId<T>(
     hasReplies: boolean,
     threadGuide: Pick<StoredReviewNoteRenderMetadata, "ancestorHasNextSibling" | "hasNextSibling">,
   ) => T,
+  include: (item: ReviewThreadedStoredNote) => boolean = () => true,
 ): Record<string, T[]> {
   const result: Record<string, T[]> = {};
   for (const [index, item] of entries.entries()) {
     const { entry, depth } = item;
     const renderDepth = "visibleDepth" in item ? (item.visibleDepth as number) : depth;
     const file = fileByKey.get(entry.note.fileKey);
-    if (!file || !isRenderableStoredReviewNote(entry)) {
+    if (!file || !isRenderableStoredReviewNote(entry) || !include(item)) {
       continue;
     }
     const hasReplies = (entries[index + 1]?.depth ?? -1) > depth;

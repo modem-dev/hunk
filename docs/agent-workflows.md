@@ -115,6 +115,9 @@ For comment cleanup and inspection, use:
 ```bash
 hunk session comment list --repo .
 hunk session comment rm --repo . <comment-id>
+hunk session comment resolve --repo . <comment-id> # keeps the thread, collapsed and marked resolved
+hunk session comment reopen --repo . <comment-id>
+hunk session comment list --repo . --status open
 hunk session comment clear --repo . --file README.md --yes
 hunk session comment clear --repo . --all --yes # also clears human `c` notes
 ```

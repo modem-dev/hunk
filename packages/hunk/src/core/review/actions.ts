@@ -8,6 +8,7 @@
  */
 import type {
   ReviewDraftNote,
+  ReviewResolvedThreadMark,
   ReviewRevealRequest,
   ReviewSourceStatus,
   ReviewStoredNote,
@@ -46,5 +47,9 @@ export type ReviewAction =
   | { type: "notes/replace-user"; note: ReviewStoredNote }
   /** Mark or unmark one file viewed at the content identity it currently has. */
   | { type: "files/set-viewed"; fileKey: string; contentIdentity: string; viewed: boolean }
+  /** Resolve one thread with its mark, or reopen it when `mark` is absent. */
+  | { type: "threads/set-resolved"; rootId: string; mark?: ReviewResolvedThreadMark }
+  /** Show or collapse the replies of resolved threads. */
+  | { type: "threads/set-visibility"; visible: boolean }
   | { type: "expansion/toggle"; fileKey: string; gapId: string; expanded: boolean }
   | { type: "expansion/set-source-status"; fileKey: string; status: ReviewSourceStatus };

@@ -42,6 +42,8 @@ export interface BuildAppMenusOptions {
   layoutMode: LayoutMode;
   filesPaneVisible: boolean;
   showAgentNotes: boolean;
+  /** Whether resolved threads show their replies; absent menus show the toggle unchecked. */
+  showResolvedThreads?: boolean;
   showHelp: boolean;
   showHunkHeaders: boolean;
   showLineNumbers: boolean;
@@ -137,6 +139,7 @@ export function buildAppMenus({
   layoutMode,
   filesPaneVisible,
   showAgentNotes,
+  showResolvedThreads = false,
   showHelp,
   showHunkHeaders,
   showLineNumbers,
@@ -213,6 +216,13 @@ export function buildAppMenus({
     agent: [
       { commandId: "hunk.view.toggleAgentNotes", label: "Agent notes", checked: showAgentNotes },
       { commandId: "hunk.app.openAgentSkill", label: "Agent skill" },
+      SEPARATOR,
+      { commandId: "hunk.review.toggleActiveThreadResolved", label: "Resolve or reopen thread" },
+      {
+        commandId: "hunk.view.toggleResolvedThreads",
+        label: "Resolved thread replies",
+        checked: showResolvedThreads,
+      },
       SEPARATOR,
       { commandId: "hunk.review.nextAnnotatedFile" },
       { commandId: "hunk.review.previousAnnotatedFile" },

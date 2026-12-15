@@ -53,6 +53,7 @@ import {
   type SessionDaemonCapabilities,
   type SessionDaemonRequest,
   type SessionDaemonResponse,
+  type SessionDaemonResponses,
 } from "../protocol";
 import { MAX_HUNK_REVIEW_ENVELOPE_BYTES } from "../reviewProtocol";
 import { parseSessionDaemonRequest } from "../protocolSchemas";
@@ -76,6 +77,8 @@ const SUPPORTED_SESSION_ACTIONS: SessionDaemonAction[] = [
   "comment-apply",
   "comment-list",
   "comment-rm",
+  "comment-resolve",
+  "comment-reopen",
   "comment-clear",
   "highlight-add",
   "highlight-clear",
@@ -402,6 +405,10 @@ function sessionApiAuthorizationFacts(
     "comment-add": "comment",
     "comment-apply": "comment_batch",
     "comment-rm": "remove_comment",
+    // Persisted caller grants carry a fixed scope list; changing a thread's state is a comment
+    // write, so it is authorized under the scope that writes comments.
+    "comment-resolve": "comment",
+    "comment-reopen": "comment",
     "comment-clear": "clear_comments",
     "highlight-add": "highlight",
     "highlight-clear": "clear_highlights",
@@ -514,19 +521,26 @@ export async function handleSessionApiRequest(
           }),
         };
         break;
-      case "comment-list":
-        response =
+      case "comment-list": {
+        const comments: SessionDaemonResponses["comment-list"]["comments"] =
           input.type && input.type !== "live"
-            ? {
-                comments: listHunkSessionNotes(state.getSession(input.selector), {
-                  filePath: input.filePath,
-                  source: input.type === "all" ? undefined : input.type,
-                }),
-              }
-            : {
-                comments: state.listComments(input.selector, { filePath: input.filePath }),
-              };
+            ? listHunkSessionNotes(state.getSession(input.selector), {
+                filePath: input.filePath,
+                source: input.type === "all" ? undefined : input.type,
+              })
+            : state.listComments(input.selector, { filePath: input.filePath });
+        // A status names the thread state; sidecar annotations are never resolved, so they count
+        // as open.
+        response = {
+          comments:
+            input.status === undefined
+              ? comments
+              : comments.filter(
+                  (comment) => (comment.resolved !== undefined) === (input.status === "resolved"),
+                ),
+        };
         break;
+      }
       case "comment-rm":
         response = {
           result: await state.dispatchCommand<RemovedCommentResult, "remove_comment">({
@@ -538,6 +552,16 @@ export async function handleSessionApiRequest(
             },
             timeoutMessage: "Timed out waiting for the session to remove the requested comment.",
           }),
+        };
+        break;
+      case "comment-resolve":
+      case "comment-reopen":
+        response = {
+          result: await state.setCommentThreadResolved(
+            input.selector,
+            input.commentId,
+            input.action === "comment-resolve",
+          ),
         };
         break;
       case "comment-clear":

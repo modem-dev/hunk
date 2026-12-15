@@ -85,6 +85,9 @@ describe("review action round trip", () => {
     },
     { type: "notes/edit-user", noteId: "user:1", body: "edited directly" },
     { type: "files/set-viewed", fileKey: FILE_KEY, viewed: true },
+    { type: "threads/set-resolved", noteId: "live:1", resolved: true, resolvedBy: "Ana" },
+    { type: "threads/set-resolved", noteId: "live:1", resolved: false },
+    { type: "threads/set-visibility", visible: true },
     { type: "expansion/toggle", fileKey: FILE_KEY, gapId: "before:1" },
   ];
 

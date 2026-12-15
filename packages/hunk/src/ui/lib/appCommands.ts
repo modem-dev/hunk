@@ -119,6 +119,8 @@ export interface BuildAppCommandsOptions {
   canDeleteActiveNote?: boolean;
   canEditActiveNote?: boolean;
   canReplyToActiveNote?: boolean;
+  /** True when a stored note is active, so its thread can be resolved or reopened. */
+  canToggleActiveThreadResolved?: boolean;
   /** True while the composer has a draft the save command can persist. */
   canSaveDraftNote?: boolean;
   canRefreshCurrentInput: boolean;
@@ -128,6 +130,9 @@ export interface BuildAppCommandsOptions {
   deleteActiveNote?: () => void;
   editActiveNote?: () => void;
   replyToActiveNote?: () => void;
+  toggleActiveThreadResolved?: () => void;
+  /** Show or collapse the replies of resolved threads; absent where there are no threads. */
+  toggleResolvedThreads?: () => void;
   /** Step shared semantic selection through one scope. */
   moveSelection: (scope: ReviewSelectionScope, delta: number) => void;
   /** Step note selection through the active surface's measured card order. */
@@ -244,6 +249,10 @@ function builtinCommandHandlers(
       isEnabled: () => Boolean(options.canDeleteActiveNote),
       run: () => options.deleteActiveNote?.(),
     },
+    "hunk.review.toggleActiveThreadResolved": {
+      isEnabled: () => Boolean(options.canToggleActiveThreadResolved),
+      run: () => options.toggleActiveThreadResolved?.(),
+    },
     "hunk.review.previousNote": {
       run: (_key, count, entry) => options.moveNoteCursor((entry.verticalDirection ?? -1) * count),
     },
@@ -297,6 +306,7 @@ function builtinCommandHandlers(
     },
     "hunk.view.openThemeSelector": { run: () => options.openThemeSelector() },
     "hunk.view.toggleAgentNotes": { run: () => options.toggleAgentNotes() },
+    "hunk.view.toggleResolvedThreads": { run: () => options.toggleResolvedThreads?.() },
     "hunk.view.toggleLineNumbers": { run: () => options.toggleLineNumbers() },
     "hunk.view.toggleLineWrap": { run: () => options.toggleLineWrap() },
     "hunk.view.toggleMenuBar": { run: () => options.toggleMenuBar() },

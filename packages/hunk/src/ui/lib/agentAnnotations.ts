@@ -14,6 +14,15 @@ import { reviewNoteRangeLabel } from "../../core/review/noteLabels";
 import type { ReviewRangeAnchor } from "../../core/review/types";
 import { fileLabel } from "./files";
 
+/** Resolved keyboard labels a note card advertises beside its actions. */
+export interface NoteActionKeyLabels {
+  delete: string;
+  edit: string;
+  reply: string;
+  /** The resolve-or-reopen chord; omitted by callers that predate thread resolution. */
+  resolve?: string;
+}
+
 export interface VisibleAgentNote {
   id: string;
   annotation: AgentAnnotation;
@@ -28,7 +37,7 @@ export interface VisibleAgentNote {
   /** Whether keyboard note actions currently address this semantic card. */
   active?: boolean;
   /** Resolved keyboard labels advertised while the card is active. */
-  actionKeyLabels?: { delete: string; edit: string; reply: string };
+  actionKeyLabels?: NoteActionKeyLabels;
   /** Make this semantic card the keyboard action target when its card is clicked. */
   onActivate?: () => void;
   /** Shared semantic relationship metadata; static sidecars omit it. */
@@ -38,12 +47,16 @@ export interface VisibleAgentNote {
     depth: number;
     hasNextSibling?: boolean;
     ancestorHasNextSibling?: readonly boolean[];
+    /** Present when the thread is resolved; the card's title marks it. */
+    resolved?: boolean;
   };
   /** Explicit capabilities for this card; source labels do not grant authority. */
   actions?: {
     onEdit?: () => void;
     onReply?: () => void;
     onDelete?: () => void;
+    /** Resolve the thread, or reopen it when it is resolved. */
+    onToggleResolved?: () => void;
   };
   draft?: {
     body: string;

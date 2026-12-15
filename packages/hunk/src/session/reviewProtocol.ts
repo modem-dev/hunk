@@ -569,6 +569,16 @@ const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>)
     hasExactKeys(record, ["type", "fileKey", "viewed"]) &&
     isIdentifier(record.fileKey) &&
     typeof record.viewed === "boolean",
+  "threads/set-resolved": (record) =>
+    hasExactKeys(
+      record,
+      keysWith(["type", "noteId", "resolved"], { resolvedBy: record.resolvedBy }),
+    ) &&
+    isIdentifier(record.noteId) &&
+    typeof record.resolved === "boolean" &&
+    (record.resolvedBy === undefined || isIdentifier(record.resolvedBy)),
+  "threads/set-visibility": (record) =>
+    hasExactKeys(record, ["type", "visible"]) && typeof record.visible === "boolean",
   "expansion/toggle": (record) =>
     hasExactKeys(record, ["type", "fileKey", "gapId"]) &&
     isIdentifier(record.fileKey) &&

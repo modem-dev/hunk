@@ -10,8 +10,9 @@
  * forwarded to the producer once the page can author them.
  *
  * Shared state flows the other way: each shared-state snapshot the page accepts is adopted
- * with core actions — `filter/set`, `notes/set-visibility`, and the stored notes replaced
- * with exactly the snapshot's live and reviewer notes, keeping the producer's resolution —
+ * with core actions — `filter/set`, `notes/set-visibility`, the stored notes replaced
+ * with exactly the snapshot's live and reviewer notes, keeping the producer's resolution, and
+ * the snapshot's resolved-thread marks and their visibility —
  * so `selectVisibleThreadedStoredReviewNotes`, note ownership, and the navigation planner
  * answer for the page exactly as they do for the terminal. Sidecar annotations are not
  * stored notes in any surface's state; they reach annotated navigation through the
@@ -139,6 +140,11 @@ export class ClientReviewStore {
         .map((entry) => ({ note: entry.note, resolution: entry.resolution }));
     this.store.dispatch({ type: "notes/add-live", notes: stored("live") });
     for (const note of stored("user")) this.store.dispatch({ type: "notes/add-user", note });
+    // Clearing the notes dropped every thread mark; the snapshot's marks are the whole truth.
+    for (const [rootId, mark] of Object.entries(state.resolvedThreads)) {
+      this.store.dispatch({ type: "threads/set-resolved", rootId, mark });
+    }
+    this.store.dispatch({ type: "threads/set-visibility", visible: state.showResolvedThreads });
     // Clearing drops the reader's active note; it comes back when the snapshot still has it.
     if (
       activeNoteId !== null &&

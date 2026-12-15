@@ -227,11 +227,32 @@ export interface ReviewState {
    * whose file's content changed. Absent until the first mark.
    */
   viewedFiles?: Record<string, ReviewViewedFileMark>;
+  /**
+   * Discussion threads marked resolved, by the id of each thread's root note. Shared review
+   * state: every surface reads the same marks. Resolution is about the discussion, not the
+   * code, so it is independent of each note's anchor `resolution` verdict and of viewed-file
+   * marks. A mark lives only while its root is still a thread root, and a new reply reopens
+   * the thread (`reconcileResolvedReviewThreads`). Absent until the first mark.
+   */
+  resolvedThreads?: Record<string, ReviewResolvedThreadMark>;
+  /**
+   * Whether resolved threads show their replies. When false (the default), a resolved thread
+   * collapses to its root note, so later passes focus on what is still open; the history is
+   * kept and reopening or this toggle shows it again.
+   */
+  showResolvedThreads?: boolean;
 }
 
 /** One viewed-file mark: the content the reviewer actually looked at. */
 export interface ReviewViewedFileMark {
   contentIdentity: string;
+}
+
+/** One resolved-thread mark: when the discussion was resolved, and by whom when known. */
+export interface ReviewResolvedThreadMark {
+  resolvedAt: string;
+  /** Display label of whoever resolved it; a label, not an identity. */
+  resolvedBy?: string;
 }
 
 /** Create the first authoritative semantic state for one review document. */

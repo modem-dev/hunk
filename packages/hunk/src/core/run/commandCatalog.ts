@@ -31,7 +31,9 @@ import {
   selectActiveEditableReviewNoteId,
   selectActiveRemovableReviewNote,
   selectActiveReplyableReviewNoteId,
+  selectActiveStoredReviewNote,
   selectNormalizedSelection,
+  selectReviewThreadResolvedMark,
   selectReviewGapForSelection,
 } from "../review/selectors";
 import type { ReviewState } from "../review/state";
@@ -64,6 +66,10 @@ export type AppCommandReviewEffect =
   | { kind: "notes/start-reply-active" }
   /** Delete or dismiss the active stored leaf note. */
   | { kind: "notes/remove-active" }
+  /** Resolve the active note's thread, or reopen it when it is resolved. */
+  | { kind: "threads/toggle-resolved-active" }
+  /** Show or collapse the replies of resolved threads. */
+  | { kind: "threads/toggle-visibility" }
   /** Flip the gap the shared policy says this selection reaches. */
   | { kind: "expansion/toggle-selected-gap" };
 
@@ -243,6 +249,16 @@ const BUILTIN_COMMANDS = [
     defaultKeys: ["D"],
     locus: "semantic",
     review: { kind: "notes/remove-active" },
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
+    id: "hunk.review.toggleActiveThreadResolved",
+    title: "Resolve or reopen active thread",
+    category: "review",
+    defaultKeys: ["C"],
+    locus: "semantic",
+    review: { kind: "threads/toggle-resolved-active" },
     publicToExtensions: true,
     closesMenu: true,
   },
@@ -473,6 +489,16 @@ const BUILTIN_COMMANDS = [
     defaultKeys: ["a"],
     locus: "semantic",
     review: { kind: "notes/toggle-visibility" },
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
+    id: "hunk.view.toggleResolvedThreads",
+    title: "Toggle resolved thread replies",
+    category: "view",
+    defaultKeys: [],
+    locus: "semantic",
+    review: { kind: "threads/toggle-visibility" },
     publicToExtensions: true,
     closesMenu: true,
   },
@@ -749,6 +775,18 @@ export function lowerAppCommandToReviewIntent(
         ? { type: "notes/remove-user", noteId: target.noteId }
         : { type: "notes/remove-live", noteId: target.noteId };
     }
+    case "threads/toggle-resolved-active": {
+      const noteId = selectActiveStoredReviewNote(state)?.note.id;
+      return noteId
+        ? {
+            type: "threads/set-resolved",
+            noteId,
+            resolved: selectReviewThreadResolvedMark(state, noteId) === undefined,
+          }
+        : undefined;
+    }
+    case "threads/toggle-visibility":
+      return { type: "threads/set-visibility", visible: state.showResolvedThreads !== true };
     case "expansion/toggle-selected-gap": {
       const target = selectReviewGapForSelection(state);
       return target ? { type: "expansion/toggle", ...target } : undefined;

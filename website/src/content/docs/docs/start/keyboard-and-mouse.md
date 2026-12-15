@@ -60,7 +60,10 @@ Hunk may offer to save view changes on quit. Saving writes personal preferences 
 | `c`             | Add a note on the current line                 |
 | `Ctrl+S`        | Save the note you are editing                  |
 | `E` / `R` / `D` | Edit, reply to, or delete the active note      |
+| `C`             | Resolve or reopen the active note's thread     |
 | `?`             | Show every shortcut                            |
+
+Resolving a thread keeps every note: the thread collapses to its first note with a resolved label, and a new reply reopens it. Turn on **Resolved thread replies** in the Agent menu to read resolved discussions in full.
 
 Press `c` or use a visible add-note affordance with the mouse. While editing, app shortcuts are suspended so normal text entry works. Press `Ctrl+S` to save or Escape to cancel.
 

@@ -11,10 +11,15 @@
  * as text, and once a message is built its bidi controls and invisible characters become
  * visible markers (`../format/RevealedText.tsx`): an agent's words are repository-grade input.
  *
- * A message the reader may act on carries icon buttons — Reply, Edit, Delete — named by
+ * A message the reader may act on carries icon buttons — Reply, Edit, Delete, and on a thread's
+ * top message Resolve or Reopen — named by
  * `data-note-action`, and a thread that takes replies ends in a quiet "Reply…" row. The file
  * view handles both by delegation, so a card stays plain DOM. An open reply or edit composer for
  * a note in the thread is drawn at the thread's foot in place of that row.
+ *
+ * A resolved thread keeps every message the shared selector still shows and is marked with
+ * `data-resolved`; its top message carries a "Resolved" chip whose title names who resolved it
+ * and how many replies are folded away, and a collapsed thread says so in a quiet row at its foot.
  *
  * The active note is marked with `data-active` on its message and its thread. `markActiveNote`
  * moves that mark in place, so changing the active note never rebuilds a card or its height.
@@ -27,7 +32,7 @@ import type { WebNoteCard, WebNoteGroup } from "./noteProjection";
 import { renderStmlNoteBody } from "./stmlDom";
 
 /** What a card's buttons ask for. */
-export type WebNoteCardAction = "reply" | "edit" | "delete";
+export type WebNoteCardAction = "reply" | "edit" | "delete" | "resolve" | "reopen";
 
 /** The shortcut each action's key has in the page keymap, where it has one. */
 export type WebNoteActionHints = Readonly<Partial<Record<WebNoteCardAction, string>>>;
@@ -36,12 +41,16 @@ const ACTION_LABELS: Record<WebNoteCardAction, string> = {
   reply: "Reply",
   edit: "Edit",
   delete: "Delete",
+  resolve: "Resolve thread",
+  reopen: "Reopen thread",
 };
 
 const ACTION_ICONS: Record<WebNoteCardAction, IconName> = {
   reply: "reply",
   edit: "pencil",
   delete: "trash",
+  resolve: "check",
+  reopen: "undo",
 };
 
 /** How one line's threads are drawn beyond what the plan says. */
@@ -78,6 +87,11 @@ function renderHeader(card: WebNoteCard, hints: WebNoteActionHints) {
   if (card.author.role) meta.append(span("note-role", card.author.role));
   if (card.age) meta.append(span("note-age", card.age));
   meta.append(span("note-range", card.location));
+  if (card.resolved) {
+    const resolved = span("note-resolved", "Resolved");
+    resolved.title = card.resolved.label;
+    meta.append(resolved);
+  }
   if (card.stale) {
     const stale = span("note-stale", "stale");
     stale.title = "The code this note is about changed since it was written.";
@@ -136,10 +150,13 @@ export function renderNoteCard(card: WebNoteCard, hints: WebNoteActionHints = {}
   article.dataset.source = card.note.source;
   article.dataset.depth = String(card.depth);
   if (card.stale) article.dataset.stale = "";
+  if (card.resolved) article.dataset.resolved = "";
   article.setAttribute(
     "aria-label",
     revealReviewHiddenText(
-      [card.author.name, card.author.role, card.age, card.location].filter(Boolean).join(", "),
+      [card.author.name, card.author.role, card.age, card.location, card.resolved?.label]
+        .filter(Boolean)
+        .join(", "),
     ),
   );
 
@@ -186,7 +203,17 @@ function renderThread(cards: readonly WebNoteCard[], options: WebNoteGroupRender
   thread.className = "note-thread";
   thread.dataset.threadId = root.threadId;
   if (root.stale) thread.dataset.stale = "";
+  if (root.resolved) thread.dataset.resolved = "";
   for (const card of cards) thread.append(renderNoteCard(card, hints));
+  const hiddenReplies = root.resolved?.collapsedReplyCount ?? 0;
+  if (hiddenReplies > 0) {
+    const folded = span(
+      "note-thread-folded",
+      `${hiddenReplies} ${hiddenReplies === 1 ? "reply" : "replies"} hidden in this resolved thread`,
+    );
+    folded.setAttribute("role", "note");
+    thread.append(folded);
+  }
 
   const composers = options.threadComposers?.get(root.threadId) ?? [];
   if (composers.length > 0) {

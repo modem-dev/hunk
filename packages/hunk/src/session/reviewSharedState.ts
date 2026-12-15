@@ -43,6 +43,7 @@ import type {
   ReviewRangeAnchor,
   ReviewSide,
 } from "../core/review/types";
+import type { ReviewResolvedThreadMark } from "../core/review/state";
 import { asRecord, hasExactKeys, utf8ByteLength } from "../core/review/validation";
 import {
   HUNK_REVIEW_PROTOCOL_VERSION,
@@ -242,6 +243,13 @@ export interface ReviewSharedState {
    * at. Only marks matching the file's current `contentIdentity` are listed.
    */
   viewedFiles: Record<string, { contentIdentity: string }>;
+  /**
+   * Resolved discussion threads by the id of their root note, which is always a listed live or
+   * user note. A note's thread root is found by following `parentId` through `notes`.
+   */
+  resolvedThreads: Record<string, ReviewResolvedThreadMark>;
+  /** Whether resolved threads show their replies, or collapse to their root. */
+  showResolvedThreads: boolean;
   /** Agent attention marks by file key; files without marks are absent. */
   agentHighlights: Record<string, ReviewAgentHighlight[]>;
   agentReveal: ReviewAgentReveal | null;
@@ -527,6 +535,17 @@ function isPresentation(value: unknown): value is ReviewPresentationDefaults {
   );
 }
 
+/** Whether one value is a resolved-thread mark: a timestamp and an optional resolver label. */
+function isResolvedThreadMark(value: unknown): value is ReviewResolvedThreadMark {
+  const mark = asRecord(value);
+  return (
+    mark !== undefined &&
+    hasExactKeys(mark, keysWith(["resolvedAt"], { resolvedBy: mark.resolvedBy })) &&
+    isIdentifier(mark.resolvedAt) &&
+    (mark.resolvedBy === undefined || isIdentifier(mark.resolvedBy))
+  );
+}
+
 /**
  * Parse one shared-state snapshot strictly: exact keys at every level, every note within the
  * shared size bound, and note and highlight file keys present in the file index.
@@ -548,6 +567,8 @@ export function parseReviewSharedState(value: unknown): ReviewSharedState | unde
           "filter",
           "showAgentNotes",
           "viewedFiles",
+          "resolvedThreads",
+          "showResolvedThreads",
           "agentHighlights",
           "agentReveal",
           "presentation",
@@ -568,6 +589,7 @@ export function parseReviewSharedState(value: unknown): ReviewSharedState | unde
     typeof record.filter !== "string" ||
     utf8ByteLength(record.filter) > MAX_HUNK_REVIEW_FILTER_BYTES ||
     typeof record.showAgentNotes !== "boolean" ||
+    typeof record.showResolvedThreads !== "boolean" ||
     !isAgentReveal(record.agentReveal) ||
     !isPresentation(record.presentation)
   ) {
@@ -593,6 +615,20 @@ export function parseReviewSharedState(value: unknown): ReviewSharedState | unde
         entry.contentIdentity === identityByKey.get(fileKey)
       );
     })
+  ) {
+    return undefined;
+  }
+  const storedNoteIds = new Set(
+    (record.notes as ReviewSharedNote[])
+      .filter((entry) => entry.origin !== "sidecar")
+      .map((entry) => entry.note.id),
+  );
+  const resolved = asRecord(record.resolvedThreads);
+  if (
+    !resolved ||
+    !Object.entries(resolved).every(
+      ([rootId, mark]) => storedNoteIds.has(rootId) && isResolvedThreadMark(mark),
+    )
   ) {
     return undefined;
   }

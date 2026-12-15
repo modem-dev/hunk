@@ -60,3 +60,19 @@ export function reviewNoteRangeLabel(ranges: {
   if (ranges.newRange) parts.push(reviewNoteLineRangeLabel("R", ranges.newRange));
   return parts.join(" → ") || "hunk";
 }
+
+/**
+ * Describe one resolved thread in words: who resolved it and, for a collapsed thread, how many
+ * replies the collapse hides (`Resolved by Ana · 2 replies hidden`).
+ */
+export function reviewResolvedThreadLabel(
+  mark: { resolvedBy?: string },
+  collapsedReplyCount?: number,
+) {
+  const resolver = mark.resolvedBy?.trim();
+  const parts = [resolver ? `Resolved by ${resolver}` : "Resolved"];
+  if (collapsedReplyCount !== undefined && collapsedReplyCount > 0) {
+    parts.push(`${collapsedReplyCount} ${collapsedReplyCount === 1 ? "reply" : "replies"} hidden`);
+  }
+  return parts.join(" · ");
+}

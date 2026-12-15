@@ -101,6 +101,7 @@ const LIVE_COMMENT_KEYS = exhaustiveKeys<SessionLiveCommentSummary>()([
   "rationale",
   "author",
   "createdAt",
+  "resolved",
 ]);
 const REVIEW_NOTE_KEYS = exhaustiveKeys<SessionReviewNoteSummary>()([
   "noteId",
@@ -116,6 +117,7 @@ const REVIEW_NOTE_KEYS = exhaustiveKeys<SessionReviewNoteSummary>()([
   "createdAt",
   "updatedAt",
   "editable",
+  "resolved",
 ]);
 const CHANGE_REQUEST_KEYS = exhaustiveKeys<ExtensionChangeRequestReviewDescriptor>()([
   "kind",
@@ -371,6 +373,7 @@ function createCorpusState(registration: HunkSessionRegistration): HunkSessionSt
     rationale: "Explains the change",
     author: "agent",
     createdAt: FIXED_TIMESTAMP,
+    resolved: { threadId: "comment-1", resolvedAt: FIXED_TIMESTAMP, resolvedBy: "reviewer" },
   };
   const reply: SessionLiveCommentSummary = {
     ...rootComment,
@@ -391,6 +394,7 @@ function createCorpusState(registration: HunkSessionRegistration): HunkSessionSt
     createdAt: FIXED_TIMESTAMP,
     updatedAt: FIXED_TIMESTAMP,
     editable: true,
+    resolved: { threadId: "note-1", resolvedAt: FIXED_TIMESTAMP, resolvedBy: "reviewer" },
   };
   const replyNote: SessionReviewNoteSummary = {
     ...note,

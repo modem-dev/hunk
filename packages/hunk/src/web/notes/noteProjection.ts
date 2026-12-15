@@ -13,9 +13,17 @@
  * thread's cards follow its root and carry its id, so the renderer draws one frame per thread;
  * each card keeps its visible depth, capped at three as in the terminal. Sidecar annotations come first, then stored notes in thread order, which is the
  * order the producer lists them in.
+ *
+ * A resolved thread is marked on its top card, which also offers Reopen in place of Resolve.
+ * Whether its replies show is the shared selector's call (`showResolvedThreads`); when they
+ * are collapsed, the top card's resolved label counts them.
  */
 import { reviewCanonicalHunkLine, type ReviewHunkSpan } from "../../core/review/geometry";
-import { reviewNoteAge, reviewNoteThreadTitle } from "../../core/review/noteLabels";
+import {
+  reviewNoteAge,
+  reviewNoteThreadTitle,
+  reviewResolvedThreadLabel,
+} from "../../core/review/noteLabels";
 import { reviewNoteListOrigin } from "../../core/review/noteList";
 import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
@@ -60,7 +68,9 @@ export interface WebNoteCard {
    * What the reader may do with it: reply to any stored note, edit an editable reviewer note,
    * and delete a stored one. Sidecar annotations are part of the changeset and take none.
    */
-  actions: ("reply" | "edit" | "delete")[];
+  actions: ("reply" | "edit" | "delete" | "resolve" | "reopen")[];
+  /** Set on a resolved thread's top card: who resolved it, and how many replies are hidden. */
+  resolved?: { label: string; collapsedReplyCount: number };
   /** Draw the actions disabled, because the session that would apply them has ended. */
   actionsDisabled?: boolean;
 }
@@ -191,7 +201,10 @@ function cardFor(
 export interface PlanReviewFileNotesInput {
   /** The file as rendered, with expanded gaps folded in, so opened context counts as drawn. */
   file: ReviewDrawnFile;
-  state: Pick<ReviewState, "liveNotes" | "userNotes" | "showAgentNotes">;
+  state: Pick<
+    ReviewState,
+    "liveNotes" | "userNotes" | "showAgentNotes" | "resolvedThreads" | "showResolvedThreads"
+  >;
   /** The shared snapshot's sidecar annotations for any file; this file's are picked out. */
   sidecar: readonly ReviewSharedNote[];
   now?: number;
@@ -234,16 +247,26 @@ export function planReviewFileNotes({
       current = place(note);
       threadId = note.id;
     }
-    current.cards.push(
-      cardFor(
-        note,
-        threadId,
-        note.source === "user" ? "user" : "live",
-        resolution === "stale",
-        item.visibleDepth,
-        now,
-      ),
+    const card = cardFor(
+      note,
+      threadId,
+      note.source === "user" ? "user" : "live",
+      resolution === "stale",
+      item.visibleDepth,
+      now,
     );
+    // Only a thread's top card resolves or reopens it, as the terminal offers on its top card.
+    if (item.visibleDepth === 0) {
+      card.actions.push(item.threadResolved ? "reopen" : "resolve");
+    }
+    if (item.visibleDepth === 0 && item.threadResolved) {
+      const collapsedReplyCount = item.collapsedReplyCount ?? 0;
+      card.resolved = {
+        label: reviewResolvedThreadLabel(item.threadResolved, collapsedReplyCount),
+        collapsedReplyCount,
+      };
+    }
+    current.cards.push(card);
   }
 
   return [...groups.values()];

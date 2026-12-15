@@ -2,8 +2,8 @@
 /**
  * The page's writing side: note composers, note actions, the shared toggles, and refresh.
  *
- * Every gesture that changes the review converges here — keys (`c`, `E`, `R`, `D`, `a`, `r`,
- * the save chord), card buttons, gutter clicks and line drags, the filter field, and the
+ * Every gesture that changes the review converges here — keys (`c`, `E`, `R`, `D`, `C`, `a`,
+ * `r`, the save chord), card buttons, gutter clicks and line drags, the filter field, and the
  * refresh button — and leaves as one review action through `session.actions`, or as the
  * refresh route. Which note a key means comes from the shared lowering
  * (`lowerAppCommandToReviewIntent`), exactly as in the terminal; the page then writes with the
@@ -166,6 +166,16 @@ export function useReviewInteraction(
     [actions, review, toasts],
   );
 
+  /** Resolve or reopen the thread one stored note belongs to, as the terminal's `C` does. */
+  const setThreadResolved = useCallback(
+    async (noteId: string, resolved: boolean) => {
+      if (refuseIfEnded()) return;
+      const outcome = await actions.send({ type: "threads/set-resolved", noteId, resolved });
+      if (!outcome.ok) toasts.show(outcome.message);
+    },
+    [actions, refuseIfEnded, toasts],
+  );
+
   /** Make one note the active one, where `E`, `R`, and `D` act. */
   const selectNote = useCallback(
     (fileKey: string, noteId: string) => {
@@ -215,13 +225,15 @@ export function useReviewInteraction(
   const replyHint = keyHint?.("hunk.review.replyToActiveNote");
   const editHint = keyHint?.("hunk.review.editActiveNote");
   const deleteHint = keyHint?.("hunk.review.deleteActiveNote");
+  const resolveHint = keyHint?.("hunk.review.toggleActiveThreadResolved");
   const actionHints: WebNoteActionHints = useMemo(
     () => ({
       ...(replyHint ? { reply: replyHint } : {}),
       ...(editHint ? { edit: editHint } : {}),
       ...(deleteHint ? { delete: deleteHint } : {}),
+      ...(resolveHint ? { resolve: resolveHint, reopen: resolveHint } : {}),
     }),
-    [replyHint, editHint, deleteHint],
+    [replyHint, editHint, deleteHint, resolveHint],
   );
 
   const interaction: ReviewNoteInteraction = useMemo(
@@ -232,10 +244,20 @@ export function useReviewInteraction(
       onNoteAction: (fileKey: string, action: WebNoteCardAction | "select", noteId: string) => {
         if (action === "select") selectNote(fileKey, noteId);
         else if (action === "delete") void removeNote(noteId);
-        else openOnNote(action, noteId);
+        else if (action === "resolve" || action === "reopen") {
+          void setThreadResolved(noteId, action === "resolve");
+        } else openOnNote(action, noteId);
       },
     }),
-    [actionHints, openOnLines, openOnNote, removeNote, renderComposer, selectNote],
+    [
+      actionHints,
+      openOnLines,
+      openOnNote,
+      removeNote,
+      renderComposer,
+      selectNote,
+      setThreadResolved,
+    ],
   );
 
   // A sent composer closes once the shared state shows what it wrote; a restored draft whose
@@ -253,7 +275,7 @@ export function useReviewInteraction(
     );
   }, [composers, documentFiles]);
 
-  /** Run a note key (`E`, `R`, `D`) on the note the shared lowering names. */
+  /** Run a note key (`E`, `R`, `D`, `C`) on the note the shared lowering names. */
   const noteCommand = useCallback(
     (entry: AppCommandCatalogEntry) => {
       const intent = lowerAppCommandToReviewIntent(entry, {
@@ -265,9 +287,11 @@ export function useReviewInteraction(
       else if (intent.type === "notes/start-reply") openOnNote("reply", intent.noteId);
       else if (intent.type === "notes/remove-user" || intent.type === "notes/remove-live") {
         void removeNote(intent.noteId);
+      } else if (intent.type === "threads/set-resolved") {
+        void setThreadResolved(intent.noteId, intent.resolved);
       }
     },
-    [openOnNote, removeNote, review],
+    [openOnNote, removeNote, review, setThreadResolved],
   );
 
   /** Save the composer that holds focus (`hunk.review.saveNote`). */
@@ -283,6 +307,15 @@ export function useReviewInteraction(
     const outcome = await actions.send({
       type: "notes/set-visibility",
       visible: !review.store.getSnapshot().showAgentNotes,
+    });
+    if (!outcome.ok) toasts.show(outcome.message);
+  }, [actions, review, toasts]);
+
+  /** Show or collapse resolved threads' replies for every surface. */
+  const toggleResolvedThreads = useCallback(async () => {
+    const outcome = await actions.send({
+      type: "threads/set-visibility",
+      visible: review.store.getSnapshot().showResolvedThreads !== true,
     });
     if (!outcome.ok) toasts.show(outcome.message);
   }, [actions, review, toasts]);
@@ -336,6 +369,7 @@ export function useReviewInteraction(
     noteCommand,
     saveFocused,
     toggleAgentNotes,
+    toggleResolvedThreads,
     filterText,
     changeFilter,
     refreshing,

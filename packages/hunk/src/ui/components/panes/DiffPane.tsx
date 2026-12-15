@@ -41,7 +41,11 @@ import {
   storedReviewNoteTarget,
   type DraftReviewNote,
 } from "../../lib/reviewNoteMapping";
-import { createVisibleAgentNote, type VisibleAgentNote } from "../../lib/agentAnnotations";
+import {
+  createVisibleAgentNote,
+  type NoteActionKeyLabels,
+  type VisibleAgentNote,
+} from "../../lib/agentAnnotations";
 import {
   computeRapidScrollOverscanRows,
   RAPID_SCROLL_OVERSCAN_IDLE_MS,
@@ -138,7 +142,10 @@ export function storedReviewNoteActions({
   onRemoveLiveNote,
   onRemoveUserNote,
   onReplyToNote,
+  onSetThreadResolved,
   source,
+  threadTop = false,
+  threadResolved = false,
 }: {
   editable: boolean;
   hasReplies: boolean;
@@ -147,7 +154,12 @@ export function storedReviewNoteActions({
   onRemoveLiveNote?: (noteId: string) => void;
   onRemoveUserNote?: (noteId: string) => void;
   onReplyToNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
+  /** Resolve or reopen a thread; offered on each thread's top visible card. */
+  onSetThreadResolved?: (noteId: string, resolved: boolean) => void;
   source: "agent" | "ai" | "user";
+  /** Whether this card heads its visible thread. */
+  threadTop?: boolean;
+  threadResolved?: boolean;
 }): VisibleAgentNote["actions"] {
   const actions: NonNullable<VisibleAgentNote["actions"]> = {};
   if (source === "user" && editable && onEditUserNote) {
@@ -155,6 +167,9 @@ export function storedReviewNoteActions({
   }
   if (onReplyToNote) {
     actions.onReply = () => onReplyToNote(noteId, { preserveViewport: true });
+  }
+  if (threadTop && onSetThreadResolved) {
+    actions.onToggleResolved = () => onSetThreadResolved(noteId, !threadResolved);
   }
   if (!hasReplies) {
     if (source === "user" && onRemoveUserNote) {
@@ -351,6 +366,7 @@ export function DiffPane({
   onActivateNote,
   onEditUserNote,
   onReplyToNote,
+  onSetThreadResolved,
   onRemoveLiveNote,
   onRemoveUserNote,
   onSaveDraftNote,
@@ -395,7 +411,7 @@ export function DiffPane({
   selectedFileId?: string;
   selectedHunkIndex: number;
   activeNoteId?: string;
-  noteActionKeyLabels?: { delete: string; edit: string; reply: string };
+  noteActionKeyLabels?: NoteActionKeyLabels;
   cursorLine?: CursorLine;
   lineCursor?: LineCursor | null;
   lineCursorRevealRequest?: {
@@ -449,6 +465,8 @@ export function DiffPane({
   onActivateNote?: (noteId: string) => void;
   onEditUserNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
   onReplyToNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
+  /** Resolve or reopen the thread one stored note belongs to. */
+  onSetThreadResolved?: (noteId: string, resolved: boolean) => void;
   onRemoveLiveNote?: (noteId: string) => void;
   onRemoveUserNote?: (noteId: string) => void;
   onSaveDraftNote?: (editorBody?: string) => void;
@@ -661,7 +679,10 @@ export function DiffPane({
                 onRemoveLiveNote,
                 onRemoveUserNote,
                 onReplyToNote,
+                onSetThreadResolved,
                 source,
+                threadTop: metadata.threadDepth === 0,
+                threadResolved: metadata.threadResolved !== undefined,
               })
             : undefined;
 
@@ -687,6 +708,7 @@ export function DiffPane({
                     depth: metadata.threadDepth,
                     hasNextSibling: metadata.hasNextSibling,
                     ancestorHasNextSibling: metadata.ancestorHasNextSibling,
+                    ...(metadata.threadResolved ? { resolved: true } : {}),
                   },
                 }
               : {}),
@@ -819,6 +841,7 @@ export function DiffPane({
     onFocusDraftNote,
     onEditUserNote,
     onReplyToNote,
+    onSetThreadResolved,
     onRemoveLiveNote,
     onRemoveUserNote,
     onSaveDraftNote,

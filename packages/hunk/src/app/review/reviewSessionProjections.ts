@@ -44,6 +44,7 @@ import type {
   SelectedHunkSummary,
   SessionLiveCommentSummary,
   SessionReviewNoteSummary,
+  SessionThreadResolution,
 } from "../../session/types";
 
 /** Placeholder creation time for notes that never recorded one. */
@@ -140,7 +141,11 @@ export function buildReviewSessionAnnotationIndex(
 }
 
 /** Format one live note as the live-comment summary a snapshot carries. */
-function liveCommentSummary(file: DiffFile, note: ReviewNote): SessionLiveCommentSummary {
+function liveCommentSummary(
+  file: DiffFile,
+  note: ReviewNote,
+  resolved: SessionThreadResolution | undefined,
+): SessionLiveCommentSummary {
   const anchorLine = reviewNoteAnchorLine(note);
   return {
     commentId: note.id,
@@ -153,11 +158,16 @@ function liveCommentSummary(file: DiffFile, note: ReviewNote): SessionLiveCommen
     rationale: note.rationale,
     author: note.author,
     createdAt: note.createdAt ?? UNKNOWN_NOTE_CREATED_AT,
+    ...(resolved ? { resolved } : {}),
   };
 }
 
 /** Format one stored note as the inline-note summary a snapshot carries. */
-function storedReviewNoteSummary(file: DiffFile, note: ReviewNote): SessionReviewNoteSummary {
+function storedReviewNoteSummary(
+  file: DiffFile,
+  note: ReviewNote,
+  resolved: SessionThreadResolution | undefined,
+): SessionReviewNoteSummary {
   // Stored notes are either the reviewer's own or agent-authored live comments.
   const source = note.source === "user" ? "user" : "agent";
   const ranges = noteRanges(note);
@@ -174,6 +184,7 @@ function storedReviewNoteSummary(file: DiffFile, note: ReviewNote): SessionRevie
     createdAt: note.createdAt ?? UNKNOWN_NOTE_CREATED_AT,
     updatedAt: note.updatedAt,
     editable: source === "user",
+    ...(resolved ? { resolved } : {}),
   };
 }
 
@@ -199,7 +210,7 @@ export interface SessionNoteSummaries {
 export function buildSessionNoteSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "liveNotes" | "userNotes" | "resolvedThreads">,
 ): SessionNoteSummaries {
   const liveIds = new Set(state.liveNotes.map((entry) => entry.note.id));
   const storedByFileId = new Map<string, ReviewNote[]>();
@@ -208,15 +219,17 @@ export function buildSessionNoteSummaries(
   let remainingBytes = MAX_SNAPSHOT_NOTE_SUMMARY_BYTES;
   let storedShareClosed = false;
 
-  for (const { entry } of selectThreadedStoredReviewNotes(state)) {
+  for (const { entry, rootId } of selectThreadedStoredReviewNotes(state)) {
     const file = fileIndex.fileByKey.get(entry.note.fileKey);
     if (!file || !isRenderableStoredReviewNote(entry) || storedShareClosed) {
       continue;
     }
 
-    const noteSummary = storedReviewNoteSummary(file, entry.note);
+    const mark = state.resolvedThreads?.[rootId];
+    const resolved = mark ? { threadId: rootId, ...mark } : undefined;
+    const noteSummary = storedReviewNoteSummary(file, entry.note, resolved);
     const liveSummary = liveIds.has(entry.note.id)
-      ? liveCommentSummary(file, entry.note)
+      ? liveCommentSummary(file, entry.note, resolved)
       : undefined;
     // One byte per summary covers the comma that frames it in its list.
     const size =
@@ -291,7 +304,7 @@ export function buildSessionNoteSummaries(
 export function buildLiveCommentSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "liveNotes" | "userNotes" | "resolvedThreads">,
 ): SessionLiveCommentSummary[] {
   return buildSessionNoteSummaries(files, fileIndex, state).liveComments;
 }
@@ -300,7 +313,7 @@ export function buildLiveCommentSummaries(
 export function buildReviewNoteSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "liveNotes" | "userNotes" | "resolvedThreads">,
 ): SessionReviewNoteSummary[] {
   return buildSessionNoteSummaries(files, fileIndex, state).reviewNotes;
 }

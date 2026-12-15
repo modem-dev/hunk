@@ -15,7 +15,7 @@ import {
   selectIsReviewFileViewed,
   selectThreadedStoredReviewNotes,
 } from "../../core/review/selectors";
-import { isRenderableStoredReviewNote } from "../../core/review/state";
+import { isRenderableStoredReviewNote, type ReviewState } from "../../core/review/state";
 import type { ReviewNote } from "../../core/review/types";
 import { APP_COMMAND_CATALOG } from "../../core/run/commandCatalog";
 import { DOCUMENT_COMMAND_NAMES } from "../../core/run/documentCommandCatalog";
@@ -183,6 +183,18 @@ function sharedNotes(host: ReviewSessionHost): { notes: ReviewSharedNote[]; omit
   return { notes, omitted: sidecarBudget.omitted };
 }
 
+/** Resolved-thread marks whose root the snapshot lists, so every mark names a shared note. */
+function sharedResolvedThreads(state: ReviewState, notes: readonly ReviewSharedNote[]) {
+  const listed = new Set(
+    notes.filter((entry) => entry.origin !== "sidecar").map((entry) => entry.note.id),
+  );
+  return Object.fromEntries(
+    Object.entries(state.resolvedThreads ?? {})
+      .filter(([rootId]) => listed.has(rootId))
+      .map(([rootId, mark]) => [rootId, { ...mark }] as const),
+  );
+}
+
 /** Build one review's shared-state snapshot at the host's current revision. */
 export function buildReviewSharedState(
   host: ReviewSessionHost,
@@ -237,6 +249,8 @@ export function buildReviewSharedState(
           : [],
       ),
     ),
+    resolvedThreads: sharedResolvedThreads(state, notes),
+    showResolvedThreads: state.showResolvedThreads === true,
     agentHighlights,
     agentReveal: host.getAgentReveal(),
     presentation: options.presentation,

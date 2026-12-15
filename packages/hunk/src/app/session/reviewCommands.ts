@@ -360,9 +360,12 @@ function actorPolicy(
  */
 function intentForActor(envelope: ReviewActionEnvelope) {
   const intent = toReviewIntent(envelope.action);
+  const displayName = envelope.actor.displayName;
   if (intent.type === "notes/add-user" && intent.author === undefined) {
-    const displayName = envelope.actor.displayName;
     return displayName ? { ...intent, author: displayName } : intent;
+  }
+  if (intent.type === "threads/set-resolved" && intent.resolved && !intent.resolvedBy) {
+    return displayName ? { ...intent, resolvedBy: displayName } : intent;
   }
   return intent;
 }
