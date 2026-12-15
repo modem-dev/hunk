@@ -91,6 +91,7 @@ import {
 } from "../lib/lineCursors";
 import {
   EMPTY_REVIEW_VERTICAL_STOPS,
+  findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
   findNextReviewVerticalStop,
   type ReviewVerticalStop,
@@ -838,11 +839,23 @@ export function useTerminalReview({
     [applyLineCursor, runIntent, store],
   );
 
+  /** Drop note stops whose semantic note was just deleted before layout remeasurement. */
+  const liveReviewVerticalStops = useCallback((): ReviewVerticalStop[] => {
+    const stops = reviewVerticalStopsRef.current;
+    const navigableNoteIds = new Set(
+      selectNavigableStoredReviewNotes(store.getSnapshot()).map((item) => item.entry.note.id),
+    );
+    if (!stops.some((stop) => stop.kind === "note" && !navigableNoteIds.has(stop.noteId))) {
+      return stops;
+    }
+    return stops.filter((stop) => stop.kind === "line" || navigableNoteIds.has(stop.noteId));
+  }, [store]);
+
   /** Move through source lines and semantic note cards in exact rendered order. */
   const moveLineCursor = useCallback(
     (delta: number) => {
       const next = findNextReviewVerticalStop(
-        reviewVerticalStops,
+        liveReviewVerticalStops(),
         currentReviewVerticalStop(),
         delta,
       );
@@ -850,16 +863,20 @@ export function useTerminalReview({
       if (next.kind === "line") revealLineCursor(next.cursor);
       else focusReviewNoteStop(next);
     },
-    [currentReviewVerticalStop, focusReviewNoteStop, reviewVerticalStops, revealLineCursor],
+    [currentReviewVerticalStop, focusReviewNoteStop, liveReviewVerticalStops, revealLineCursor],
   );
 
   /** Move only through note cards, using the active presentation's visual order. */
   const moveNoteCursor = useCallback(
     (delta: number) => {
-      const next = findNextReviewNoteStop(reviewVerticalStops, currentReviewVerticalStop(), delta);
+      const next = findNextReviewNoteStop(
+        liveReviewVerticalStops(),
+        currentReviewVerticalStop(),
+        delta,
+      );
       if (next) focusReviewNoteStop(next);
     },
-    [currentReviewVerticalStop, focusReviewNoteStop, reviewVerticalStops],
+    [currentReviewVerticalStop, focusReviewNoteStop, liveReviewVerticalStops],
   );
 
   // `revealLine` is handed to surfaces that hold it across commits — a memoized
@@ -1067,10 +1084,31 @@ export function useTerminalReview({
     [host, measureMarkup],
   );
 
+  const fallbackLineCursorAboveActiveNote = useCallback(
+    (noteId: string): LineCursor | null => {
+      const active = selectActiveStoredReviewNote(store.getSnapshot());
+      if (active?.note.id !== noteId) return null;
+      const renderedLineAbove = findLineCursorAboveNoteStop(reviewVerticalStopsRef.current, noteId);
+      if (renderedLineAbove) return renderedLineAbove;
+      const fileId = fileByKey.get(active.note.fileKey)?.id;
+      if (!fileId) return null;
+      const anchor = reviewNoteAnchorLine(active.note);
+      return findLineCursorAt(lineCursorsRef.current, fileId, anchor.side, anchor.line);
+    },
+    [fileByKey, store],
+  );
+
   /** Remove one daemon-addressable comment, including human notes by stable `user:*` id. */
   const removeLiveComment = useCallback(
-    (commentId: string): RemovedCommentResult => host.removeLiveComment(commentId),
-    [host],
+    (commentId: string): RemovedCommentResult => {
+      const fallbackCursor = fallbackLineCursorAboveActiveNote(commentId);
+      const removed = host.removeLiveComment(commentId);
+      if (fallbackCursor && !selectActiveStoredReviewNote(store.getSnapshot())) {
+        applyLineCursor(fallbackCursor);
+      }
+      return removed;
+    },
+    [applyLineCursor, fallbackLineCursorAboveActiveNote, host, store],
   );
 
   /** Clear live comments, optionally including human notes, globally or for one file. */
@@ -1175,7 +1213,16 @@ export function useTerminalReview({
   }, [applyLineCursor, host]);
 
   /** Remove one in-memory user note by id. */
-  const removeUserNote = useCallback((noteId: string) => host.removeUserNote(noteId), [host]);
+  const removeUserNote = useCallback(
+    (noteId: string) => {
+      const fallbackCursor = fallbackLineCursorAboveActiveNote(noteId);
+      host.removeUserNote(noteId);
+      if (fallbackCursor && !selectActiveStoredReviewNote(store.getSnapshot())) {
+        applyLineCursor(fallbackCursor);
+      }
+    },
+    [applyLineCursor, fallbackLineCursorAboveActiveNote, host, store],
+  );
 
   /** Format current inline notes for daemon snapshots without exposing UI-only objects. */
   const reviewNoteSummaries = useMemo<SessionReviewNoteSummary[]>(

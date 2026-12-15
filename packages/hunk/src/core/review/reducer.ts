@@ -17,6 +17,7 @@ import {
 import {
   applyReviewRevealRequest,
   reconcileReviewNoteResolution,
+  reviewNoteVisibleByPolicy,
   reviewRevealIntentsEqual,
   type ReviewDraftNote,
   type ReviewSourceStatus,
@@ -47,6 +48,27 @@ function withoutNote(notes: ReviewStoredNote[], noteId: string) {
   const next = [...notes];
   next.splice(index, 1);
   return next;
+}
+
+/** Keep note focus on a deleted reply's visible parent, or clear it when none applies. */
+function nextActiveNoteIdAfterRemoval(
+  state: ReviewState,
+  removed: ReviewStoredNote | undefined,
+  liveNotes: ReviewStoredNote[],
+  userNotes: ReviewStoredNote[],
+): string | null {
+  if (!removed || state.activeNoteId !== removed.note.id) {
+    return state.activeNoteId;
+  }
+  const parentId = removed.note.parentId;
+  if (!parentId) {
+    return null;
+  }
+  const parent = [...liveNotes, ...userNotes].find((entry) => entry.note.id === parentId);
+  if (!parent || !reviewNoteVisibleByPolicy(parent.note, state.showAgentNotes)) {
+    return null;
+  }
+  return parent.note.id;
 }
 
 /** Preserve and re-resolve a draft only while its addressed content still exists. */
@@ -236,13 +258,14 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         ? state
         : { ...state, liveNotes: [...state.liveNotes, ...action.notes] };
     case "notes/remove-live": {
+      const removed = state.liveNotes.find((entry) => entry.note.id === action.noteId);
       const liveNotes = withoutNote(state.liveNotes, action.noteId);
       return liveNotes === state.liveNotes
         ? state
         : {
             ...state,
             liveNotes,
-            activeNoteId: state.activeNoteId === action.noteId ? null : state.activeNoteId,
+            activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, liveNotes, state.userNotes),
           };
     }
     case "notes/clear": {
@@ -267,13 +290,14 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       };
     }
     case "notes/remove-user": {
+      const removed = state.userNotes.find((entry) => entry.note.id === action.noteId);
       const userNotes = withoutNote(state.userNotes, action.noteId);
       return userNotes === state.userNotes
         ? state
         : {
             ...state,
             userNotes,
-            activeNoteId: state.activeNoteId === action.noteId ? null : state.activeNoteId,
+            activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, state.liveNotes, userNotes),
           };
     }
     case "draft/start":

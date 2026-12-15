@@ -462,6 +462,85 @@ describe("notes", () => {
     expect(reduceReviewState(state, { type: "notes/remove-live", noteId: "nope" })).toBe(state);
   });
 
+  test("selects the parent note when deleting an active reply", () => {
+    const withThread = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({ id: "user:root", fileKey: "alpha", source: "user" }),
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "user:root",
+          source: "user",
+        }),
+      },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const afterReplyRemoved = reduceReviewState(withThread, {
+      type: "notes/remove-user",
+      noteId: "user:reply",
+    });
+    expect(afterReplyRemoved.activeNoteId).toBe("user:root");
+
+    const afterRootRemoved = reduceReviewState(afterReplyRemoved, {
+      type: "notes/remove-user",
+      noteId: "user:root",
+    });
+    expect(afterRootRemoved.activeNoteId).toBeNull();
+  });
+
+  test("does not select a hidden agent parent when deleting an active user reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-live",
+        notes: [createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" })],
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "agent:root",
+          source: "user",
+        }),
+      },
+      { type: "notes/set-visibility", visible: false },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-user", noteId: "user:reply" });
+    expect(removed.activeNoteId).toBeNull();
+  });
+
+  test("selects the visible parent note when deleting an active live reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      { type: "notes/set-visibility", visible: true },
+      {
+        type: "notes/add-live",
+        notes: [
+          createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" }),
+          createTestStoredNote({
+            id: "agent:reply",
+            fileKey: "alpha",
+            parentId: "agent:root",
+            source: "agent",
+          }),
+        ],
+      },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "agent:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-live", noteId: "agent:reply" });
+    expect(removed.activeNoteId).toBe("agent:root");
+  });
+
   test("clears one file's live notes while leaving user notes alone", () => {
     const state = reduceAll(
       createTestReviewState(),
