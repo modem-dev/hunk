@@ -453,9 +453,48 @@ function rewriteGitDiffHeader(
     };
   }
 
+  const metadataPair = rewriteHeaderFromRenameMetadata(rest, blockLines);
+  if (metadataPair) {
+    return metadataPair;
+  }
+
   // Genuinely ambiguous (rename with spaces and no quoting). Leave untouched and let the
   // parser surface the existing failure rather than guess at the path split.
   return { line, rewriteMode: null };
+}
+
+/** Paths Git would have quoted; emitting them unquoted into a `diff --git` line would be wrong. */
+const gitQuotedPathSyntax = /[\x00-\x1f\x7f"\\]/;
+
+/**
+ * Split an unquoted rename/copy header whose paths contain spaces using the exact paths from
+ * the block's `rename`/`copy` metadata, for noprefix and mnemonic-prefix spellings alike.
+ */
+function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
+  const metadata = findRenameOrCopyMetadata(blockLines);
+  if (
+    !metadata ||
+    gitQuotedPathSyntax.test(metadata.oldPath) ||
+    gitQuotedPathSyntax.test(metadata.newPath)
+  ) {
+    return null;
+  }
+
+  const { oldPath, newPath } = metadata;
+  const canonicalLine = `diff --git a/${oldPath} b/${newPath}`;
+  if (rest === `${oldPath} ${newPath}`) {
+    return { line: canonicalLine, rewriteMode: "prepend-prefix" as const };
+  }
+
+  for (const oldPrefix of GIT_MNEMONIC_PREFIXES) {
+    for (const newPrefix of GIT_MNEMONIC_PREFIXES) {
+      if (oldPrefix !== newPrefix && rest === `${oldPrefix}/${oldPath} ${newPrefix}/${newPath}`) {
+        return { line: canonicalLine, rewriteMode: "strip" as const };
+      }
+    }
+  }
+
+  return null;
 }
 
 const GIT_MNEMONIC_PREFIXES = new Set(["c", "i", "o", "w", "1", "2"]);

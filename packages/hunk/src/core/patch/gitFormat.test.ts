@@ -302,6 +302,99 @@ describe("sanitizeGitPatchText", () => {
   });
 });
 
+describe("unquoted rename and copy headers with spaces", () => {
+  const body = ["@@ -1 +1 @@", "-a", "+b"];
+
+  test.each([
+    ["noprefix", "old.ts", "new name.ts", "", ""],
+    ["noprefix with spaces in both paths", "old name.ts", "new name.ts", "", ""],
+    ["mnemonic c/w", "old.ts", "new name.ts", "c/", "w/"],
+    ["mnemonic i/w", "old name.ts", "new name.ts", "i/", "w/"],
+    ["mnemonic 1/2", "old.ts", "new name.ts", "1/", "2/"],
+  ])("takes %s rename paths from metadata", (_label, from, to, srcPrefix, dstPrefix) => {
+    const pure = patch(
+      `diff --git ${srcPrefix}${from} ${dstPrefix}${to}`,
+      "similarity index 100%",
+      `rename from ${from}`,
+      `rename to ${to}`,
+    );
+    expect(sanitizeGitPatch(pure)).toEqual({
+      text: patch(
+        `diff --git a/${from} b/${to}`,
+        "similarity index 100%",
+        `rename from ${from}`,
+        `rename to ${to}`,
+      ),
+      filePaths: [undefined],
+    });
+
+    const edited = patch(
+      `diff --git ${srcPrefix}${from} ${dstPrefix}${to}`,
+      "similarity index 80%",
+      `rename from ${from}`,
+      `rename to ${to}`,
+      "index 1111111..2222222 100644",
+      `--- ${srcPrefix}${from}`,
+      `+++ ${dstPrefix}${to}`,
+      ...body,
+    );
+    expect(sanitizeGitPatchText(edited)).toBe(
+      patch(
+        `diff --git a/${from} b/${to}`,
+        "similarity index 80%",
+        `rename from ${from}`,
+        `rename to ${to}`,
+        "index 1111111..2222222 100644",
+        `--- a/${from}`,
+        `+++ b/${to}`,
+        ...body,
+      ),
+    );
+  });
+
+  test.each([
+    ["noprefix", "", ""],
+    ["mnemonic", "c/", "w/"],
+  ])("takes %s copy paths from metadata", (_label, srcPrefix, dstPrefix) => {
+    const input = patch(
+      `diff --git ${srcPrefix}old.ts ${dstPrefix}new name.ts`,
+      "similarity index 90%",
+      "copy from old.ts",
+      "copy to new name.ts",
+      `--- ${srcPrefix}old.ts`,
+      `+++ ${dstPrefix}new name.ts`,
+      ...body,
+    );
+    expect(sanitizeGitPatchText(input)).toBe(
+      patch(
+        "diff --git a/old.ts b/new name.ts",
+        "similarity index 90%",
+        "copy from old.ts",
+        "copy to new name.ts",
+        "--- a/old.ts",
+        "+++ b/new name.ts",
+        ...body,
+      ),
+    );
+  });
+
+  test("leaves the header untouched when metadata paths use quoted-path syntax", () => {
+    for (const path of ['we"ird name.ts', "back\\slash name.ts", "tab\tname x.ts"]) {
+      const input = patch(`diff --git old.ts ${path}`, "rename from old.ts", `rename to ${path}`);
+      expect(sanitizeGitPatchText(input)).toBe(input);
+    }
+  });
+
+  test("leaves a header whose paths disagree with the metadata untouched", () => {
+    const input = patch(
+      "diff --git old.ts other name.ts",
+      "rename from old.ts",
+      "rename to new name.ts",
+    );
+    expect(sanitizeGitPatchText(input)).toBe(input);
+  });
+});
+
 describe("combined Git patch normalization", () => {
   test("converts a two-parent conflict diff into a first-parent unified diff", () => {
     const combinedPatch = [
