@@ -139,6 +139,7 @@ const COMMIT_KEYS = exhaustiveKeys<ExtensionCommitReviewDescriptor>()([
   "displayRevision",
   "author",
   "authoredAt",
+  "body",
 ]);
 const COMPARISON_KEYS = exhaustiveKeys<ExtensionComparisonReviewDescriptor>()([
   "kind",
@@ -212,6 +213,7 @@ const commitDescriptor: ExtensionCommitReviewDescriptor = {
   displayRevision: "0123456",
   author: "Ada Lovelace",
   authoredAt: FIXED_TIMESTAMP,
+  body: "Explain why the corpus exists.\n\n- covers commit bodies",
 };
 
 const comparisonCommit: ExtensionComparisonCommitDescriptor = {

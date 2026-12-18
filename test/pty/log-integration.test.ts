@@ -114,6 +114,11 @@ describe("direct revision reviews", () => {
       expect(review).toContain("historyValue = 'second'");
       expect(review).toMatch(/Second history commit.*[0-9a-f]{8}\s+⧉/);
       expect(review).toMatch(/history · (?:in .*|.* ago)/);
+      // The commit body sits between the commit header and the diff.
+      const rows = review.split("\n");
+      const bodyRow = rows.findIndex((row) => row.includes("Responsive description"));
+      expect(bodyRow).toBeGreaterThan(rows.findIndex((row) => row.includes("history ·")));
+      expect(bodyRow).toBeLessThan(rows.findIndex((row) => row.includes("history.ts")));
     } finally {
       session.close();
     }
@@ -316,6 +321,55 @@ describe("interactive hunk log", () => {
       session.writeRaw("\rq");
       await session.waitForText(/historyValue = 'second'/, { timeout: 15_000 });
       await returnToHistory(session);
+      await session.press("q");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("expands and collapses the selected commit's full message inline", async () => {
+    const cwd = createHistoryRepo();
+    writeFileSync(join(cwd, "history.ts"), "export const historyValue = 'third';\n");
+    git(cwd, [
+      "commit",
+      "-qam",
+      "Third history commit",
+      "-m",
+      "Why the third commit exists.\nIt keeps this line break.",
+      "-m",
+      "A second paragraph.",
+    ]);
+    const session = await harness.launchHunk({
+      args: ["log", "--color", "never", "--no-extensions"],
+      cwd,
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      const collapsed = await session.waitForText(/Third history commit/, { timeout: 15_000 });
+      expect(collapsed).toContain("m message");
+      expect(collapsed).not.toContain("Why the third commit exists.");
+
+      const expanded = await harness.pressAndWaitForText(session, "m", /A second paragraph\./, {
+        timeout: 5_000,
+      });
+      const rows = expanded.split("\n");
+      const subjectRow = rows.findIndex((row) => row.includes("Third history commit"));
+      expect(rows[subjectRow + 2]).toContain("Why the third commit exists.");
+      expect(rows[subjectRow + 3]).toContain("It keeps this line break.");
+      expect(rows[subjectRow + 4]?.replace(/[│|\s]/g, "")).toBe("");
+      expect(rows[subjectRow + 5]).toContain("A second paragraph.");
+      expect(expanded).toContain("Second history commit");
+      expect(expanded).not.toContain("Responsive description");
+
+      const collapsedAgain = await harness.pressAndWaitForSnapshot(
+        session,
+        "m",
+        (text) => text.includes("Third history commit") && !text.includes("A second paragraph."),
+        5_000,
+      );
+      expect(collapsedAgain).not.toContain("Why the third commit exists.");
       await session.press("q");
     } finally {
       session.close();

@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -1716,6 +1716,13 @@ export interface ExtensionCommitReviewDescriptor extends ExtensionReviewDescript
   readonly author?: string;
   /** Date-time string used for relative commit time when available. */
   readonly authoredAt?: string;
+  /**
+   * Commit message content after the subject, with its original line breaks.
+   *
+   * Hunk shows it below the commit header when present; omit it for subject-only commits.
+   * Added in extension API version 34.
+   */
+  readonly body?: string;
 }
 
 /** Compact display metadata for one commit included in a comparison. */

@@ -15,7 +15,7 @@ import {
 const key = (name: string, sequence = name, ctrl = false, shift = false) =>
   ({ name, sequence, ctrl, shift }) as KeyEvent;
 
-const snapshot = (parents: string[] = []): LogSnapshot => ({
+const snapshot = (parents: string[] = [], body?: string): LogSnapshot => ({
   rows: [
     {
       commit: {
@@ -23,6 +23,7 @@ const snapshot = (parents: string[] = []): LogSnapshot => ({
         displayId: "commit",
         parentRevisionIds: parents,
         subject: "subject",
+        ...(body === undefined ? {} : { body }),
         authorName: "Ada",
         authoredAt: "2026-01-01T00:00:00Z",
         decorations: [],
@@ -50,6 +51,7 @@ const snapshot = (parents: string[] = []): LogSnapshot => ({
     date: true,
     decorations: true,
   },
+  expandedMessages: new Set(),
 });
 
 const noopHandlers = Object.fromEntries(
@@ -98,6 +100,9 @@ describe("history command authority", () => {
     expect(matchCommand(key("u", "", true))).toBe("hunk.history.halfPageUp");
     expect(matchCommand(key("c", "\x03", true))).toBe("hunk.app.quit");
     expect(matchCommand(key("t"))).toBe("hunk.view.openThemeSelector");
+    expect(matchCommand(key("m"), undefined, snapshot([], "Body"))).toBe(
+      "hunk.history.toggleMessage",
+    );
     expect(historyCommand("hunk.history.openFirstParent").title).toBe("Compare with first parent");
 
     const { keys } = resolveCommandKeys({
@@ -122,6 +127,7 @@ describe("history command authority", () => {
       description: "extend selection up",
     });
     expect(helpRows).toContainEqual({ keys: "t", description: "choose theme" });
+    expect(helpRows).toContainEqual({ keys: "m", description: "show full message" });
   });
 
   test("remaps and unbinds history independently through the shared keymap", () => {
@@ -173,6 +179,9 @@ describe("history command authority", () => {
     expect(enabled("hunk.history.openFirstParent", range)).toBe(false);
     expect(enabled("hunk.history.openParent", range)).toBe(false);
     expect(enabled("hunk.history.nextMatch")).toBe(false);
+    expect(enabled("hunk.history.toggleMessage")).toBe(false);
+    expect(enabled("hunk.history.toggleMessage", snapshot([], " \n "))).toBe(false);
+    expect(enabled("hunk.history.toggleMessage", snapshot([], "Why it changed."))).toBe(true);
     expect(enabled("hunk.history.clearSelection")).toBe(false);
     expect(
       enabled("hunk.history.clearSelection", { ...snapshot(), visualSelectionActive: true }),

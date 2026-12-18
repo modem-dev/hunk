@@ -56,6 +56,16 @@ const HISTORY_COMMANDS = [
     helpSection: "Commit",
   },
   {
+    id: "hunk.history.toggleMessage",
+    title: "Show full message",
+    category: "history",
+    defaultKeys: ["m"],
+    locus: "client-local",
+    publicToExtensions: false,
+    group: "commit",
+    helpSection: "Commit",
+  },
+  {
     id: "hunk.history.refresh",
     title: "Refresh history",
     category: "history",

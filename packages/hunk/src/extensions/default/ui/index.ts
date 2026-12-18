@@ -7,7 +7,10 @@ import {
   type ExtensionRegistry,
 } from "../../types";
 import registerBundledImagePreview from "./imagePreview";
-import registerBundledReviewInfo, { registerBundledComparisonReviewInfo } from "./reviewInfo";
+import registerBundledReviewInfo, {
+  registerBundledCommitMessageReviewInfo,
+  registerBundledComparisonReviewInfo,
+} from "./reviewInfo";
 import registerBundledSearch from "./search";
 import registerBundledSidebar from "./sidebar";
 
@@ -25,6 +28,11 @@ const factories: readonly BundledUIFactory[] = [
     id: "comparison-review-info",
     factory: registerBundledComparisonReviewInfo,
     paneIds: ["comparison-review-info"],
+  },
+  {
+    id: "commit-message-review-info",
+    factory: registerBundledCommitMessageReviewInfo,
+    paneIds: ["commit-message-review-info"],
   },
   { id: "search", factory: registerBundledSearch, paneIds: [] },
   { id: "image-preview", factory: registerBundledImagePreview, paneIds: [] },

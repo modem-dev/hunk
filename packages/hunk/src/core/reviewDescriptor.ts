@@ -1,6 +1,8 @@
 import type { ExtensionReviewDescriptor } from "../extension-api/types";
 
 const REVIEW_DESCRIPTOR_TOTAL_BYTES = 4 * 1024;
+// A commit body carries its own budget so long messages cannot crowd out identity fields.
+const REVIEW_DESCRIPTOR_BODY_BYTES = 8 * 1024;
 const REVIEW_DESCRIPTOR_FIELD_LIMITS = Object.freeze({
   provider: 256,
   title: 2 * 1024,
@@ -40,6 +42,25 @@ function validateDescriptorString(
   }
   if (descriptorByteLength(value) > REVIEW_DESCRIPTOR_FIELD_LIMITS[field]) {
     throw new Error(`review descriptor ${field} exceeds its byte limit`);
+  }
+  return value;
+}
+
+/** Validate an optional multi-line commit body that keeps line feeds but no other controls. */
+function validateDescriptorBody(candidate: Record<string, unknown>): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(candidate, "body")) return undefined;
+  const value = candidate.body;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error("review descriptor body must be a non-empty string");
+  }
+  if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u.test(value)) {
+    throw new Error(
+      "review descriptor body cannot contain control characters other than line feeds",
+    );
+  }
+  if (descriptorByteLength(value) > REVIEW_DESCRIPTOR_BODY_BYTES) {
+    throw new Error("review descriptor body exceeds its byte limit");
   }
   return value;
 }
@@ -129,7 +150,7 @@ export function validateExtensionReviewDescriptor(value: unknown): ExtensionRevi
     kind === "change-request"
       ? ["id", "repository", "author", "base", "head", "state", "draft"]
       : kind === "commit"
-        ? ["revision", "displayRevision", "author", "authoredAt"]
+        ? ["revision", "displayRevision", "author", "authoredAt", "body"]
         : ["base", "head", "commitCount", "commits"];
   const allowed = new Set([...common, ...kindFields]);
   const ownKeys = Reflect.ownKeys(value);
@@ -169,6 +190,7 @@ export function validateExtensionReviewDescriptor(value: unknown): ExtensionRevi
   } else if (kind === "commit") {
     const authoredAt = validateDescriptorString(candidate, "authoredAt", false);
     const displayRevision = validateDescriptorString(candidate, "displayRevision", false);
+    const body = validateDescriptorBody(candidate);
     if (authoredAt !== undefined && Number.isNaN(Date.parse(authoredAt))) {
       throw new Error("review descriptor authoredAt must be a valid timestamp");
     }
@@ -181,6 +203,7 @@ export function validateExtensionReviewDescriptor(value: unknown): ExtensionRevi
       ...(displayRevision === undefined ? {} : { displayRevision }),
       ...copyOptionalDescriptorFields(candidate, ["author"]),
       ...(authoredAt === undefined ? {} : { authoredAt }),
+      ...(body === undefined ? {} : { body }),
     };
   } else {
     const commits = validateComparisonCommits(candidate.commits);
@@ -205,7 +228,8 @@ export function validateExtensionReviewDescriptor(value: unknown): ExtensionRevi
     };
   }
 
-  const totalBytes = descriptorByteLength(JSON.stringify(descriptor));
+  // JSON omits the undefined body, so the total keeps measuring only the identity fields.
+  const totalBytes = descriptorByteLength(JSON.stringify({ ...descriptor, body: undefined }));
   if (totalBytes > REVIEW_DESCRIPTOR_TOTAL_BYTES) {
     throw new Error("review descriptor exceeds the total byte limit");
   }

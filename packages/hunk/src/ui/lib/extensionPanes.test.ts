@@ -56,8 +56,9 @@ describe("extension panes", () => {
       HUNK_FILES_PANE_KEY,
       "hunk:review-info",
       "hunk:comparison-review-info",
+      "hunk:commit-message-review-info",
     ]);
-    expect(panes.map((pane) => pane.defaultOpen)).toEqual([true, true, true]);
+    expect(panes.map((pane) => pane.defaultOpen)).toEqual([true, true, true, true]);
   });
 
   test("a replacement changes only the initial bundled files default", () => {
@@ -68,6 +69,7 @@ describe("extension panes", () => {
       [HUNK_FILES_PANE_KEY, false],
       ["hunk:review-info", true],
       ["hunk:comparison-review-info", true],
+      ["hunk:commit-message-review-info", true],
       ["meta:files", true],
     ]);
   });

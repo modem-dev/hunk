@@ -143,6 +143,95 @@ describe("ReviewInfoPane", () => {
     }
   });
 
+  test("renders the full commit message below the header with its line breaks", async () => {
+    const theme = toExtensionPaintTheme(resolveTheme("github-dark-default", null));
+    const width = 40;
+    const height = 9;
+    const setup = await testRender(
+      <ReviewInfoPane
+        {...({
+          actions: { copyText: mock(() => true) } as unknown as ExtensionPaneProps["actions"],
+          review: {
+            kind: "commit",
+            provider: "Git",
+            title: "Show full commit messages",
+            revision: "0123456789abcdef0123456789abcdef01234567",
+            displayRevision: "01234567",
+            author: "octocat",
+            body: "Users could only read the subject line before this change.\n\n- keeps breaks",
+          },
+          width,
+          height,
+          theme,
+        } as unknown as ExtensionPaneProps)}
+      />,
+      { width, height },
+    );
+
+    try {
+      await act(async () => {
+        await setup.renderOnce();
+      });
+      const rows = setup.captureCharFrame().split("\n");
+      expect(rows[1]).toContain("Show full commit messages");
+      expect(rows.slice(3, 8).map((row) => row.trimEnd())).toEqual([
+        "▌ Users could only read the subject",
+        "▌ line before this change.",
+        "▌",
+        "▌ - keeps breaks",
+        "▌",
+      ]);
+    } finally {
+      setup.renderer.destroy();
+    }
+  });
+
+  test("scrolls a commit message that outgrows the pane", async () => {
+    const theme = toExtensionPaintTheme(resolveTheme("github-dark-default", null));
+    const width = 40;
+    const height = 6;
+    const body = Array.from({ length: 12 }, (_, index) => `paragraph line ${index + 1}`).join("\n");
+    const setup = await testRender(
+      <ReviewInfoPane
+        {...({
+          actions: { copyText: mock(() => true) } as unknown as ExtensionPaneProps["actions"],
+          review: {
+            kind: "commit",
+            provider: "Git",
+            title: "Long message",
+            revision: "0123456789abcdef0123456789abcdef01234567",
+            body,
+          },
+          width,
+          height,
+          theme,
+        } as unknown as ExtensionPaneProps)}
+      />,
+      { width, height },
+    );
+
+    try {
+      await act(async () => {
+        await setup.renderOnce();
+      });
+      let frame = setup.captureCharFrame();
+      expect(frame).toContain("paragraph line 1");
+      expect(frame).toContain("paragraph line 3");
+      expect(frame).not.toContain("paragraph line 4");
+
+      await act(async () => {
+        for (let step = 0; step < 20; step += 1) await setup.mockMouse.scroll(10, 4, "down");
+        await setup.renderOnce();
+      });
+      frame = setup.captureCharFrame();
+      expect(frame).toContain("paragraph line 12");
+      expect(frame).not.toContain("paragraph line 1 ");
+      expect(frame.split("\n")[1]).toContain("Long message");
+    } finally {
+      setup.renderer.destroy();
+    }
+  });
+
   test("renders comparison commits as tight rows with reusable copy actions", async () => {
     const theme = toExtensionPaintTheme(resolveTheme("github-dark-default", null));
     const copyText = mock(() => true);

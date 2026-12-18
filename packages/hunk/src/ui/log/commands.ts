@@ -43,6 +43,7 @@ export function isHistoryCommandEnabled(id: HistoryCommandId, snapshot: LogSnaps
     id === "hunk.history.startVisualSelection"
   )
     return Boolean(selected);
+  if (id === "hunk.history.toggleMessage") return Boolean(selected?.commit.body?.trim());
   if (id === "hunk.history.clearSelection")
     return snapshot.selectionAnchor !== null || snapshot.visualSelectionActive;
   if (

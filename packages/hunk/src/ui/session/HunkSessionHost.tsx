@@ -1,3 +1,4 @@
+import { commitReviewBody } from "@hunk/vcs/review-info";
 import { useRenderer } from "@opentui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -113,6 +114,7 @@ function historyReviewDescriptor(
 ) {
   const newest = outcome.selection.newestCommit;
   if (outcome.count === 1) {
+    const body = commitReviewBody(newest.body);
     return parseExtensionReviewDescriptor({
       kind: "commit",
       provider: runtime.providerName,
@@ -121,6 +123,7 @@ function historyReviewDescriptor(
       displayRevision: truncateReviewText(newest.displayId, 64),
       author: resolveHistoryAuthorLabel(newest),
       authoredAt: newest.authoredAt,
+      ...(body === undefined ? {} : { body }),
     });
   }
 

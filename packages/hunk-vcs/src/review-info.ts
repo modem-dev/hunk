@@ -3,6 +3,8 @@ export interface VcsReviewCommit {
   revisionId: string;
   displayId: string;
   subject: string;
+  /** Commit message content after the subject, preserving paragraph breaks. */
+  body?: string;
   authorName: string;
   authorEmail?: string;
   authoredAt: string;
@@ -42,9 +44,47 @@ export function vcsReviewAuthorLabel(commit: VcsReviewCommit) {
   return commit.authorName;
 }
 
+const COMMIT_BODY_MAX_BYTES = 8 * 1024;
+const COMMIT_BODY_TRUNCATION_MARKER = "\n…";
+
+/**
+ * Normalize a commit body into bounded display text that keeps its original line breaks.
+ *
+ * Tabs expand to spaces, other terminal controls are dropped, trailing whitespace and the
+ * surrounding blank lines are trimmed, and an oversized body ends with an ellipsis line.
+ * Returns undefined when nothing visible remains, so subject-only commits carry no body.
+ */
+export function commitReviewBody(body: string | undefined) {
+  if (!body) return undefined;
+  const lines = body
+    .replace(/\r\n?/gu, "\n")
+    .replaceAll("\t", "    ")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]+/gu, "")
+    .split("\n")
+    .map((line) => line.trimEnd());
+  while (lines[0] === "") lines.shift();
+  while (lines.at(-1) === "") lines.pop();
+  const normalized = lines.join("\n");
+  if (!normalized) return undefined;
+
+  const encoder = new TextEncoder();
+  if (encoder.encode(normalized).byteLength <= COMMIT_BODY_MAX_BYTES) return normalized;
+  const budget = COMMIT_BODY_MAX_BYTES - encoder.encode(COMMIT_BODY_TRUNCATION_MARKER).byteLength;
+  let result = "";
+  let bytes = 0;
+  for (const character of normalized) {
+    const characterBytes = encoder.encode(character).byteLength;
+    if (bytes + characterBytes > budget) break;
+    result += character;
+    bytes += characterBytes;
+  }
+  return `${result.trimEnd()}${COMMIT_BODY_TRUNCATION_MARKER}`;
+}
+
 /** Build bounded metadata for one directly reviewed commit. */
 export function commitReviewInfo(provider: string, commit: VcsReviewCommit) {
   const authoredAt = Number.isNaN(Date.parse(commit.authoredAt)) ? undefined : commit.authoredAt;
+  const body = commitReviewBody(commit.body);
   return {
     kind: "commit" as const,
     provider: truncateReviewText(provider, 256),
@@ -53,6 +93,7 @@ export function commitReviewInfo(provider: string, commit: VcsReviewCommit) {
     displayRevision: truncateReviewText(commit.displayId, 64),
     author: truncateReviewText(vcsReviewAuthorLabel(commit), 512) || "Unknown author",
     ...(authoredAt === undefined ? {} : { authoredAt }),
+    ...(body === undefined ? {} : { body }),
   };
 }
 

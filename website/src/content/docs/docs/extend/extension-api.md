@@ -7,10 +7,11 @@ The extension factory receives one API object. Registration calls are only valid
 
 ## `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want one file to support several Hunk versions, or declare `"hunk": {"apiVersion": N}` in a folder extension's `package.json` so an older Hunk refuses to load it with a clear message.
+The API generation this Hunk speaks (currently `34`). Branch on it if you want one file to support several Hunk versions, or declare `"hunk": {"apiVersion": N}` in a folder extension's `package.json` so an older Hunk refuses to load it with a clear message.
 
 | Version | Adds                                                                                                      |
 | ------- | --------------------------------------------------------------------------------------------------------- |
+| 34      | Optional multi-line `body` on commit review descriptors                                                   |
 | 33      | `readBytes` on file-view inputs and optional `readFileBytes` on VCS patch results                         |
 | 32      | `ctx.selection.layout`, the resolved split or unified layout                                              |
 | 31      | Optional read-only VCS workspace status, sibling inspection, and status review planning                   |
@@ -86,7 +87,7 @@ all strings and the 4 KiB payload, rejects control characters, unknown fields, a
 then copies and freezes it. `provider` and change-request `id` allow 256 bytes; `repository`,
 `author`, `base`, `head`, and `revision` allow 512; `authoredAt` allows 128; `title` and `url`
 allow 2 KiB. Change requests may also carry `state` (`open`, `closed`, or `merged`) and boolean
-`draft`; commits may carry a parseable `authoredAt` date-time. The descriptor remains app-bootstrap metadata rather than entering
+`draft`; commits may carry a parseable `authoredAt` date-time and a multi-line `body` (line feeds allowed, 8 KiB, outside the 4 KiB total). The descriptor remains app-bootstrap metadata rather than entering
 changeset transforms or `ReviewDocument`; same-file refreshes preserve it, while unrelated
 reloads clear it. Commits opened from interactive `hunk log` receive the same metadata shape and
 retain it while refreshing the exact provider review request. Live-session list, context, and review

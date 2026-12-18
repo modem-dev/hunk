@@ -101,6 +101,33 @@ describe("LogController", () => {
     await controller.close();
   });
 
+  test("expands the focused message inline and scrolls to keep it visible", async () => {
+    const { runtime } = createRuntime(["first", "second", "third", "fourth"]);
+    const controller = new LogController(runtime);
+    controller.togglePresentation("graph");
+    controller.setMessageMeasure(() => 4);
+    await controller.select(1, 9);
+    expect(controller.getSnapshot().top).toBe(0);
+
+    controller.toggleMessage(9);
+    expect([...controller.getSnapshot().expandedMessages]).toEqual(["second"]);
+    // The expanded second commit needs 7 rows, so the first commit scrolls out of view.
+    expect(controller.getSnapshot().top).toBe(1);
+    expect(
+      controller.viewportGeometry(9).entries.map((entry) => [entry.index, entry.messageRows]),
+    ).toEqual([[1, 4]]);
+
+    await controller.refresh();
+    expect([...controller.getSnapshot().expandedMessages]).toEqual(["second"]);
+
+    controller.toggleMessage(9);
+    expect(controller.getSnapshot().expandedMessages.size).toBe(0);
+    expect(controller.viewportGeometry(9).entries.every((entry) => entry.messageRows === 0)).toBe(
+      true,
+    );
+    await controller.close();
+  });
+
   test("forces ASCII graph presentation for TERM=dumb", async () => {
     const previous = process.env.TERM;
     process.env.TERM = "dumb";
