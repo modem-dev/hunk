@@ -43,6 +43,8 @@ hunk show HEAD~2 -- README.md src/ui
 
 `show` defaults to the latest commit in Git and Sapling, and to the working-copy change `@` in Jujutsu. The loaded files still form one review stream, so path filtering changes the input rather than changing navigation behavior.
 
+In Git and Jujutsu, the commit's full message sits above the diff with its original line breaks. Long messages scroll inside that header, and you can drag its divider to make it taller. Subject-only commits keep the compact two-row header. In interactive `hunk log`, press `m` to expand or collapse the selected commit's message inline.
+
 ## Review a stash
 
 Git repositories can open a stash directly:

@@ -2,7 +2,7 @@ import { createHistoryLaneCheckpoint, planHistoryPage } from "../../core/history
 import type { HistoryGraphRow, HistoryLaneCheckpoint } from "../../core/history/types";
 import { sanitizeTerminalLine } from "../../lib/terminalText";
 import type { HistoryRuntime } from "../history/types";
-import { planLogViewportGeometry } from "./geometry";
+import { planLogViewportGeometry, type LogMessageRowsMeasure } from "./geometry";
 
 export interface LogPresentation {
   graph: boolean;
@@ -36,6 +36,8 @@ export interface LogSnapshot {
   loading: boolean;
   notice: string;
   presentation: LogPresentation;
+  /** Revision ids whose full commit message is expanded inline. */
+  expandedMessages: ReadonlySet<string>;
 }
 
 /** Retain interactive log state independently of renderer mount/unmount cycles. */
@@ -54,6 +56,7 @@ export class LogController {
   private viewportBodyHeight = 1;
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
   private startupNotices = new Set<string>();
+  private measureMessage: LogMessageRowsMeasure = () => 0;
   private snapshot: LogSnapshot;
 
   constructor(private readonly runtime: HistoryRuntime) {
@@ -77,6 +80,7 @@ export class LogController {
         date: true,
         decorations: true,
       },
+      expandedMessages: new Set(),
     };
   }
 
@@ -133,6 +137,59 @@ export class LogController {
     }
   }
 
+  /** Plan the viewport for the current rows, presentation, and expanded messages. */
+  private planViewport({
+    selected,
+    requestedTop,
+    bodyHeight,
+  }: {
+    selected: number;
+    requestedTop: number;
+    bodyHeight: number;
+  }) {
+    const expanded = this.snapshot.expandedMessages;
+    return planLogViewportGeometry({
+      rows: this.snapshot.rows,
+      selected,
+      requestedTop,
+      bodyHeight,
+      groupByDay: !this.snapshot.presentation.graph,
+      messageRows:
+        expanded.size === 0
+          ? undefined
+          : (row) => (expanded.has(row.commit.revisionId) ? this.measureMessage(row) : 0),
+    });
+  }
+
+  /** Return the visible entries the mounted surface renders for its current body height. */
+  viewportGeometry(bodyHeight: number) {
+    return this.planViewport({
+      selected: this.snapshot.selected,
+      requestedTop: this.snapshot.top,
+      bodyHeight,
+    });
+  }
+
+  /**
+   * Install the surface's measure for expanded message rows.
+   *
+   * Wrapping depends on terminal width, which only the mounted surface knows; the controller
+   * applies the measure to expanded commits so navigation and rendering share one geometry.
+   */
+  setMessageMeasure(measure: LogMessageRowsMeasure) {
+    this.measureMessage = measure;
+  }
+
+  /** Expand or collapse the focused commit's full message inline, keeping it in view. */
+  toggleMessage(viewportBodyHeight = this.viewportBodyHeight) {
+    const revisionId = this.snapshot.rows[this.snapshot.selected]?.commit.revisionId;
+    if (!revisionId) return;
+    const expandedMessages = new Set(this.snapshot.expandedMessages);
+    if (!expandedMessages.delete(revisionId)) expandedMessages.add(revisionId);
+    this.publish({ expandedMessages });
+    this.clampViewport(viewportBodyHeight);
+  }
+
   /** Keep the selected commit visible across grouped and graph viewport projections. */
   clampViewport(bodyHeight: number) {
     const safeHeight = Math.max(1, bodyHeight);
@@ -141,12 +198,10 @@ export class LogController {
       0,
       Math.min(Math.max(0, this.snapshot.rows.length - 1), this.snapshot.selected),
     );
-    const geometry = planLogViewportGeometry({
-      rows: this.snapshot.rows,
+    const geometry = this.planViewport({
       selected,
       requestedTop: this.snapshot.top,
       bodyHeight: safeHeight,
-      groupByDay: !this.snapshot.presentation.graph,
     });
     const selectionAnchor =
       this.snapshot.selectionAnchor === null
@@ -193,12 +248,10 @@ export class LogController {
       });
       this.clampViewport(viewportBodyHeight);
       if (this.navigationTarget === target) this.navigationTarget = null;
-      const visibleCount = planLogViewportGeometry({
-        rows: this.snapshot.rows,
+      const visibleCount = this.planViewport({
         selected: this.snapshot.selected,
         requestedTop: this.snapshot.top,
         bodyHeight: viewportBodyHeight,
-        groupByDay: !this.snapshot.presentation.graph,
       }).entries.length;
       if (target + visibleCount >= this.snapshot.rows.length && !this.snapshot.historyDone)
         void this.loadMore();
@@ -253,12 +306,10 @@ export class LogController {
   }
 
   page(delta: number, viewportBodyHeight: number, fraction = 1) {
-    const visibleCount = planLogViewportGeometry({
-      rows: this.snapshot.rows,
+    const visibleCount = this.planViewport({
       selected: this.snapshot.selected,
       requestedTop: this.snapshot.top,
       bodyHeight: viewportBodyHeight,
-      groupByDay: !this.snapshot.presentation.graph,
     }).entries.length;
     return this.move(delta * Math.max(1, Math.floor(visibleCount * fraction)), viewportBodyHeight);
   }
@@ -434,12 +485,10 @@ export class LogController {
     const restoredSelected = selectedIndex >= 0 ? selectedIndex : Math.max(0, anchorIndex);
     const restoredAnchor = selectedIndex >= 0 && anchorIndex >= 0 ? anchorIndex : null;
     const requestedTop = Math.max(0, restoredSelected - viewportOffset);
-    const geometry = planLogViewportGeometry({
-      rows: this.snapshot.rows,
+    const geometry = this.planViewport({
       selected: restoredSelected,
       requestedTop,
       bodyHeight: this.viewportBodyHeight,
-      groupByDay: !this.snapshot.presentation.graph,
     });
     const restoreRange = refreshSelectionGeneration === this.selectionGeneration;
     const hasRestoredSelection = Boolean(this.snapshot.rows[restoredSelected]);

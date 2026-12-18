@@ -53,7 +53,8 @@ import {
 import { ParentSelectorDialog } from "./ParentSelectorDialog";
 import { monochromeLogTheme, resolveInteractiveLogPalette } from "./colorPolicy";
 import { formatHistoryDay } from "./formatting";
-import { LOG_DAY_HEADER_HEIGHT, planLogViewportGeometry } from "./geometry";
+import { LOG_DAY_HEADER_HEIGHT } from "./geometry";
+import { maxLogMessageRows, projectLogMessage } from "./message";
 import { projectResponsiveLogRow, resolveLogResponsiveLayout } from "./responsiveLayout";
 
 /** Render graph cells with stable semantic colors from the active Hunk theme. */
@@ -142,6 +143,22 @@ export function LogApp({
   const parentRow = selection?.oldest;
   const responsiveLayout = resolveLogResponsiveLayout(terminal.width, terminal.height);
   const viewportBodyHeight = responsiveLayout.bodyHeight;
+  const maxMessageRows = maxLogMessageRows(viewportBodyHeight);
+  // Wrapping depends on the row's title column width, so the mounted surface supplies the measure
+  // the controller applies to expanded commits for both navigation and this frame's geometry.
+  controller.setMessageMeasure(
+    (row) =>
+      projectLogMessage(
+        row.commit.body,
+        projectResponsiveLogRow({
+          row,
+          presentation: snapshot.presentation,
+          layout: responsiveLayout,
+          width: terminal.width,
+        }).leftWidth,
+        maxMessageRows,
+      ).lines.length,
+  );
   const currentViewPreferences = useMemo(
     () => ({ ...sessionViewPreferences, theme: themeSelector.themeId }),
     [sessionViewPreferences, themeSelector.themeId],
@@ -305,6 +322,7 @@ export function LogApp({
   const commandHandlers: HistoryCommandHandlers = {
     "hunk.history.openSelection": () => void requestOpenSelected(),
     "hunk.history.copyRevision": () => copySelected(),
+    "hunk.history.toggleMessage": () => controller.toggleMessage(viewportBodyHeight),
     "hunk.history.refresh": () => void controller.refresh(),
     "hunk.app.quit": (key) => requestLogQuit(key.ctrl && key.name === "c" ? 130 : undefined),
     "hunk.view.openThemeSelector": () => themeSelector.openThemeSelector(),
@@ -423,6 +441,11 @@ export function LogApp({
     commit: [
       commandItem("hunk.history.openSelection"),
       commandItem("hunk.history.copyRevision"),
+      commandItem("hunk.history.toggleMessage", {
+        checked: Boolean(
+          selection && snapshot.expandedMessages.has(selection.focus.commit.revisionId),
+        ),
+      }),
       { kind: "separator" },
       commandItem("hunk.history.openFirstParent"),
       commandItem("hunk.history.openParent"),
@@ -441,13 +464,7 @@ export function LogApp({
   }, []);
   useEffect(() => {
     controller.clampViewport(viewportBodyHeight);
-    const geometry = planLogViewportGeometry({
-      rows: snapshot.rows,
-      selected: snapshot.selected,
-      requestedTop: snapshot.top,
-      bodyHeight: viewportBodyHeight,
-      groupByDay: !snapshot.presentation.graph,
-    });
+    const geometry = controller.viewportGeometry(viewportBodyHeight);
     if (
       geometry.entries.at(-1)?.index !== undefined &&
       geometry.entries.at(-1)!.index + 8 >= snapshot.rows.length &&
@@ -462,6 +479,8 @@ export function LogApp({
     snapshot.rows,
     snapshot.selected,
     snapshot.top,
+    snapshot.expandedMessages,
+    terminal.width,
     viewportBodyHeight,
   ]);
 
@@ -580,19 +599,14 @@ export function LogApp({
     consume();
   });
 
-  const viewportGeometry = planLogViewportGeometry({
-    rows: snapshot.rows,
-    selected: snapshot.selected,
-    requestedTop: snapshot.top,
-    bodyHeight: viewportBodyHeight,
-    groupByDay: !snapshot.presentation.graph,
-  });
+  const viewportGeometry = controller.viewportGeometry(viewportBodyHeight);
   const visible = viewportGeometry.entries;
   const visualSelectionKey = findAppCommandById(commands, "hunk.history.startVisualSelection")
     ?.keyLabels[0];
+  const messageKey = findAppCommandById(commands, "hunk.history.toggleMessage")?.keyLabels[0];
   const statusHint =
     terminal.width >= 120
-      ? `↑↓ move · ${visualSelectionKey ? `${visualSelectionKey} or ` : ""}Shift-↑↓ select · Enter open · / search · F10 menu`
+      ? `↑↓ move · ${visualSelectionKey ? `${visualSelectionKey} or ` : ""}Shift-↑↓ select · Enter open · ${messageKey ? `${messageKey} message · ` : ""}/ search · F10 menu`
       : terminal.width >= 60
         ? `${visualSelectionKey ? `${visualSelectionKey} select · ` : ""}Enter open · F10 menu`
         : "";
@@ -684,7 +698,7 @@ export function LogApp({
             <text fg={theme.muted}>Preparing review…</text>
           </box>
         ) : (
-          visible.map(({ index, row, showDayHeader }) => {
+          visible.map(({ index, row, showDayHeader, messageRows }) => {
             const selected =
               selection !== undefined &&
               index >= selection.newestIndex &&
@@ -696,12 +710,17 @@ export function LogApp({
               width: terminal.width,
               now: relativeTimeNow,
             });
+            const message =
+              messageRows > 0
+                ? projectLogMessage(row.commit.body, projected.leftWidth, messageRows)
+                : undefined;
+            const entryHeight = responsiveLayout.rowHeight + messageRows;
             return (
               <box
                 key={row.commit.revisionId}
                 style={{
                   width: "100%",
-                  height: responsiveLayout.rowHeight + (showDayHeader ? LOG_DAY_HEADER_HEIGHT : 0),
+                  height: entryHeight + (showDayHeader ? LOG_DAY_HEADER_HEIGHT : 0),
                   flexDirection: "column",
                 }}
               >
@@ -724,7 +743,7 @@ export function LogApp({
                 ) : null}
                 <box
                   style={{
-                    height: responsiveLayout.rowHeight,
+                    height: entryHeight,
                     width: "100%",
                     flexDirection: "row",
                     backgroundColor: selected ? theme.selectedHunk : theme.background,
@@ -749,19 +768,25 @@ export function LogApp({
                     <box
                       style={{
                         width: projected.graphWidth,
-                        height: responsiveLayout.rowHeight,
+                        height: entryHeight,
                         flexDirection: "column",
                       }}
                     >
                       <HistoryGraphLine text={projected.graph} colors={graphColors} />
-                      <HistoryGraphLine text={projected.continuation} colors={graphColors} />
+                      {Array.from({ length: 1 + (message?.lines.length ?? 0) }, (_, line) => (
+                        <HistoryGraphLine
+                          key={line}
+                          text={projected.continuation}
+                          colors={graphColors}
+                        />
+                      ))}
                       <HistoryGraphLine text={projected.convergence} colors={graphColors} />
                     </box>
                   ) : null}
                   <box
                     style={{
                       width: projected.leftWidth,
-                      height: responsiveLayout.rowHeight,
+                      height: entryHeight,
                       flexDirection: "column",
                     }}
                   >
@@ -773,6 +798,18 @@ export function LogApp({
                       separatorColor={logPalette.separator}
                       relativeTimeColor={logPalette.relativeTime}
                     />
+                    {message?.lines.map((line, lineIndex) => (
+                      <text
+                        key={lineIndex}
+                        fg={
+                          message.hiddenLineCount > 0 && lineIndex === message.lines.length - 1
+                            ? theme.muted
+                            : theme.text
+                        }
+                      >
+                        {line || " "}
+                      </text>
+                    ))}
                     <text> </text>
                   </box>
                   {projected.columnGap ? <box style={{ width: projected.columnGap }} /> : null}

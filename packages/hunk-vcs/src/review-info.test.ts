@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { commitReviewInfo, comparisonReviewInfo, vcsReviewAuthorLabel } from "./review-info";
+import {
+  commitReviewBody,
+  commitReviewInfo,
+  comparisonReviewInfo,
+  vcsReviewAuthorLabel,
+} from "./review-info";
 
 const commit = {
   revisionId: "a".repeat(40),
@@ -24,6 +29,23 @@ describe("provider-neutral review info", () => {
       author: "octocat",
       authoredAt: commit.authoredAt,
     });
+  });
+
+  test("carries a normalized multi-paragraph body and omits empty ones", () => {
+    expect(
+      commitReviewInfo("Git", {
+        ...commit,
+        body: "\nFirst paragraph\r\nwraps here.  \n\n\t- item\u001b\n\n",
+      }).body,
+    ).toBe("First paragraph\nwraps here.\n\n    - item");
+    expect("body" in commitReviewInfo("Git", commit)).toBe(false);
+    expect("body" in commitReviewInfo("Git", { ...commit, body: " \n\n" })).toBe(false);
+  });
+
+  test("bounds oversized bodies with a visible truncation line", () => {
+    const body = commitReviewBody("界".repeat(4_000))!;
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(8 * 1024);
+    expect(body.endsWith("\n…")).toBe(true);
   });
 
   test("builds newest-first comparison rows with an exact total when known", () => {

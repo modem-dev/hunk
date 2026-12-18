@@ -93,6 +93,32 @@ describe("review descriptor validation", () => {
     }
   });
 
+  test("accepts a multi-line commit body under its own byte budget", () => {
+    const body = "First paragraph.\n\n- detail one\n- detail two";
+    const longBody = `${body}\n${"x".repeat(6 * 1024)}`;
+    expect(
+      validateExtensionReviewDescriptor({
+        kind: "commit",
+        provider: "Git",
+        title: "t".repeat(2 * 1024),
+        revision: "r".repeat(512),
+        author: "a".repeat(512),
+        body: longBody,
+      }),
+    ).toMatchObject({ kind: "commit", body: longBody });
+  });
+
+  test("rejects malformed commit bodies", () => {
+    const commit = { kind: "commit", provider: "Git", title: "Commit", revision: "abc1234" };
+    for (const body of ["", 42, "tab\tbody", "escape\u001b[31m", "carriage\r\nreturn"]) {
+      expect(parseExtensionReviewDescriptor({ ...commit, body })).toBeNull();
+    }
+    expect(
+      parseExtensionReviewDescriptor({ ...commit, body: "x".repeat(8 * 1024 + 1) }),
+    ).toBeNull();
+    expect(parseExtensionReviewDescriptor({ ...review, body: "Not a commit" })).toBeNull();
+  });
+
   test("keeps pre-v24 commit descriptors valid without a display revision", () => {
     expect(
       validateExtensionReviewDescriptor({

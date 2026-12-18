@@ -28,9 +28,11 @@ describe("bundled UI registry", () => {
       "hunk:files",
       "hunk:review-info",
       "hunk:comparison-review-info",
+      "hunk:commit-message-review-info",
     ]);
     const reviewInfo = panes[1]!.pane;
     const comparisonReviewInfo = panes[2]!.pane;
+    const commitMessageReviewInfo = panes[3]!.pane;
     expect(reviewInfo).toMatchObject({
       placement: "top",
       defaultOpen: true,
@@ -112,5 +114,43 @@ describe("bundled UI registry", () => {
         currentLine: null,
       }),
     ).toBeFalse();
+    expect(commitMessageReviewInfo).toMatchObject({
+      placement: "top",
+      defaultOpen: true,
+      height: { preferred: 12, min: 4, max: 40 },
+    });
+  });
+
+  test("moves commits with a message body from the fixed pane to the commit-message pane", () => {
+    const panes = getBundledUIRegistry().panes;
+    const reviewInfo = panes.find((entry) => paneKey(entry) === "hunk:review-info")!.pane;
+    const commitMessageReviewInfo = panes.find(
+      (entry) => paneKey(entry) === "hunk:commit-message-review-info",
+    )!.pane;
+    const context = (body?: string) => ({
+      review: {
+        kind: "commit" as const,
+        provider: "Git",
+        title: "Commit title",
+        revision: "abc1234",
+        ...(body === undefined ? {} : { body }),
+      },
+      placement: "top" as const,
+      files: [],
+      selectedFileId: null,
+      selectedHunkIndex: null,
+      currentLine: null,
+    });
+
+    expect(reviewInfo.available?.(context())).toBeTrue();
+    expect(commitMessageReviewInfo.available?.(context())).toBeFalse();
+
+    const shortBody = context("Why this change exists.\n\nMore detail.");
+    expect(reviewInfo.available?.(shortBody)).toBeFalse();
+    expect(commitMessageReviewInfo.available?.(shortBody)).toBeTrue();
+    expect(commitMessageReviewInfo.preferredSize?.(shortBody)).toBe(6);
+
+    const longBody = context(Array.from({ length: 40 }, (_, index) => `line ${index}`).join("\n"));
+    expect(commitMessageReviewInfo.preferredSize?.(longBody)).toBe(12);
   });
 });
