@@ -250,6 +250,14 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 28,
   },
   {
+    repo: "mikeclarke/hunk-reviewed",
+    name: "hunk-reviewed",
+    summary: "Tracks reviewed files and hunks across sessions and rebases.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 27,
+  },
+  {
     repo: "mikeclarke/hunk-tutor",
     name: "hunk-tutor",
     summary: "An interactive tour of Hunk, taught inside a practice review.",
