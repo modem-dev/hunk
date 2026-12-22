@@ -616,3 +616,37 @@ test("an empty review says there are no changes", async ({ page }) => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Intent: a side pane or half-screen window still says which review this is and which file is next.
+test("keeps the review title and the next file readable at in-between widths", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  // With a note, the bar also counts notes, which leaves the least room for the file name.
+  await openTestReview(page, "--rich", "flat", {
+    args: ["--agent-notes"],
+    context: {
+      "src/app/main.ts": { annotations: [{ newRange: [13, 13], summary: "Threshold raised." }] },
+    },
+  });
+  await expect(page.getByTestId("bar-notes")).toBeVisible();
+  const title = page.locator(".review-title");
+  const nextName = page.locator(".bar-next-name");
+
+  for (const width of [900, 800, 791, 790, 681, 641, 640, 601, 600, 560]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The title's floor is 78px of text; fonts differ by platform, so this asks for clearly more.
+    await expect
+      .poll(async () => (await title.boundingBox())!.width, { message: `title at ${width}px` })
+      .toBeGreaterThan(100);
+    await expect(nextName).toHaveText("renamed-new.ts");
+    // A name clipped to a letter still counts as visible, so measure it.
+    await expect
+      .poll(async () => (await nextName.boundingBox())!.width, { message: `name at ${width}px` })
+      .toBeGreaterThan(40);
+    expect((await toolbarFit(page)).spilled).toEqual([]);
+    expect((await reviewBarFit(page)).spilled).toEqual([]);
+  }
+
+  const next = (await page.getByTestId("next-unviewed").boundingBox())!;
+  const copy = (await page.getByTestId("copy-notes").boundingBox())!;
+  expect(next.x + next.width).toBeLessThanOrEqual(copy.x);
+});
