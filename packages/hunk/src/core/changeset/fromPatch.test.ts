@@ -29,16 +29,18 @@ const poisonFile = [
 
 describe("changesetFromPatch", () => {
   test("reads unquoted noprefix and mnemonic renames with spaces from rename metadata", () => {
-    for (const [srcPrefix, dstPrefix] of [
-      ["", ""],
-      ["c/", "w/"],
+    for (const [srcPrefix, dstPrefix, to] of [
+      ["", "", "new name.txt"],
+      ["c/", "w/", "new name.txt"],
+      ["", "", "new name.txt "],
+      ["c/", "i/", "new name.txt "],
     ]) {
       const changeset = changesetFromPatch(
         [
-          `diff --git ${srcPrefix}old.txt ${dstPrefix}new name.txt`,
+          `diff --git ${srcPrefix}old.txt ${dstPrefix}${to}`,
           "similarity index 100%",
           "rename from old.txt",
-          "rename to new name.txt",
+          `rename to ${to}`,
           "",
         ].join("\n"),
         "title",
@@ -46,7 +48,7 @@ describe("changesetFromPatch", () => {
         null,
       );
       expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
-        ["new name.txt", "old.txt"],
+        [to, "old.txt"],
       ]);
       expect(changeset.files[0]?.metadata.type).toBe("rename-pure");
     }

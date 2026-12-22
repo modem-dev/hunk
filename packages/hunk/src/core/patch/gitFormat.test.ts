@@ -311,6 +311,10 @@ describe("unquoted rename and copy headers with spaces", () => {
     ["mnemonic c/w", "old.ts", "new name.ts", "c/", "w/"],
     ["mnemonic i/w", "old name.ts", "new name.ts", "i/", "w/"],
     ["mnemonic 1/2", "old.ts", "new name.ts", "1/", "2/"],
+    ["noprefix with apparent mnemonic halves", "c/old.ts", "new w/dir name.ts", "", ""],
+    ["mnemonic with an apparent prefix inside the path", "old.ts", "new w/dir name.ts", "c/", "i/"],
+    ["noprefix with a trailing space", "old.ts", "new name.ts ", "", ""],
+    ["mnemonic with a trailing space", "old.ts", "new name.ts ", "c/", "i/"],
   ])("takes %s rename paths from metadata", (_label, from, to, srcPrefix, dstPrefix) => {
     const pure = patch(
       `diff --git ${srcPrefix}${from} ${dstPrefix}${to}`,
@@ -325,7 +329,7 @@ describe("unquoted rename and copy headers with spaces", () => {
         `rename from ${from}`,
         `rename to ${to}`,
       ),
-      filePaths: [undefined],
+      filePaths: [{ path: to, previousPath: from }],
     });
 
     const edited = patch(

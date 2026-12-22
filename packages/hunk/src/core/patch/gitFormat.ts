@@ -392,7 +392,8 @@ function rewriteGitDiffHeader(
   rewriteMode: GitHeaderRewriteMode | null;
   decodedPair?: { oldPath: string; newPath: string };
 } {
-  const rest = line.slice("diff --git ".length).trimEnd();
+  const rawRest = line.slice("diff --git ".length);
+  const rest = rawRest.trimEnd();
 
   const quotedMatch = rest.match(/^"((?:\\.|[^"\\])*)" "((?:\\.|[^"\\])*)"$/);
   if (quotedMatch) {
@@ -417,6 +418,15 @@ function rewriteGitDiffHeader(
   }
 
   const tokens = rest.split(" ");
+
+  // A path can contain ` w/` and make a wrong equal split look like a mnemonic pair.
+  // Use the raw header for the exact match so trailing filename spaces are preserved.
+  if (tokens.length > 2 || rawRest !== rest) {
+    const metadataPair = rewriteHeaderFromRenameMetadata(rawRest, blockLines);
+    if (metadataPair) {
+      return metadataPair;
+    }
+  }
 
   if (tokens.length >= 2 && tokens.length % 2 === 0) {
     const half = tokens.length / 2;
@@ -453,11 +463,6 @@ function rewriteGitDiffHeader(
     };
   }
 
-  const metadataPair = rewriteHeaderFromRenameMetadata(rest, blockLines);
-  if (metadataPair) {
-    return metadataPair;
-  }
-
   // Genuinely ambiguous (rename with spaces and no quoting). Leave untouched and let the
   // parser surface the existing failure rather than guess at the path split.
   return { line, rewriteMode: null };
@@ -471,7 +476,13 @@ const gitQuotedPathSyntax = /[\x00-\x1f\x7f"\\]/;
  * the block's `rename`/`copy` metadata, for noprefix and mnemonic-prefix spellings alike.
  */
 function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
-  const metadata = findRenameOrCopyMetadata(blockLines);
+  // Metadata precedes the file and hunk headers; avoid searching the hunk body.
+  const headerEnd = blockLines.findIndex(
+    (line) => line.startsWith("--- ") || line.startsWith("@@ ") || line === "GIT binary patch",
+  );
+  const metadata = findRenameOrCopyMetadata(
+    headerEnd < 0 ? blockLines : blockLines.slice(0, headerEnd),
+  );
   if (
     !metadata ||
     gitQuotedPathSyntax.test(metadata.oldPath) ||
@@ -481,15 +492,17 @@ function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
   }
 
   const { oldPath, newPath } = metadata;
-  const canonicalLine = `diff --git a/${oldPath} b/${newPath}`;
+  // Pierre trims path whitespace, so carry exact metadata alongside the parser-safe header.
+  const decodedPair = { oldPath: `a/${oldPath}`, newPath: `b/${newPath}` };
+  const line = `diff --git ${decodedPair.oldPath} ${decodedPair.newPath}`;
   if (rest === `${oldPath} ${newPath}`) {
-    return { line: canonicalLine, rewriteMode: "prepend-prefix" as const };
+    return { line, rewriteMode: "prepend-prefix" as const, decodedPair };
   }
 
   for (const oldPrefix of GIT_MNEMONIC_PREFIXES) {
     for (const newPrefix of GIT_MNEMONIC_PREFIXES) {
       if (oldPrefix !== newPrefix && rest === `${oldPrefix}/${oldPath} ${newPrefix}/${newPath}`) {
-        return { line: canonicalLine, rewriteMode: "strip" as const };
+        return { line, rewriteMode: "strip" as const, decodedPair };
       }
     }
   }
