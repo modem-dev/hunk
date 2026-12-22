@@ -563,6 +563,8 @@ export function DiffPane({
     return callback;
   }, []);
 
+  const lastSuppressedWheelTopRef = useRef<number | null>(null);
+
   /** Route shifted wheel input into horizontal code-column scrolling without disturbing vertical review scroll. */
   const handleMouseScroll = useCallback(
     (event: TuiMouseEvent) => {
@@ -574,7 +576,26 @@ export function DiffPane({
 
       clearAddNoteHover();
 
-      if (!scrollBox || wrapLines) {
+      if (!scrollBox) {
+        return;
+      }
+
+      if (
+        suppressViewportSelectionSyncRef.current &&
+        !event.modifiers.shift &&
+        (direction === "up" || direction === "down")
+      ) {
+        // OpenTUI scrolls after this listener. Distinguish actual wheel movement from the
+        // programmatic note reveal still settling during the suppression window.
+        const beforeWheel = scrollBox.scrollTop;
+        queueMicrotask(() => {
+          if (scrollBox.scrollTop !== beforeWheel) {
+            lastSuppressedWheelTopRef.current = scrollBox.scrollTop;
+          }
+        });
+      }
+
+      if (wrapLines) {
         return;
       }
 
@@ -1332,6 +1353,13 @@ export function DiffPane({
   > | null>(null);
   reviewVerticalStopStabilizerRef.current ??= createReviewVerticalStopStabilizer();
   const reviewVerticalStops = reviewVerticalStopStabilizerRef.current(measuredReviewVerticalStops);
+  const activeNoteStop = useMemo(
+    () =>
+      activeNoteId
+        ? reviewVerticalStops.find((stop) => stop.kind === "note" && stop.noteId === activeNoteId)
+        : undefined,
+    [activeNoteId, reviewVerticalStops],
+  );
 
   useEffect(() => {
     onReviewVerticalStopsChange?.(reviewVerticalStops);
@@ -1597,11 +1625,16 @@ export function DiffPane({
   useLayoutEffect(() => {
     const previousViewportTop = lastViewportSelectionTopRef.current;
     lastViewportSelectionTopRef.current = scrollViewport.top;
+    const noteMovedByWheel =
+      activeNoteId && lastSuppressedWheelTopRef.current === scrollViewport.top;
+    if (previousViewportTop !== scrollViewport.top) {
+      lastSuppressedWheelTopRef.current = null;
+    }
 
     if (
       previousViewportTop === null ||
       previousViewportTop === scrollViewport.top ||
-      suppressViewportSelectionSyncRef.current ||
+      (suppressViewportSelectionSyncRef.current && !noteMovedByWheel) ||
       // A requested file-top align is still settling, so this viewport move is our own scroll
       // rather than the user's. The timed suppression above can expire before the align lands on
       // a loaded machine, and adopting the centered hunk there would silently undo the navigation
@@ -1617,9 +1650,6 @@ export function DiffPane({
     // or click must not let viewport settlement manufacture a simultaneous source-line cursor and
     // clear that target.
     if (activeNoteId) {
-      const activeNoteStop = reviewVerticalStops.find(
-        (stop) => stop.kind === "note" && stop.noteId === activeNoteId,
-      );
       const noteBounds =
         activeNoteStop?.kind === "note"
           ? rowBoundsInStream(activeNoteStop.fileId, activeNoteStop.stableKey)
@@ -1684,6 +1714,7 @@ export function DiffPane({
     onViewportCenteredHunkChange?.(centeredTarget.fileId, centeredTarget.hunkIndex);
   }, [
     activeNoteId,
+    activeNoteStop,
     fileSectionLayouts,
     files,
     lineCursor,
@@ -1691,7 +1722,6 @@ export function DiffPane({
     lineCursors,
     onViewportCenteredHunkChange,
     onViewportLineCursorChange,
-    reviewVerticalStops,
     rowBoundsInStream,
     scrollViewport.height,
     scrollViewport.top,
