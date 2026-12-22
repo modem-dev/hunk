@@ -528,7 +528,7 @@ describe("runHeadlessReview", () => {
     expect(review.hold.acquired).toBe(0);
   });
 
-  test("names a malformed frame origin instead of starting a daemon that refuses it", async () => {
+  test("names a malformed frame origin instead of starting a daemon that ignores it", async () => {
     const { bootstrap } = await createTestHeadlessBootstrap({ open: false });
     let created = false;
 
