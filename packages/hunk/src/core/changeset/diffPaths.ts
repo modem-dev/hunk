@@ -20,3 +20,19 @@ export function normalizeDiffMetadataPaths(metadata: FileDiffMetadata): FileDiff
     prevName,
   };
 }
+
+/**
+ * Find a file by its current path, falling back to the path it was renamed or copied from.
+ *
+ * The passes are separate because a copy and its source can both be in one diff: the copy's
+ * previous path is then the source's current path, and the source must win.
+ */
+export function findFileByPath<File extends { path: string; previousPath?: string }>(
+  files: readonly File[],
+  filePath: string,
+): File | undefined {
+  return (
+    files.find((file) => file.path === filePath) ??
+    files.find((file) => file.previousPath === filePath)
+  );
+}
