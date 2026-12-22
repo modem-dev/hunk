@@ -3421,6 +3421,52 @@ describe("App interactions", () => {
     }
   });
 
+  for (const { name, mode, width } of [
+    { name: "the width changes within one layout", mode: "split", width: 200 },
+    { name: "auto layout flips from split to unified", mode: "auto", width: 120 },
+  ] as const) {
+    test(`draft note keeps its text, cursor, and focus when ${name}`, async () => {
+      const setup = await testRender(<AppHost bootstrap={createBootstrap(mode)} />, {
+        width: 240,
+        height: 40,
+      });
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        // Leave the cursor mid-body, so an editor rebuilt from the saved text cannot pass.
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        await act(async () => setup.resize(width, 40));
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+
+        const frame = setup.captureCharFrame();
+        expect(frame).toContain("Draft note");
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
   test("draft note saves Ctrl-S when tmux sends CSI-u input", async () => {
     const setup = await testRender(<AppHost bootstrap={createBootstrap()} />, {
       width: 240,

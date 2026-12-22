@@ -507,8 +507,9 @@ export function buildReviewRenderPlan({
 
       plannedRows.push({
         kind: "inline-note",
-        // Omit the sibling index so a live reply inserted ahead of an open draft keeps it mounted.
-        key: `inline-note:${placement.note.id}:${row.key}`,
+        // Key by note alone. Row keys differ between split and unified, and a sibling index shifts
+        // when a live reply lands ahead of an open draft; either would remount the draft's editor.
+        key: inlineNoteStableKey(placement.note.id),
         stableKey: inlineNoteStableKey(placement.note.id),
         fileId,
         hunkIndex: placement.hunkIndex,

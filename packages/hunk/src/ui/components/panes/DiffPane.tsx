@@ -2637,9 +2637,11 @@ export function DiffPane({
                 horizontalScrollbarOptions={{ visible: false }}
               >
                 <box
-                  // Remount the diff content when width/layout/wrap mode changes so viewport culling
+                  // Remount the diff content when wrap mode or tab width changes so viewport culling
                   // recomputes against the new row geometry, while the outer scrollbox keeps its state.
-                  key={`diff-content:${layout}:${wrapLines ? "wrap" : "nowrap"}:tabs-${tabWidth}:${width}`}
+                  // Width and layout stay out of the key: a terminal resize changes both, and a remount
+                  // would replace an open draft's editor, losing its cursor and keyboard focus.
+                  key={`diff-content:${wrapLines ? "wrap" : "nowrap"}:tabs-${tabWidth}`}
                   style={{ width: "100%", flexDirection: "column", overflow: "visible" }}
                 >
                   {fileRenderItems.map((item) => {
