@@ -926,13 +926,22 @@ export function useTerminalReview({
         reveal: target.reveal,
         ...(target.activeNoteId ? { activeNoteId: target.activeNoteId } : {}),
       });
+      // A step in the same input chunk cannot wait for the reconciliation effect.
+      // A clamped jump still reveals its hunk but must keep a cursor already there.
+      const fileId = fileByKey.get(target.fileKey)?.id;
+      const cursor = lineCursorRef.current;
+      if (target.activeNoteId) {
+        applyLineCursor(null);
+      } else if (cursor?.fileId !== fileId || cursor?.hunkIndex !== target.hunkIndex) {
+        applyLineCursor(firstLineCursorInHunk(lineCursorsRef.current, fileId, target.hunkIndex));
+      }
       return {
         type: "selection/changed" as const,
         fileKey: target.fileKey,
         hunkIndex: target.hunkIndex,
       };
     },
-    [host, projectedNavigation, runIntent, store],
+    [applyLineCursor, fileByKey, host, projectedNavigation, runIntent, store],
   );
 
   /**
