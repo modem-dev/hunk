@@ -303,6 +303,8 @@ export interface ReloadSessionOptions {
   sourcePath?: string;
   /** What triggered the reload; forwarded to extension `session_reload` handlers. */
   reason?: SessionReloadReason;
+  /** Local watch guard; throws to defer adoption before publication. Never sent over the wire. */
+  beforeWatchCommit?: () => void;
   /**
    * Re-run extension discovery and loading before reloading content, so repo
    * extensions trusted mid-session take effect without restarting Hunk.

@@ -23,6 +23,8 @@ import {
 } from "../currentReviewRefresh";
 import { useWatchedInput, type WatchedInputRuntime } from "./useWatchedInput";
 
+const watchDeferredForDraft = new Error("Watch refresh deferred until the note editor closes.");
+
 export interface CurrentReviewRefreshController {
   canRefreshCurrentInput: boolean;
   /** Reload with caller-provided provenance while retaining the mounted App. */
@@ -37,6 +39,7 @@ export interface CurrentReviewRefreshController {
 export function useCurrentReviewRefreshController({
   input,
   editingNote = false,
+  isEditingNote = () => editingNote,
   onRegisterWorkspaceRefreshRequest,
   onReloadSession,
   onWatchReloadPending,
@@ -47,6 +50,7 @@ export function useCurrentReviewRefreshController({
 }: {
   input: CliInput;
   editingNote?: boolean;
+  isEditingNote?: () => boolean;
   onRegisterWorkspaceRefreshRequest: (request: WorkspaceRefreshRequest) => () => void;
   onReloadSession: (nextInput: CliInput, options?: CurrentReviewReloadOptions) => Promise<unknown>;
   onWatchReloadPending?: () => void;
@@ -84,16 +88,20 @@ export function useCurrentReviewRefreshController({
     return onRegisterWorkspaceRefreshRequest(request);
   }, [onRegisterWorkspaceRefreshRequest, request]);
 
-  const refreshCurrentInput = useCallback(async (options?: CurrentReviewRefreshOptions) => {
-    const currentRequest = requestRef.current;
-    if (!currentRequest) return;
+  const refreshCurrentInput = useCallback(
+    async (options?: CurrentReviewRefreshOptions, beforeWatchCommit?: () => void) => {
+      const currentRequest = requestRef.current;
+      if (!currentRequest) return;
 
-    await reloadSessionRef.current(currentRequest.nextInput, {
-      ...options,
-      resetApp: false,
-      sourcePath: currentRequest.sourcePath,
-    });
-  }, []);
+      await reloadSessionRef.current(currentRequest.nextInput, {
+        ...options,
+        ...(beforeWatchCommit ? { beforeWatchCommit } : {}),
+        resetApp: false,
+        sourcePath: currentRequest.sourcePath,
+      });
+    },
+    [],
+  );
 
   const triggerRefreshCurrentInput = useCallback(() => {
     void refreshCurrentInput({ reason: "manual" }).catch((error) => {
@@ -102,13 +110,25 @@ export function useCurrentReviewRefreshController({
   }, [refreshCurrentInput]);
 
   const pendingWatchRefresh = useRef(false);
+  const isEditingNoteRef = useRef(isEditingNote);
+  isEditingNoteRef.current = isEditingNote;
   const refreshWatchedInput = useCallback(async () => {
-    if (editingNote) {
+    if (isEditingNoteRef.current()) {
       pendingWatchRefresh.current = true;
       return;
     }
-    await refreshCurrentInput({ reason: "watch" });
-  }, [editingNote, refreshCurrentInput]);
+    try {
+      await refreshCurrentInput({ reason: "watch" }, () => {
+        // Loading yields: a draft can open after the watcher starts but before it can publish.
+        if (isEditingNoteRef.current()) {
+          pendingWatchRefresh.current = true;
+          throw watchDeferredForDraft;
+        }
+      });
+    } catch (error) {
+      if (error !== watchDeferredForDraft) throw error;
+    }
+  }, [refreshCurrentInput]);
 
   // Keep the draft attached to the diff it was written against. Read the
   // latest working tree once when the reviewer saves or cancels the draft.
