@@ -80,3 +80,28 @@ test("fixed split nowrap resizes preserve cross-file navigation and wrapping sti
     session.close();
   }
 });
+
+test("a brief resize that returns to the original size repaints the review", async () => {
+  const fixture = harness.createPinnedHeaderRepoFixture();
+  const session = await harness.launchHunk({
+    args: ["diff", "--mode", "split", "--no-sidebar"],
+    cwd: fixture.dir,
+    cols: 120,
+    rows: 24,
+  });
+
+  try {
+    await harness.waitForSnapshot(session, (text) => text.includes("line16 = 116"), 15_000);
+
+    // Stay inside OpenTUI's 100 ms resize debounce, but let Hunk observe the smaller size first.
+    session.resize({ cols: 60, rows: 12 });
+    await Bun.sleep(30);
+    session.resize({ cols: 120, rows: 24 });
+
+    // The terminal dropped these rows, so only a full repaint restores them.
+    expect(await session.text({ immediate: true })).not.toContain("line16 = 116");
+    await harness.waitForSnapshot(session, (text) => text.includes("line16 = 116"), 5_000);
+  } finally {
+    session.close();
+  }
+});
