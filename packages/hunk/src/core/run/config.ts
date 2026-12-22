@@ -1242,7 +1242,9 @@ function resolveConfigLayer(
 ): CommonOptions {
   let resolved = readConfigPreferences(source, { includeUserOnly });
 
-  const commandSection = CONFIG_COMMAND_SECTIONS[input.kind] ? source[input.kind] : undefined;
+  // A complete file served by `hunk open --web` is loaded as a file input but configured as `open`.
+  const command = input.kind === "diff" && input.wholeFileLabel !== undefined ? "open" : input.kind;
+  const commandSection = CONFIG_COMMAND_SECTIONS[command] ? source[command] : undefined;
   if (isRecord(commandSection)) {
     resolved = mergeOptions(resolved, readConfigPreferences(commandSection, { includeUserOnly }));
   }

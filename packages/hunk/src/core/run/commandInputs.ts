@@ -105,6 +105,11 @@ export interface FileCommandInput {
   kind: "diff";
   left: string;
   right: string;
+  /**
+   * Set by `hunk open <file> --web`: show the complete file, named so, instead of comparing.
+   * `left` and `right` are then both that file.
+   */
+  wholeFileLabel?: string;
   options: CommonOptions;
 }
 

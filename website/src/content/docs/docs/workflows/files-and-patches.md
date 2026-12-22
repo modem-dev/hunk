@@ -24,6 +24,17 @@ Symlinks are listed but never followed. Binary/non-UTF-8, unreadable, missing, o
 path is accepted; stdin, multiple paths, and `file:line` are not supported yet. `open` does not
 load user extensions or register a review session with the agent broker.
 
+### In the browser
+
+```bash
+hunk open src/app.ts --web
+```
+
+`--web` serves one complete file as a [browser review](/docs/workflows/browser-review/). The page
+follows edits to the file, and you and your agent can write notes on any line. Unlike the terminal
+browser, it is a review session, so it loads your extensions and answers `hunk session` commands.
+It takes a file, not a directory.
+
 ## Compare files
 
 ```bash

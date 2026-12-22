@@ -461,6 +461,14 @@ export async function prepareStartupPlan(
     throw new Error("Unreachable extension CLI delegation state.");
   }
 
+  if (parsedCliInput.kind === "open" && parsedCliInput.options.web) {
+    const openInput = parsedCliInput;
+    parsedCliInput = await whileStartupOwnsExtensions(async () => {
+      const { resolveOpenWebInput } = await import("./openWebInput");
+      return await resolveOpenWebInput(openInput, startupCwd);
+    });
+  }
+
   if (parsedCliInput.kind === "open") {
     const documentInput = parsedCliInput;
     return await whileStartupOwnsExtensions(async () => {

@@ -56,24 +56,30 @@ view a complete file or browse a directory
 
 ```bash
 hunk open [path]
+hunk open <file> --web
 ```
 
 Defaults to the current directory. Reads are lazy and the browser refreshes automatically.
 
 Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.
 
+With --web, serves one complete file as a browser review, where notes work on any line.
+
 ### Command-specific options
 
-| Option                      | Description                         |
-| --------------------------- | ----------------------------------- |
-| `--theme <theme>`           | named theme override                |
-| `--line-numbers`            | show line numbers                   |
-| `--no-line-numbers`         | hide line numbers                   |
-| `--sidebar`                 | show the directory tree             |
-| `--no-sidebar`              | hide the directory tree             |
-| `--wrap`                    | wrap long document lines            |
-| `--no-wrap`                 | keep long document lines on one row |
-| `-x, --tab-width <columns>` | tab stop width: 1-16                |
+| Option                      | Description                                                       |
+| --------------------------- | ----------------------------------------------------------------- |
+| `--theme <theme>`           | named theme override                                              |
+| `--line-numbers`            | show line numbers                                                 |
+| `--no-line-numbers`         | hide line numbers                                                 |
+| `--sidebar`                 | show the directory tree                                           |
+| `--no-sidebar`              | hide the directory tree                                           |
+| `--wrap`                    | wrap long document lines                                          |
+| `--no-wrap`                 | keep long document lines on one row                               |
+| `-x, --tab-width <columns>` | tab stop width: 1-16                                              |
+| `--web`                     | serve this review in the browser instead of the terminal          |
+| `--no-open`                 | with --web, print the review URL without opening a browser        |
+| `--no-watch`                | do not reload when the input changes (overrides --web and config) |
 
 ## `hunk diff`
 

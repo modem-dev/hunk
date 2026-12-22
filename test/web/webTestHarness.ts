@@ -115,7 +115,8 @@ export interface TestWebReviewOptions {
 
 /**
  * Start a daemon and one headless session serving `input`: a patch path, `--rich`, `--previews`
- * (images and Markdown), `--hidden-text` (bidi and invisible characters), `--many=N`, or
+ * (images and Markdown), `--hidden-text` (bidi and invisible characters), `--many=N`,
+ * `--open=<path>` (one complete file of this repository), or
  * `--github` (pull request #1350 of modem-dev/hunk through `hunk gh pr`, whose diff is
  * `PATCH_FIXTURE`).
  */
@@ -195,7 +196,9 @@ export async function startTestWebReview(
             "--repo",
             "modem-dev/hunk",
           ]
-        : ["patch", input];
+        : input.startsWith("--open=")
+          ? ["open", input.slice("--open=".length)]
+          : ["patch", input];
     const hunkCommand = (args: readonly string[]) =>
       COMPILED_EXECUTABLE ? [COMPILED_EXECUTABLE, ...args] : [BUN, SOURCE_ENTRYPOINT, ...args];
     // `--web` opens a browser and watches the input by default; a test drives its own browser

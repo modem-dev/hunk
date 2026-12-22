@@ -250,7 +250,7 @@ export const CLI_REFERENCE_COMMANDS = {
   open: {
     path: "open",
     summary: "view a complete file or browse a directory",
-    synopsis: ["hunk open [path]"],
+    synopsis: ["hunk open [path]", "hunk open <file> --web"],
     options: [
       { flag: "--theme <theme>", description: "named theme override" },
       { flag: "--line-numbers", description: "show line numbers" },
@@ -260,10 +260,12 @@ export const CLI_REFERENCE_COMMANDS = {
       { flag: "--wrap", description: "wrap long document lines" },
       { flag: "--no-wrap", description: "keep long document lines on one row" },
       { flag: "-x, --tab-width <columns>", description: "tab stop width: 1-16", parse: "tabWidth" },
+      ...WEB_REVIEW_OPTIONS,
     ],
     details: [
       "Defaults to the current directory. Reads are lazy and the browser refreshes automatically.",
       "Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.",
+      "With --web, serves one complete file as a browser review, where notes work on any line.",
     ],
   },
   diff: {
