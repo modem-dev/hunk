@@ -3082,7 +3082,8 @@ body {
   display: none;
 }
 
-@media (max-width: 560px) {
+/* Below this the buttons would leave the title a stub, so they move into the View menu. */
+@media (max-width: 600px) {
   .toolbar,
   .review-bar {
     padding-inline: 6px;
