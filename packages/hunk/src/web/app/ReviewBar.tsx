@@ -10,7 +10,7 @@
  * resolved keymap through props; the bar names none of its own, binds no keys, and takes no
  * focus. Its actions are page-local (navigation, the side panel, the clipboard), so they keep
  * working after the session ends. Narrow windows drop the key hints (with Shortcuts), then the
- * next file's directory, then the note count's word (`styles.css`); the bar never wraps.
+ * next file's directory and the progress track, then some words (`styles.css`); the bar never wraps.
  */
 import { useState } from "react";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";

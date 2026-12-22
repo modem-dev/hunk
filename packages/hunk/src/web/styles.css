@@ -149,8 +149,8 @@ body {
 
 /* -- Toolbar ---------------------------------------------------------------------------- */
 
-/* One row, never wrapping: narrow windows drop labels first, then the stats, and collapse the
-   filter field last (see the media queries at the end of this section). */
+/* One row, never wrapping: narrow windows drop labels, then the stats, collapse the filter field,
+   and last move controls into the View menu (see the media queries at the end of this file). */
 .toolbar {
   position: relative;
   z-index: 10;
@@ -2791,7 +2791,7 @@ body {
 /* -- Review bar ------------------------------------------------------------------------ */
 
 /* One 34px row along the bottom. It never wraps: narrow windows drop the key hints, then the
-   next file's path, then the note count's word (see the media queries below). */
+   next file's directory and the progress track, then words (see the media queries below). */
 .review-bar {
   display: flex;
   flex: none;
@@ -2875,13 +2875,17 @@ body {
 }
 
 .bar-next-dir {
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .bar-next-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bar-all-viewed {
@@ -2972,17 +2976,12 @@ body {
   }
 }
 
-/* Narrow bars name the next file without its directory, and shorten the name last. */
+/* Narrow bars name the next file without its directory. The track goes too: the count beside it
+   says the same, and the name needs the room once the bar also counts notes. */
 @media (max-width: 640px) {
-  .bar-next-dir {
+  .bar-next-dir,
+  .review-bar .progress-track {
     display: none;
-  }
-
-  .bar-next-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 
@@ -3000,8 +2999,8 @@ body {
   }
 }
 
-/* Narrow toolbars drop words before controls, then the stats, and collapse the filter last;
-   the row itself never wraps. */
+/* Narrow toolbars drop words and stats, then narrow and collapse the filter, then drop the View
+   button's label, and last move controls into the View menu; the row itself never wraps. */
 /* Hidden labels stay in the accessibility tree: they name their icon buttons. */
 @media (max-width: 1180px) {
   .commands-button .pill-label {
@@ -3098,8 +3097,7 @@ body {
     gap: 4px;
   }
 
-  .toolbar :is(.toolbar-layout, .toolbar-separator, .toolbar-action, .commands-button),
-  .review-bar .progress-track {
+  .toolbar :is(.toolbar-layout, .toolbar-separator, .toolbar-action, .commands-button) {
     display: none;
   }
 
