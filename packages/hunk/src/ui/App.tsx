@@ -1199,6 +1199,8 @@ export function App({
   const { canRefreshCurrentInput, refreshCurrentInput, triggerRefreshCurrentInput } =
     useCurrentReviewRefreshController({
       input: bootstrap.input,
+      editingNote: review.draftNote !== null,
+      isEditingNote: () => review.store.getSnapshot().draftNote !== null,
       onRegisterWorkspaceRefreshRequest,
       onReloadSession,
       onWatchReloadPending: publishWatchReloadPending,

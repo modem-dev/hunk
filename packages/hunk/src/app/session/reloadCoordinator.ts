@@ -521,6 +521,7 @@ export class ReviewReloadCoordinator {
     let nextSnapshot!: ReturnType<typeof createInitialSessionSnapshot>;
     let sessionId = "local-session";
     try {
+      if (options?.reason === "watch") options.beforeWatchCommit?.();
       const { applied, bootstrap, input: reloadInput, sessionVcs } = loaded;
       nextBootstrap = bootstrap;
       nextReviewCwd = reviewDescriptorResourceCwd(
