@@ -18,6 +18,7 @@
 import {
   formatReviewAddress,
   parseReviewAddress,
+  REVIEW_ADDRESS_FRAGMENT_KEY,
   type ReviewAddress,
 } from "../../core/review/address";
 import {
@@ -36,9 +37,6 @@ import {
 } from "../../core/review/state";
 import type { ReviewFile, ReviewSide } from "../../core/review/types";
 import { HUNK_REVIEW_CAPABILITY_FRAGMENT_KEY } from "../../session/reviewHttpProtocol";
-
-/** The fragment parameter that holds the address. */
-export const REVIEW_ADDRESS_FRAGMENT_KEY = "at";
 
 /** The fragment's parameters, without the leading `#`. */
 function fragmentParams(hash: string) {

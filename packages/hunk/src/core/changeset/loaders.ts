@@ -14,6 +14,7 @@ import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
 import { buildDiffFile, type BuildDiffFileOptions, type DiffFileSourceContext } from "./diffFile";
 import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
 import { changesetFromPatch } from "./fromPatch";
+import { loadWholeFileChangeset } from "./wholeFile";
 
 import { HunkUserError } from "../run/errors";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../run/reviewGap";
@@ -342,7 +343,14 @@ export async function loadAppBootstrap(
       }
       break;
     case "diff":
-      changeset = await loadFileDiffChangeset(input, sidecar, cwd);
+      changeset =
+        input.wholeFileLabel === undefined
+          ? await loadFileDiffChangeset(input, sidecar, cwd)
+          : await loadWholeFileChangeset(
+              resolvePath(cwd, input.right),
+              input.wholeFileLabel,
+              sidecar,
+            );
       break;
     case "patch":
       changeset = await loadPatchChangeset(input, sidecar, cwd);

@@ -14,9 +14,10 @@ hunk diff --web
 hunk show HEAD~1 --web
 hunk diff --staged --web
 hunk gh pr 123 --web
+hunk open src/app.ts --web   # one complete file, not a diff
 ```
 
-`--web` works on `diff`, `show`, `stash show`, `patch`, `difftool`, and the GitHub commands `gh pr`, `gh commit`, and `gh compare`. Hunk starts the review without a terminal UI, prints the review URL once the session daemon has accepted the review, opens it in your default browser, and stays in the foreground until you press Ctrl+C. Ctrl+C ends the review; an open page then says the session has ended.
+`--web` works on `diff`, `show`, `stash show`, `patch`, `difftool`, `open` with a file, and the GitHub commands `gh pr`, `gh commit`, and `gh compare`. Hunk starts the review without a terminal UI, prints the review URL once the session daemon has accepted the review, opens it in your default browser, and stays in the foreground until you press Ctrl+C. Ctrl+C ends the review; an open page then says the session has ended.
 
 Standard output is exactly one URL line. The review keeps running and never closes its standard output, so `URL=$(hunk diff --web --no-open)` never returns; see [Use the URL from a script](#use-the-url-from-a-script). At a terminal, one line follows on standard error: `hunk: review ready in your browser. Press Ctrl+C to stop.`, or `hunk: open the URL above in a browser. Press Ctrl+C to stop.` with `--no-open`. If the daemon restarts, the review keeps serving and reconnects to it; if the terminal running the review goes away, the review ends.
 
@@ -125,7 +126,7 @@ To let **Copy link** and the other copy buttons work inside the frame, add `allo
 ## Limits
 
 - Loopback only: the page is not reachable from another machine.
-- The browser shows reviews. `hunk log`, `hunk status`, and `hunk open` stay in the terminal.
+- The browser shows reviews and single files. `hunk log`, `hunk status`, and browsing a directory with `hunk open` stay in the terminal.
 - Extension panes, dialogs, and commands run only in the terminal UI. In a browser-only review, repository-local extensions that are not trusted yet stay disabled.
 - All sessions share one daemon port, `47657` by default. Set `HUNK_MCP_PORT` to use another loopback port.
 

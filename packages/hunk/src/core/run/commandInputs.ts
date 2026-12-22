@@ -105,6 +105,13 @@ export interface FileCommandInput {
   kind: "diff";
   left: string;
   right: string;
+  /**
+   * Set by `hunk open <file> --web`: show the complete file, named so, instead of comparing.
+   * `left` and `right` are then both that file.
+   */
+  wholeFileLabel?: string;
+  /** With `wholeFileLabel`: the line the printed and opened URL points at. */
+  wholeFileLine?: number;
   options: CommonOptions;
 }
 
@@ -490,6 +497,8 @@ export type ExtensionManageCommandInput =
 export interface OpenCommandInput {
   kind: "open";
   path: string;
+  /** The line to show first; only `--web` takes one. */
+  line?: number;
   options: CommonOptions;
 }
 

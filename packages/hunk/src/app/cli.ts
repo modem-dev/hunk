@@ -114,6 +114,26 @@ export interface CliReferenceCommand {
   readonly watch?: boolean;
 }
 
+/** The extension flags of every command that loads user extensions for a review. */
+const EXTENSION_OPTIONS = [
+  {
+    flag: "--extension <path>",
+    description: "load an extension entry file or directory (repeatable)",
+    parse: "collect",
+  },
+  { flag: "--no-extensions", description: "disable user extensions for this run" },
+  {
+    flag: "--disable-extension <id>",
+    description: "disable one bundled or user extension for this run (repeatable)",
+    parse: "collect",
+  },
+  {
+    flag: "--enable-extension <id>",
+    description: "re-enable one extension for this run (repeatable)",
+    parse: "collect",
+  },
+] as const satisfies readonly CliReferenceOption[];
+
 /** Review flags registered on every full-screen review command. */
 export const COMMON_REVIEW_OPTIONS = [
   {
@@ -180,22 +200,7 @@ export const COMMON_REVIEW_OPTIONS = [
   { flag: "--no-agent-notes", description: "hide agent notes by default" },
   { flag: "--transparent-bg", description: "let terminal background show through Hunk surfaces" },
   { flag: "--no-transparent-bg", description: "paint Hunk surfaces with the active theme" },
-  {
-    flag: "--extension <path>",
-    description: "load an extension entry file or directory (repeatable)",
-    parse: "collect",
-  },
-  { flag: "--no-extensions", description: "disable user extensions for this run" },
-  {
-    flag: "--disable-extension <id>",
-    description: "disable one bundled or user extension for this run (repeatable)",
-    parse: "collect",
-  },
-  {
-    flag: "--enable-extension <id>",
-    description: "re-enable one extension for this run (repeatable)",
-    parse: "collect",
-  },
+  ...EXTENSION_OPTIONS,
 ] as const satisfies readonly CliReferenceOption[];
 
 /** Auto-refresh flag shared by review commands whose inputs can be reopened. */
@@ -250,7 +255,7 @@ export const CLI_REFERENCE_COMMANDS = {
   open: {
     path: "open",
     summary: "view a complete file or browse a directory",
-    synopsis: ["hunk open [path]"],
+    synopsis: ["hunk open [path]", "hunk open <file> --web"],
     options: [
       { flag: "--theme <theme>", description: "named theme override" },
       { flag: "--line-numbers", description: "show line numbers" },
@@ -260,10 +265,20 @@ export const CLI_REFERENCE_COMMANDS = {
       { flag: "--wrap", description: "wrap long document lines" },
       { flag: "--no-wrap", description: "keep long document lines on one row" },
       { flag: "-x, --tab-width <columns>", description: "tab stop width: 1-16", parse: "tabWidth" },
+      {
+        flag: "--line <n>",
+        description: "with --web, show this 1-based line first",
+        parse: "positiveInt",
+      },
+      ...WEB_REVIEW_OPTIONS,
+      WATCH_OPTION,
+      ...EXTENSION_OPTIONS,
     ],
     details: [
       "Defaults to the current directory. Reads are lazy and the browser refreshes automatically.",
       "Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.",
+      "With --web, serves one complete file as a browser review, where notes work on any line.",
+      "The watch and extension flags also need --web: the terminal browser always refreshes and loads no extensions.",
     ],
   },
   diff: {
@@ -2688,6 +2703,17 @@ async function parseStashCommand(
   };
 }
 
+/** Return whether one `hunk open` token is a flag that only its browser review understands. */
+function isWebOnlyOpenFlag(token: string) {
+  return (
+    token === "--line" ||
+    token.startsWith("--line=") ||
+    token === "--watch" ||
+    token === "--no-watch" ||
+    (isLeadingHostFlag(token) && token !== AUXILIARY_AGENT_OPTIONS.experimental.flag)
+  );
+}
+
 const REVIEW_COMMAND_NAMES = new Set(["diff", "show", "patch", "pager", "difftool", "stash"]);
 const EXTENSION_AWARE_COMMAND_NAMES = new Set([...REVIEW_COMMAND_NAMES, "log", "status"]);
 
@@ -2863,7 +2889,9 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
   if (
     extensionFlagTokens.length > 0 &&
     isBuiltInCliCommandName(commandName) &&
-    !EXTENSION_AWARE_COMMAND_NAMES.has(commandName)
+    !EXTENSION_AWARE_COMMAND_NAMES.has(commandName) &&
+    // `open` parses them itself: only its browser review loads extensions.
+    commandName !== "open"
   ) {
     throw new Error(
       `\`${extensionFlagTokens[0]}\` must be used with a Hunk review command or an ` +
@@ -2889,8 +2917,20 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
         path = value;
         options = flags;
       });
-      await parseStandaloneCommand(command, rest);
-      return { kind: "open", path, options: buildCommonOptions(options, argv) };
+      await parseStandaloneCommand(command, reviewRest);
+      const line = options.line as number | undefined;
+      const webOnlyFlag = options.web ? undefined : reviewRest.find(isWebOnlyOpenFlag);
+      if (webOnlyFlag) {
+        throw new HunkUserError(
+          `\`${webOnlyFlag.split("=")[0]}\` only applies to \`hunk open --web\`.`,
+        );
+      }
+      return {
+        kind: "open",
+        path,
+        ...(line === undefined ? {} : { line }),
+        options: buildCommonOptions(options, argv),
+      };
     }
     case "diff":
       return parseDiffCommand(reviewRest, argv);
