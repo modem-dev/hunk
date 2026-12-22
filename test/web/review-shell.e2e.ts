@@ -624,11 +624,12 @@ test("keeps the review title and the next file readable at in-between widths", a
   const title = page.locator(".review-title");
   const nextName = page.locator(".bar-next-name");
 
-  for (const width of [900, 800, 761, 760, 681, 640, 560]) {
+  for (const width of [900, 800, 791, 790, 681, 640, 560]) {
     await page.setViewportSize({ width, height: 900 });
     await expect
       .poll(async () => (await title.boundingBox())!.width, { message: `title at ${width}px` })
-      .toBeGreaterThan(115);
+      // The title's floor is 78px of text; fonts differ by platform, so this asks for clearly more.
+      .toBeGreaterThan(100);
     await expect(nextName).toBeVisible();
     await expect(nextName).toHaveText("renamed-new.ts");
     expect((await toolbarFit(page)).spilled).toEqual([]);

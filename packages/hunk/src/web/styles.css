@@ -3031,7 +3031,7 @@ body {
 /* The filter gives up its spare width before the title is cut down to a stub. */
 @media (max-width: 900px) {
   .filter-field {
-    width: 150px;
+    width: 164px;
   }
 }
 
@@ -3055,7 +3055,7 @@ body {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 790px) {
   .filter-field {
     flex: none;
     min-width: 0;
