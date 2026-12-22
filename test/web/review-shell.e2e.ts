@@ -616,3 +616,26 @@ test("an empty review says there are no changes", async ({ page }) => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Intent: a side pane or half-screen window still says which review this is and which file is next.
+test("keeps the review title and the next file readable at in-between widths", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await openTestReview(page, "--rich");
+  const title = page.locator(".review-title");
+  const nextName = page.locator(".bar-next-name");
+
+  for (const width of [900, 800, 761, 760, 681, 640, 560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(async () => (await title.boundingBox())!.width, { message: `title at ${width}px` })
+      .toBeGreaterThan(115);
+    await expect(nextName).toBeVisible();
+    await expect(nextName).toHaveText("renamed-new.ts");
+    expect((await toolbarFit(page)).spilled).toEqual([]);
+    expect((await reviewBarFit(page)).spilled).toEqual([]);
+  }
+
+  const next = (await page.getByTestId("next-unviewed").boundingBox())!;
+  const copy = (await page.getByTestId("copy-notes").boundingBox())!;
+  expect(next.x + next.width).toBeLessThanOrEqual(copy.x);
+});

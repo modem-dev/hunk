@@ -2972,9 +2972,17 @@ body {
   }
 }
 
+/* Narrow bars name the next file without its directory, and shorten the name last. */
 @media (max-width: 640px) {
-  .bar-next-path {
+  .bar-next-dir {
     display: none;
+  }
+
+  .bar-next-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -3020,6 +3028,13 @@ body {
   }
 }
 
+/* The filter gives up its spare width before the title is cut down to a stub. */
+@media (max-width: 900px) {
+  .filter-field {
+    width: 150px;
+  }
+}
+
 @media (max-width: 720px) {
   .view-button .pill-chevron {
     display: none;
@@ -3040,7 +3055,7 @@ body {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 760px) {
   .filter-field {
     flex: none;
     min-width: 0;
