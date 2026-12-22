@@ -67,7 +67,7 @@ const LOCKED_CONTENT_SECURITY_POLICY =
 /** Hashed asset names change whenever their content does, so a cached copy never goes stale. */
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
-/** Headers every page-surface response carries. */
+/** Headers every page-surface response carries, but for a document some page may frame. */
 const PAGE_SECURITY_HEADERS: Record<string, string> = {
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",

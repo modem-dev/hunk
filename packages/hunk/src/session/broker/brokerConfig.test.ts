@@ -113,6 +113,8 @@ describe("Hunk session daemon config", () => {
     "http://127.0.0.1:8797/",
     "https://evil.example",
     "http://127.0.0.1:8797; script-src *",
+    "http://[::1]:8797",
+    "http://user@127.0.0.1:8797",
     "null",
   ])("refuses the frame origin %p", (origin) => {
     expect(() => resolveReviewFrameOrigins({ [REVIEW_FRAME_ORIGINS_ENV]: origin })).toThrow(

@@ -273,20 +273,6 @@ function noticeLine(message: string) {
 }
 
 /**
- * Refuse a malformed frame-origin setting before a daemon is started with it.
- *
- * The daemon reads the setting in its own detached process, where its error is lost and this
- * command would only report that no daemon answered.
- */
-function checkReviewFrameOrigins(env: NodeJS.ProcessEnv | undefined) {
-  try {
-    resolveReviewFrameOrigins(env);
-  } catch (error) {
-    throw new HunkUserError(error instanceof Error ? error.message : String(error));
-  }
-}
-
-/**
  * Run one headless review until a shutdown signal, then shut down in order.
  *
  * Resolves with the process exit code.
@@ -301,7 +287,10 @@ export async function runHeadlessReview(
   if (!launchBootstrap.extensions) {
     throw new Error("Headless review startup did not provide extension authority.");
   }
-  checkReviewFrameOrigins(deps.env);
+
+  // A daemon ignores a malformed setting and only its own output says so, so refuse it here,
+  // where the person who asked to embed the review can read why.
+  resolveReviewFrameOrigins(deps.env);
 
   const bootstrap = withReloadVcsCatalog(launchBootstrap);
   const extensionSession = createExtensionSession(

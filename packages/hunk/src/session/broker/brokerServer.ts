@@ -650,6 +650,23 @@ function createHunkBrokerController(
   };
 }
 
+/**
+ * Resolve who may frame the review page, or nobody when the setting is malformed.
+ *
+ * Embedding is optional, so a bad value locks framing and says so instead of stopping the daemon
+ * every review needs. Commands that start a daemon for embedding refuse the value themselves.
+ */
+function resolveServedFrameOrigins() {
+  try {
+    return resolveReviewFrameOrigins();
+  } catch (error) {
+    console.error(
+      `${error instanceof Error ? error.message : String(error)} No page may frame a review on this daemon.`,
+    );
+    return [];
+  }
+}
+
 /** Serve the local session broker daemon and websocket broker transport. */
 export async function serveSessionBrokerDaemon(
   options: ServeSessionBrokerDaemonOptions = {},
@@ -734,7 +751,7 @@ export async function serveSessionBrokerDaemon(
   // comes from the capability-gated review API above.
   const reviewPage = new ReviewPageServer({
     loadAssets: options.loadReviewPageAssets,
-    frameOrigins: resolveReviewFrameOrigins(),
+    frameOrigins: resolveServedFrameOrigins(),
   });
 
   const server = serveSessionBrokerDaemonWithBun({

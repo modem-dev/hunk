@@ -332,3 +332,53 @@ describe("review page inside the daemon", () => {
     expect(unknown.status).toBe(404);
   });
 });
+
+describe("a daemon with a malformed frame origin", () => {
+  test("keeps serving reviews, lets no page frame them, and says why", async () => {
+    const runtime = createTestRuntimeDir("hunk-page-framing-runtime-");
+    const listener = createServer();
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", () => resolve()));
+    const address = listener.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+
+    const settings: Record<string, string | undefined> = {
+      HUNK_RUNTIME_DIR: undefined,
+      XDG_RUNTIME_DIR: runtime.path,
+      HUNK_MCP_HOST: "127.0.0.1",
+      HUNK_MCP_PORT: String(port),
+      HUNK_REVIEW_FRAME_ORIGINS: "http://localhost:8797/",
+    };
+    const originals = Object.keys(settings).map((key) => [key, process.env[key]] as const);
+    const apply = (entries: Iterable<readonly [string, string | undefined]>) => {
+      for (const [key, value] of entries) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+    const reported: string[] = [];
+    const originalError = console.error;
+    let stop: (() => void) | undefined;
+
+    try {
+      apply(Object.entries(settings));
+      console.error = (...parts: unknown[]) => void reported.push(parts.join(" "));
+      const assets = directoryReviewPageAssets(createTestPageDirectory());
+      const server = await serveSessionBrokerDaemon({ loadReviewPageAssets: async () => assets });
+      stop = () => server.stop(true);
+      const response = await fetch(`http://127.0.0.1:${port}${reviewPagePath("session-1")}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toBe(
+        REVIEW_PAGE_CONTENT_SECURITY_POLICY,
+      );
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(reported.join("\n")).toContain("No page may frame a review on this daemon.");
+    } finally {
+      console.error = originalError;
+      stop?.();
+      apply(originals);
+      await runtime.cleanup();
+    }
+  });
+});
