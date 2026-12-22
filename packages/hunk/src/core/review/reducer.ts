@@ -16,6 +16,7 @@ import {
 } from "./selectors";
 import {
   applyReviewRevealRequest,
+  isRenderableStoredReviewNote,
   reconcileReviewNoteResolution,
   reviewNoteVisibleByPolicy,
   reviewRevealIntentsEqual,
@@ -65,7 +66,11 @@ function nextActiveNoteIdAfterRemoval(
     return null;
   }
   const parent = [...liveNotes, ...userNotes].find((entry) => entry.note.id === parentId);
-  if (!parent || !reviewNoteVisibleByPolicy(parent.note, state.showAgentNotes)) {
+  if (
+    !parent ||
+    !isRenderableStoredReviewNote(parent) ||
+    !reviewNoteVisibleByPolicy(parent.note, state.showAgentNotes)
+  ) {
     return null;
   }
   return parent.note.id;

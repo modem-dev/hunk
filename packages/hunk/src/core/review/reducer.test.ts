@@ -518,6 +518,35 @@ describe("notes", () => {
     expect(removed.activeNoteId).toBeNull();
   });
 
+  test("does not select an orphaned agent parent when deleting an active user reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-live",
+        notes: [
+          {
+            ...createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" }),
+            resolution: "orphaned",
+          },
+        ],
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "agent:root",
+          source: "user",
+        }),
+      },
+      { type: "notes/set-visibility", visible: true },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-user", noteId: "user:reply" });
+    expect(removed.activeNoteId).toBeNull();
+  });
+
   test("selects the visible parent note when deleting an active live reply", () => {
     const state = reduceAll(
       createTestReviewState(),

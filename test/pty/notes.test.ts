@@ -499,6 +499,58 @@ describe("PTY notes", () => {
     }
   });
 
+  test("deleting a reply selects its parent and an immediate step skips the deleted root", async () => {
+    const fixture = harness.createMultiHunkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+      await session.writeRaw("jjj");
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/, {
+        timeout: 5_000,
+      });
+      await session.type("Root review note.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes("● Your note"),
+        5_000,
+      );
+      await harness.pressAndWaitForText(session, ["shift", "r"], /Reply -/, {
+        timeout: 5_000,
+      });
+      await session.type("Reply to remove.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => lineIndexOf(text, "Reply to remove.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+      await session.writeRaw("D");
+      await harness.waitForSnapshot(
+        session,
+        (text) =>
+          !text.includes("Reply to remove.") &&
+          lineIndexOf(text, "Root review note.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+
+      // Both keys arrive before the pane can remeasure the vanished note card.
+      await session.writeRaw("Dj");
+      await harness.waitForSnapshot(session, (text) => !text.includes("Root review note."), 5_000);
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R4/, {
+        timeout: 5_000,
+      });
+    } finally {
+      session.close();
+    }
+  });
+
   test("next and previous note work when the current-line marker is off", async () => {
     // Note stepping ships unbound (`n` / `N` belong to content search); bind it
     // the documented way, which takes the chords back from search.
