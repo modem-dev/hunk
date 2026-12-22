@@ -15,6 +15,7 @@ import {
   SESSION_BROKER_SOCKET_PATH,
   allowsUnsafeRemoteSessionBroker,
   isLoopbackHost,
+  resolveReviewFrameOrigins,
   resolveSessionBrokerConfig,
 } from "./brokerConfig";
 import { BrowserReviewServer } from "./browserReviewServer";
@@ -731,7 +732,10 @@ export async function serveSessionBrokerDaemon(
   });
   // The page and its assets are static and carry no review data; everything the page shows
   // comes from the capability-gated review API above.
-  const reviewPage = new ReviewPageServer({ loadAssets: options.loadReviewPageAssets });
+  const reviewPage = new ReviewPageServer({
+    loadAssets: options.loadReviewPageAssets,
+    frameOrigins: resolveReviewFrameOrigins(),
+  });
 
   const server = serveSessionBrokerDaemonWithBun({
     daemon,

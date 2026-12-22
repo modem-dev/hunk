@@ -63,8 +63,9 @@ function requestTestPage(
   assets: ReviewPageAssets | undefined,
   path: string,
   init: RequestInit = {},
+  frameOrigins?: readonly string[],
 ) {
-  const server = new ReviewPageServer({ loadAssets: async () => assets });
+  const server = new ReviewPageServer({ loadAssets: async () => assets, frameOrigins });
   return server.handle(new Request(`${ORIGIN}${path}`, init));
 }
 
@@ -111,6 +112,23 @@ for (const [label, createStore] of STORES) {
       expect(response.headers.get("x-frame-options")).toBe("DENY");
       expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
       expect(response.headers.has("access-control-allow-origin")).toBe(false);
+    });
+
+    test("lets only the named origins frame the document", async () => {
+      const assets = await createStore();
+      const origins = ["http://127.0.0.1:8797", "http://localhost:8797"];
+      const page = (await requestTestPage(assets, reviewPagePath("s"), {}, origins))!;
+      const script = (await requestTestPage(assets, `/review-assets/${SCRIPT}`, {}, origins))!;
+
+      expect(page.headers.get("content-security-policy")).toBe(
+        REVIEW_PAGE_CONTENT_SECURITY_POLICY.replace(
+          "frame-ancestors 'none'",
+          `frame-ancestors ${origins.join(" ")}`,
+        ),
+      );
+      expect(page.headers.has("x-frame-options")).toBe(false);
+      expect(script.headers.get("x-frame-options")).toBe("DENY");
+      expect(script.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     });
 
     test("serves listed assets with their type and immutable caching", async () => {

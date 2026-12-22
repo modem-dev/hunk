@@ -528,6 +528,26 @@ describe("runHeadlessReview", () => {
     expect(review.hold.acquired).toBe(0);
   });
 
+  test("names a malformed frame origin instead of starting a daemon that refuses it", async () => {
+    const { bootstrap } = await createTestHeadlessBootstrap({ open: false });
+    let created = false;
+
+    const failure = await runHeadlessReview(bootstrap, {
+      env: { HUNK_REVIEW_FRAME_ORIGINS: "https://evil.example" },
+      createReviewRuntime: () => {
+        created = true;
+        throw new Error("The review must not start.");
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+
+    expect(failure?.name).toBe("HunkUserError");
+    expect(failure?.message).toContain("HUNK_REVIEW_FRAME_ORIGINS accepts exact loopback origins");
+    expect(created).toBe(false);
+  });
+
   test("gives up on a daemon that never answers within the registration bound", async () => {
     const { bootstrap } = await createTestHeadlessBootstrap({ open: false });
     const review = await startTestHeadlessReview(bootstrap, undefined, {

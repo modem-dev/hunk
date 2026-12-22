@@ -50,6 +50,16 @@ export const REVIEW_PAGE_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** Return the document policy with `frame-ancestors` naming the origins allowed to embed it. */
+function reviewPagePolicy(frameOrigins: readonly string[]) {
+  return frameOrigins.length === 0
+    ? REVIEW_PAGE_CONTENT_SECURITY_POLICY
+    : REVIEW_PAGE_CONTENT_SECURITY_POLICY.replace(
+        "frame-ancestors 'none'",
+        `frame-ancestors ${frameOrigins.join(" ")}`,
+      );
+}
+
 /** Policy for every non-document response: nothing a browser renders should load anything. */
 const LOCKED_CONTENT_SECURITY_POLICY =
   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
@@ -68,6 +78,8 @@ const PAGE_SECURITY_HEADERS: Record<string, string> = {
 export interface ReviewPageServerOptions {
   /** Load the page build; defaults to the build this distribution carries. */
   loadAssets?: () => Promise<ReviewPageAssets | undefined>;
+  /** Origins allowed to show the page in a frame; none unless the daemon was started with some. */
+  frameOrigins?: readonly string[];
 }
 
 /** Return whether one path falls under the page surface's prefixes. */
@@ -96,9 +108,11 @@ function acceptsGzip(request: Request) {
 /** Serve the review page document and its assets. */
 export class ReviewPageServer {
   private readonly loadAssets: () => Promise<ReviewPageAssets | undefined>;
+  private readonly frameOrigins: readonly string[];
 
   constructor(options: ReviewPageServerOptions = {}) {
     this.loadAssets = options.loadAssets ?? loadReviewPageAssets;
+    this.frameOrigins = options.frameOrigins ?? [];
   }
 
   /**
@@ -133,11 +147,17 @@ export class ReviewPageServer {
         // `dist/web`): answer like a daemon with no build instead of sending an empty body.
         return this.text(503, "The browser review page is not available in this Hunk build.");
       }
-      return this.file(request, document, {
+      const response = await this.file(request, document, {
         "cache-control": "no-store",
-        "content-security-policy": REVIEW_PAGE_CONTENT_SECURITY_POLICY,
+        "content-security-policy": reviewPagePolicy(this.frameOrigins),
         "cross-origin-opener-policy": "same-origin",
       });
+
+      // `X-Frame-Options` cannot name an origin, so `frame-ancestors` alone decides when some may embed.
+      if (this.frameOrigins.length > 0) {
+        response.headers.delete("x-frame-options");
+      }
+      return response;
     }
 
     const asset = assets.asset(route.name);

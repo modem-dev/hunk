@@ -111,6 +111,8 @@ export interface TestWebReviewOptions {
   config?: string;
   /** Agent context for files of the rich scenario, by path, written into its sidecar. */
   context?: Readonly<Record<string, TestSidecarFileContext>>;
+  /** Extra environment for the daemon and the session. */
+  env?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -132,6 +134,7 @@ export async function startTestWebReview(
   ];
   const env = {
     ...process.env,
+    ...options.env,
     HUNK_MCP_PORT: String(port),
     HUNK_RUNTIME_DIR: undefined,
     XDG_RUNTIME_DIR: directories[0],
