@@ -6,13 +6,16 @@
  * Rows: Wrap long lines, Line numbers (this browser's view preferences), Agent notes (shared
  * with every surface through the `hunk.view.toggleAgentNotes` command path, and labelled as
  * shared), Hide viewed files (this browser only), and Theme, which opens the theme listbox
- * (`ThemeMenu`) in place of the menu. Each row names its shortcut from the page's keymap, so a
- * remap shows up here too; the shortcuts work with the menu closed.
+ * (`ThemeMenu`) in place of the menu. In narrow windows the menu starts with what the toolbar no
+ * longer has room for: Layout, Refresh, Copy link, and Commands (`styles.css` hides those rows
+ * elsewhere), and the View button spins while a refresh runs. Each row names its shortcut from the
+ * page's keymap, so a remap shows up here too; the shortcuts work with the menu closed.
  *
  * Menu semantics follow `ThemeMenu`: opening moves focus to the first row, the arrow keys,
  * Home, and End move between rows, Escape closes and returns focus to the View button, Tab
  * and a click elsewhere close it. Toggling a row keeps the menu open so several can change at
- * once. The menu stays mounted while closed (`hidden`), so the rows' state stays queryable.
+ * once. A resize that hides the focused row moves focus to the first one left, so the keyboard
+ * keeps working. The menu stays mounted while closed (`hidden`), so the rows' state stays queryable.
  */
 import {
   useCallback,
@@ -54,6 +57,9 @@ export interface ViewMenuProps {
   onTheme: (themeId: string) => void;
   /** Shortcut labels for the rows that have one on this page. */
   hints: {
+    layout: Record<LayoutMode, string | undefined>;
+    refresh: string | undefined;
+    commands: string | undefined;
     wrap: string | undefined;
     lineNumbers: string | undefined;
     agentNotes: string | undefined;
@@ -113,6 +119,20 @@ function ToggleRow(props: ToggleRowProps) {
   );
 }
 
+/** One row's label and shortcut, for the rows that only the narrow menu shows. */
+function NarrowRowText({ label, hint }: { label: ReactNode; hint: string | undefined }) {
+  return (
+    <>
+      <span className="menu-row-label">{label}</span>
+      {hint ? (
+        <kbd className="key-hint" aria-hidden="true">
+          {hint}
+        </kbd>
+      ) : null}
+    </>
+  );
+}
+
 /** A labelled group of rows. */
 function RowGroup({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
@@ -148,6 +168,23 @@ export function ViewMenu(props: ViewMenuProps) {
   // Opening moves focus to the first row.
   useEffect(() => {
     if (open) rows()[0]?.focus();
+  }, [open]);
+
+  // A resize can hide the focused row. The browser then drops focus to the page, where the menu's
+  // keys no longer reach it.
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => {
+      const active = document.activeElement;
+      const lost = active === null || active === document.body;
+      const hiddenRow =
+        active instanceof HTMLElement &&
+        menuRef.current?.contains(active) === true &&
+        active.offsetParent === null;
+      if (lost || hiddenRow) rows()[0]?.focus();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [open]);
 
   // The theme list replaces the menu, whichever way it opened (`t` or the Theme row).
@@ -198,6 +235,7 @@ export function ViewMenu(props: ViewMenuProps) {
         ref={buttonRef}
         type="button"
         className="tool-button toolbar-pill view-button"
+        data-refreshing={props.refreshing}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
@@ -208,7 +246,16 @@ export function ViewMenu(props: ViewMenuProps) {
           setOpen(!open);
         }}
       >
-        <Icon name="sliders" />
+        <span className="view-icon">
+          <Icon name="sliders" />
+        </span>
+        {/* The toolbar's own refresh button, with its spinner, is hidden in narrow windows. */}
+        {props.refreshing ? (
+          <span className="view-busy">
+            <Icon name="refresh" className="spinning" />
+            <span className="visually-hidden">Refreshing…</span>
+          </span>
+        ) : null}
         <span className="pill-label">View</span>
         <Icon name="chevron-down" size={12} className="pill-chevron" />
       </button>
@@ -233,8 +280,13 @@ export function ViewMenu(props: ViewMenuProps) {
                 tabIndex={-1}
                 onClick={() => props.onLayout(mode)}
               >
-                {mode[0]!.toUpperCase() + mode.slice(1)}
-                {props.layout === mode && <Icon name="check" />}
+                <NarrowRowText
+                  label={mode[0]!.toUpperCase() + mode.slice(1)}
+                  hint={props.hints.layout[mode]}
+                />
+                <span className="menu-row-check">
+                  {props.layout === mode ? <Icon name="check" /> : null}
+                </span>
               </button>
             ))}
           </RowGroup>
@@ -251,7 +303,10 @@ export function ViewMenu(props: ViewMenuProps) {
                 props.onRefresh();
               }}
             >
-              {props.refreshing ? "Refreshing…" : "Refresh"}
+              <NarrowRowText
+                label={props.refreshing ? "Refreshing…" : "Refresh"}
+                hint={props.hints.refresh}
+              />
             </button>
             <button type="button" role="menuitem" className="menu-row" tabIndex={-1} onClick={copy}>
               <span aria-live="polite">{copyLabel}</span>
@@ -267,9 +322,10 @@ export function ViewMenu(props: ViewMenuProps) {
                 props.onOpenCommands();
               }}
             >
-              Commands
+              <NarrowRowText label="Commands" hint={props.hints.commands} />
             </button>
           </RowGroup>
+          <div role="separator" className="menu-separator" />
         </div>
         <RowGroup label="Lines">
           <ToggleRow

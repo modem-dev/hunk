@@ -650,3 +650,58 @@ test("keeps the review title and the next file readable at in-between widths", a
   const copy = (await page.getByTestId("copy-notes").boundingBox())!;
   expect(next.x + next.width).toBeLessThanOrEqual(copy.x);
 });
+
+// Intent: rotating a phone or dragging a pane wider with the menu open must not strand the keyboard.
+test("the View menu keeps the keyboard when a resize hides the focused row", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTestReview(page, "--rich");
+  const menu = page.getByRole("menu", { name: "View" });
+  await page.getByTestId("view-menu-button").click();
+  await expect(menu.getByRole("menuitemradio", { name: "Auto" })).toBeFocused();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByTestId("toggle-wrap")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("toggle-line-numbers")).toBeFocused();
+
+  // A row that stays keeps its focus.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("toggle-line-numbers")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(page.getByTestId("view-menu-button")).toBeFocused();
+});
+
+// Intent: the controls a phone hides leave their feedback behind: progress, shortcuts, and fit.
+test("phone widths show refresh progress, shortcuts, and a bar that fits once all is viewed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openTestReview(page, "--rich");
+  const button = page.getByTestId("view-menu-button");
+  const menu = page.getByRole("menu", { name: "View" });
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/refresh", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await button.click();
+  const refresh = menu.getByRole("menuitem", { name: "Refresh" });
+  await expect(refresh.locator("kbd")).toHaveText("r");
+  await expect(menu.getByRole("menuitem", { name: "Commands" }).locator("kbd")).toBeVisible();
+  await refresh.click();
+  await expect(button.locator(".view-busy")).toBeVisible();
+  release();
+  await expect(button.locator(".view-busy")).toHaveCount(0);
+
+  const state = (await review!.readApi("state")).state as { files: { key: string }[] };
+  for (const file of state.files) {
+    await review!.postAction({ type: "files/set-viewed", fileKey: file.key, viewed: true });
+  }
+  await expect(page.getByTestId("all-viewed")).toHaveText("All files viewed");
+  expect((await reviewBarFit(page)).spilled).toEqual([]);
+  const audit = await new AxeBuilder({ page }).include(".toolbar").include(".review-bar").analyze();
+  expect(audit.violations).toEqual([]);
+});
