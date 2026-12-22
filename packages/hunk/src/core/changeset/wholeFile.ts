@@ -5,13 +5,20 @@
  * it exactly as it does a diff. Binary and oversized files keep the placeholders other reviews
  * use, and a watched file that grows past the limit becomes one instead of ending the review.
  */
+import { lstat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { inspectLargeUntrackedFile } from "@hunk/vcs/large-file";
 import { escapeUntrackedPatchPath } from "../../lib/patchPath";
 import { parseSingleFilePatch } from "../patch/singleFile";
+import { HunkUserError } from "../run/errors";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
 import { buildDiffFile, createSkippedLargeMetadata } from "./diffFile";
-import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
+import {
+  createFileByteFetcher,
+  createFileSourceFetcher,
+  readFileSourceSpec,
+  type FileSourceSpec,
+} from "./fileSource";
 import type { Changeset, DiffFile, SidecarContext } from "./model";
 
 /** Build a patch whose only hunk holds every line of `contents` as context. */
@@ -40,19 +47,30 @@ async function buildWholeDiffFile(
   displayPath: string,
   sidecar: SidecarContext | null,
 ): Promise<DiffFile> {
-  const source: FileSourceSpec = { kind: "fs", absolutePath };
+  // Every load repeats the launch check, because a watched file can be replaced by a link later. The
+  // reads below, and those the page asks for afterwards, do not follow one that appears after it.
+  const stats = await lstat(absolutePath).catch(() => undefined);
+  if (!stats?.isFile()) {
+    throw new HunkUserError(`Cannot open ${displayPath}: it is missing or not a regular file.`);
+  }
+  const source: FileSourceSpec = {
+    kind: "worktree",
+    repoRoot: dirname(absolutePath),
+    path: basename(absolutePath),
+  };
 
   // Binary goes first: a large image still has a byte preview, which a size placeholder has not.
+  // It has only a new side, so the page shows the image once instead of comparing it with itself.
   if (isProbablyBinaryFile(absolutePath)) {
     return buildDiffFile(
-      createSkippedBinaryMetadata(displayPath, "change"),
+      createSkippedBinaryMetadata(displayPath, "new"),
       `Binary file skipped: ${displayPath}\n`,
       0,
       displayPath,
       sidecar,
       {
         isBinary: true,
-        byteFetcherBuilder: () => createFileByteFetcher({ old: source, new: source }),
+        byteFetcherBuilder: () => createFileByteFetcher({ old: { kind: "none" }, new: source }),
       },
     );
   }
@@ -70,7 +88,11 @@ async function buildWholeDiffFile(
     );
   }
 
-  const patch = buildWholeFilePatchText(displayPath, await Bun.file(absolutePath).text());
+  const contents = await readFileSourceSpec(source);
+  if (contents === null) {
+    throw new HunkUserError(`Cannot open ${displayPath}: it is unreadable or was just replaced.`);
+  }
+  const patch = buildWholeFilePatchText(displayPath, contents);
   return buildDiffFile(parseSingleFilePatch(patch, displayPath), patch, 0, displayPath, sidecar, {
     sourceFetcherBuilder: () => createFileSourceFetcher({ old: source, new: source }),
   });

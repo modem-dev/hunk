@@ -35,6 +35,7 @@ hunk open src/app.ts --web --line 120   # start at one line
 follows edits to the file, and you and your agent can write notes on any line. Unlike the terminal
 browser, it is a review session, so it loads your extensions and answers `hunk session` commands.
 It takes a file, not a directory.
+`hunk session reload` can't switch a session to `open`; start another one instead.
 
 ## Compare files
 

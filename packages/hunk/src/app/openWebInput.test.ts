@@ -39,6 +39,25 @@ describe("hunk open --web", () => {
     );
   });
 
+  test("takes the watch and extension flags on either side of the command, only with --web", async () => {
+    expect(
+      await parseCli(["bun", "hunk", "--no-extensions", "open", "a.ts", "--web", "--watch"]),
+    ).toMatchObject({ path: "a.ts", options: { web: true, watch: true, extensions: false } });
+    expect(
+      await parseCli(["bun", "hunk", "open", "a.ts", "--web", "--extension", "x.ts"]),
+    ).toMatchObject({ path: "a.ts", options: { extensionPaths: ["x.ts"] } });
+    for (const flags of [
+      ["--watch"],
+      ["--no-watch"],
+      ["--no-extensions"],
+      ["--extension", "x.ts"],
+      ["--disable-extension=hunk.gh"],
+    ]) {
+      await expect(parseCli(["bun", "hunk", "open", "a.ts", ...flags])).rejects.toThrow("--web");
+      await expect(parseCli(["bun", "hunk", ...flags, "open", "a.ts"])).rejects.toThrow();
+    }
+  });
+
   test("names a file by its path from the working directory, or by its name outside it", async () => {
     const path = join(directory, "src", "example.ts");
 

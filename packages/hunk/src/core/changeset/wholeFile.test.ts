@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAppBootstrap } from "./loaders";
@@ -67,11 +67,39 @@ describe("whole-file changesets", () => {
     expect(file.path).toBe('src/a "b"\tc.ts');
   });
 
+  test.skipIf(process.platform === "win32")(
+    "refuses a file replaced by a symlink after it was opened",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "hunk-whole-file-"));
+      directories.push(directory);
+      const path = join(directory, "notes.txt");
+      writeFileSync(path, "shown\n");
+      writeFileSync(join(directory, ".env"), "SECRET=1\n");
+      const load = () =>
+        loadAppBootstrap({
+          kind: "diff",
+          left: path,
+          right: path,
+          wholeFileLabel: "notes.txt",
+          options: {},
+        });
+      const opened = (await load()).changeset.files[0]!;
+      symlinkSync(join(directory, ".env"), join(directory, "link"));
+      renameSync(join(directory, "link"), path);
+
+      await expect(load()).rejects.toThrow("not a regular file");
+      // The review already open reads its source lazily, so it must not follow the link either.
+      expect(await opened.sourceFetcher?.getFullText("new")).not.toContain("SECRET");
+    },
+  );
+
   test("uses placeholders for binary and oversized files", async () => {
     const binary = await loadTestWholeFile(new Uint8Array([0, 1, 2, 0]), "image.bin");
     const large = await loadTestWholeFile("line\n".repeat(30_000), "large.txt");
 
     expect(binary.isBinary).toBe(true);
+    expect(await binary.byteFetcher?.getBytes("old")).toBeNull();
+    expect((await binary.byteFetcher?.getBytes("new"))?.byteLength).toBe(4);
     expect(large.isTooLarge).toBe(true);
     expect(large.stats).toEqual({ additions: 0, deletions: 0 });
   });
