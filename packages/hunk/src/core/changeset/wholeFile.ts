@@ -60,10 +60,10 @@ async function buildWholeDiffFile(
   };
 
   // Binary goes first: a large image still has a byte preview, which a size placeholder has not.
-  // It has only a new side, so the page shows the image once instead of comparing it with itself.
+  // Only its new side has bytes, so the page shows an image once, without calling the file added.
   if (isProbablyBinaryFile(absolutePath)) {
     return buildDiffFile(
-      createSkippedBinaryMetadata(displayPath, "new"),
+      createSkippedBinaryMetadata(displayPath, "change"),
       `Binary file skipped: ${displayPath}\n`,
       0,
       displayPath,
