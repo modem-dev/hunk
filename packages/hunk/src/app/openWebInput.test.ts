@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveConfiguredCliInput } from "../core/run/config";
@@ -66,7 +67,7 @@ describe("hunk open --web", () => {
       left: path,
       right: path,
       wholeFileLabel: "src/example.ts",
-      wholeFileDirectory: realpathSync(join(directory, "src")),
+      wholeFileDirectory: await realpath(join(directory, "src")),
       options: { web: true },
     });
     mkdirSync(join(directory, "other"));
