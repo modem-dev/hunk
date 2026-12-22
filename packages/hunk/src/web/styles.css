@@ -2853,6 +2853,7 @@ body {
 }
 
 .bar-next {
+  overflow: hidden;
   flex: 0 1 auto;
   min-width: 0;
   margin-left: -6px;
@@ -2979,6 +2980,8 @@ body {
 
 /* Hidden labels stay in the accessibility tree: they name their buttons. */
 @media (max-width: 560px) {
+  .bar-next-detail,
+  .bar-copy-detail,
   .bar-notes-word {
     position: absolute;
     width: 1px;
@@ -3058,5 +3061,41 @@ body {
 
   .filter-field:not(:focus-within) :is(.shared-hint, .filter-key) {
     display: none;
+  }
+}
+
+.menu-narrow-only {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .toolbar,
+  .review-bar {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .toolbar-title {
+    min-width: 0;
+  }
+
+  .toolbar-controls {
+    gap: 4px;
+  }
+
+  .toolbar :is(.toolbar-layout, .toolbar-separator, .toolbar-action, .commands-button),
+  .review-bar .progress-track {
+    display: none;
+  }
+
+  .menu-narrow-only {
+    display: block;
+  }
+
+  .toolbar .menu {
+    min-width: 0;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 54px);
+    overflow: auto;
   }
 }

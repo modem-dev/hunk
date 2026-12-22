@@ -1107,6 +1107,12 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         }
         viewMenu={
           <ViewMenu
+            layout={preferences.layout}
+            onLayout={(next) => updatePreferences({ layout: next })}
+            refreshing={interactive.refreshing}
+            onRefresh={() => void interactive.refresh()}
+            onCopyLink={copyLink}
+            onOpenCommands={tools.openPalette}
             wrapLines={preferences.wrapLines}
             showLineNumbers={preferences.showLineNumbers}
             onPreferences={updatePreferences}
