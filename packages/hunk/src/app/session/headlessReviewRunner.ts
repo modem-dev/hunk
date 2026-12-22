@@ -43,6 +43,7 @@ import { sanitizeTerminalLine } from "../../lib/terminalText";
 import { HunkUserError } from "../../core/run/errors";
 import { DAEMON_STARTUP_TIMEOUT_MS } from "../../session/broker/brokerClient";
 import {
+  resolveReviewFrameOrigins,
   resolveSessionBrokerConfig,
   type ResolvedSessionBrokerConfig,
 } from "../../session/broker/brokerConfig";
@@ -286,6 +287,10 @@ export async function runHeadlessReview(
   if (!launchBootstrap.extensions) {
     throw new Error("Headless review startup did not provide extension authority.");
   }
+
+  // A daemon ignores a malformed setting and only its own output says so, so refuse it here,
+  // where the person who asked to embed the review can read why.
+  resolveReviewFrameOrigins(deps.env);
 
   const bootstrap = withReloadVcsCatalog(launchBootstrap);
   const extensionSession = createExtensionSession(

@@ -255,6 +255,23 @@ describe("hunk daemon restart", () => {
     expect(out.join("")).toContain("Started session daemon 0.22.0, pid 4242.");
   });
 
+  test("refuses a malformed frame origin while the running daemon is still up", async () => {
+    const original = process.env.HUNK_REVIEW_FRAME_ORIGINS;
+    const { deps, journal } = createFakeDaemon({ probes: [adminStatus(12, "0.21.1")] });
+    const { io } = createIo();
+
+    process.env.HUNK_REVIEW_FRAME_ORIGINS = "http://localhost:8797/";
+    try {
+      await expect(
+        runDaemonRestartCommand({ kind: "daemon-restart", output: "text", yes: true }, io, deps),
+      ).rejects.toThrow("HUNK_REVIEW_FRAME_ORIGINS accepts exact loopback origins");
+    } finally {
+      if (original === undefined) delete process.env.HUNK_REVIEW_FRAME_ORIGINS;
+      else process.env.HUNK_REVIEW_FRAME_ORIGINS = original;
+    }
+    expect(journal).toEqual([]);
+  });
+
   test("uses singular window wording when only one is attached", async () => {
     const { deps } = createFakeDaemon({ probes: [adminStatus(12, "0.21.1", 1)] });
     const { io, questions } = createIo([false]);

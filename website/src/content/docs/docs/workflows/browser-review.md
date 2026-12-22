@@ -106,6 +106,21 @@ Chords that use Ctrl, Cmd, Alt, Tab, or a function key stay with the browser and
 - Each review URL carries an access key for that one session (`#capability=…`). When the page loads, it moves the key out of the address bar into storage for that tab, so the key does not stay in the address bar or the tab's history. A reload of the same tab keeps working; a new tab needs the full URL again.
 - Anyone who has the full URL and can reach the daemon on your machine can read the review and add, edit, or delete notes in it. Treat a copied link like a password. **Copy link** says when the copied link includes the key.
 - The key stops working when the session ends.
+- Other pages cannot show the review in a frame, unless you name them. See [embed the page in a local tool](#embed-the-page-in-a-local-tool).
+
+### Embed the page in a local tool
+
+A tool with its own local page can show a review in an `<iframe>` when `HUNK_REVIEW_FRAME_ORIGINS` names that page's origin. Separate several origins with commas:
+
+```bash
+HUNK_MCP_PORT=47658 HUNK_REVIEW_FRAME_ORIGINS=http://127.0.0.1:8797 hunk diff --web --no-open
+```
+
+Only exact loopback origins are accepted: no wildcards, paths, remote hosts, or IPv6 addresses (use `http://localhost:<port>` instead). Name only pages you trust, because a page that frames the review can cover it to steer your clicks.
+
+The setting belongs to the session daemon, which reads it when it starts. A daemon that is already running keeps its own setting, and the pages you name may frame every review on that daemon. Give the tool its own `HUNK_MCP_PORT`, as above, so it starts a separate daemon and your other reviews stay out of reach.
+
+To let **Copy link** and the other copy buttons work inside the frame, add `allow="clipboard-write"` to the `<iframe>`.
 
 ## Limits
 
