@@ -40,6 +40,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { revealReviewHiddenText } from "../../core/review/hiddenText";
 import { selectActiveRevealNoteId } from "../../core/review/selectors";
 import { activateFirstNoteOfSelection } from "../notes/noteActivation";
 import { reviewFileMatchesFilter } from "../../core/review/selectors";
@@ -275,6 +276,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   const sharedSnapshot = useSyncExternalStore(session.shared.subscribe, session.shared.getSnapshot);
   const sharedState = sharedSnapshot.body?.state;
   const presentation = sharedState?.presentation;
+  // Names the tab after the review, so several open previews can be told apart.
+  const reviewTitle = presentation?.title;
+  useEffect(() => {
+    if (reviewTitle) document.title = `${revealReviewHiddenText(reviewTitle)} — Hunk`;
+  }, [reviewTitle]);
   // Notes and marks belong to the document they were resolved against.
   const shownShared =
     sharedState && sharedState.generation === mirror.address?.generation ? sharedState : undefined;

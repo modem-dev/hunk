@@ -162,7 +162,7 @@ export const AGENT_ERROR_DOCS: AgentErrorDoc[] = [
   {
     quote: "No active Hunk sessions",
     remedy:
-      "if Hunk is visibly running, localhost may be blocked by the agent sandbox; retry with network/sandbox escalation. Otherwise ask the user to open Hunk.",
+      "ask the user to open Hunk if it is not running. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.",
   },
   {
     quote: "Multiple active sessions match",

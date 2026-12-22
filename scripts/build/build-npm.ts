@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { buildWebAssets } from "./build-web";
 import { HUNK_NPM_DIST, HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
+import { productionDefineArgs } from "./production-define";
 
 const repoRoot = REPO_ROOT;
 const outdir = HUNK_NPM_DIST;
@@ -84,6 +85,8 @@ runBun([
   "bun",
   "--format",
   "esm",
+  // The application bundles its own React; the library builds below leave React to the consumer.
+  ...productionDefineArgs(),
   ...opentuiNativePackages.flatMap((packageName) => ["--external", packageName]),
   "--outdir",
   outdir,

@@ -3,16 +3,24 @@
     "slug": "index",
     "title": "Changelog",
     "tagline": "Every Hunk release, grouped by minor series.",
-    "meta": "25 release series · March 2026 – November 2026",
-    "chips": ["0.25", "0.24", "0.23", "0.22", "0.21", "…"],
-    "alt": "Hunk changelog — 25 release series · March 2026 – November 2026"
+    "meta": "26 release series · March 2026 – December 2026",
+    "chips": ["0.26", "0.25", "0.24", "0.23", "0.22", "…"],
+    "alt": "Hunk changelog — 26 release series · March 2026 – December 2026"
+  },
+  {
+    "slug": "0.26",
+    "title": "Hunk 0.26",
+    "tagline": "Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back…",
+    "meta": "December 7, 2026 – December 14, 2026 · 3 releases · 64 changes",
+    "chips": ["0.26.0", "0.26.0-beta.1", "0.26.0-beta.0"],
+    "latest": true,
+    "alt": "Hunk 0.26 release notes — December 7, 2026 – December 14, 2026 · 3 releases · 64 changes"
   },
   {
     "slug": "0.25",
     "title": "Hunk 0.25",
     "tagline": "Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a…",
     "meta": "November 11, 2026 · 1 release · 23 changes",
-    "latest": true,
     "alt": "Hunk 0.25 release notes — November 11, 2026 · 1 release · 23 changes"
   },
   {

@@ -403,6 +403,16 @@ export const CLI_REFERENCE_COMMANDS = {
     commonReviewOptions: true,
     watch: true,
   },
+  resume: {
+    path: "resume",
+    summary: "reopen the review a terminal saved for one session",
+    synopsis: ["hunk resume <session-id>"],
+    details: [
+      "A terminal that supports the Program Resume Protocol (OSC 7577) runs this after it restarts, to bring a review back in its pane. Hunk reports the command for every reopenable terminal review started where `OSC7577_TOKEN` is set; nothing needs to be configured in Hunk.",
+      "The review reloads from its original input in its original directory, with the same session id, view options, selection, and notes. A relative target such as `main...HEAD` or the working tree is evaluated again, so the review shows the current changes.",
+      "The saved state is removed when you quit the review, and after 30 days without use.",
+    ],
+  },
   completion: {
     path: "completion",
     summary: "print a shell completion script",
@@ -830,6 +840,7 @@ function renderCliHelp() {
     "  hunk gh <pr|commit|compare>             review changes hosted on GitHub",
     "  hunk stash show [ref]                   review a stash entry (git only)",
     "  hunk patch [file]                       review a patch file or stdin",
+    "  hunk resume <session-id>                reopen a review saved for a terminal restart",
     "  hunk pager                              general Git pager wrapper with diff detection",
     "  hunk difftool <left> <right> [path]     review Git difftool file pairs",
     "  hunk session <subcommand>               inspect or control a live Hunk session",
@@ -1398,6 +1409,23 @@ async function parsePatchCommand(tokens: string[], argv: string[]): Promise<Pars
   };
 }
 
+/** Parse `hunk resume <session-id>`, the command a terminal runs to bring a review back. */
+async function parseResumeCommand(tokens: string[]): Promise<ParsedCliInput> {
+  const command = createCliReferenceCommand("resume").argument("<session-id>");
+
+  if (tokens.includes("--help") || tokens.includes("-h")) {
+    return { kind: "help", text: `${command.helpInformation().trimEnd()}\n` };
+  }
+
+  let sessionId = "";
+  command.action((value: string) => {
+    sessionId = value;
+  });
+  await parseStandaloneCommand(command, tokens);
+
+  return { kind: "resume", sessionId };
+}
+
 /** Parse the general pager wrapper command used from Git `core.pager`. */
 async function parsePagerCommand(
   tokens: string[],
@@ -1473,7 +1501,8 @@ function requireReloadableCliInput(input: ParsedCliInput): CliInput {
     input.kind === "open" ||
     input.kind === "status" ||
     input.kind === "update" ||
-    input.kind === "feedback"
+    input.kind === "feedback" ||
+    input.kind === "resume"
   ) {
     throw new Error(
       "Session reload requires a Hunk review command after --, such as `diff` or `show`.",
@@ -2880,6 +2909,8 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
     case "stash":
       // `show` is Hunk's stash subcommand, so keep it ahead of reconstructed host options.
       return parseStashCommand(rest, argv, extensionFlagTokens);
+    case "resume":
+      return parseResumeCommand(rest);
     case "session":
       return parseSessionCommand(rest);
     case "markup":

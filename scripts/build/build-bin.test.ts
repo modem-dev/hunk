@@ -29,6 +29,8 @@ describe("compileCommand", () => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      "--define",
+      'process.env.NODE_ENV="production"',
       path.join("/src", "main.tsx"),
       path.join("/src", "highlightWorkerEntry.ts"),
       "--outfile",
@@ -43,6 +45,25 @@ describe("compileCommand", () => {
     expect(command.indexOf("--target=bun-linux-x64-baseline")).toBeLessThan(
       command.indexOf(path.join("/src", "main.tsx")),
     );
+  });
+
+  test("embeds the browser archive without treating it as a code entrypoint", () => {
+    const archive = path.join("build assets", "hunk-web-assets.bin");
+    const command = compileCommand({ ...base, target: null, embeddedFiles: [archive] });
+
+    expect(command).toEqual([
+      "/opt/bun",
+      "build",
+      "--compile",
+      "--no-compile-autoload-bunfig",
+      "--define",
+      'process.env.NODE_ENV="production"',
+      `--asset=${archive}`,
+      path.join("/src", "main.tsx"),
+      path.join("/src", "highlightWorkerEntry.ts"),
+      "--outfile",
+      "/dist/hunk",
+    ]);
   });
 
   test("embeds a caller-supplied runtime instead of downloading the target", () => {

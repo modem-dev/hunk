@@ -69,7 +69,9 @@ import {
   type ReviewRevealRequest,
   type ReviewSourceStatus,
   type ReviewState,
+  type ReviewStoredNote,
 } from "../../core/review/state";
+import { reviewNoteCapacityIssue } from "../../core/review/noteSize";
 import { createReviewStore, type ReviewStore } from "../../core/review/store";
 import type { ReviewDocument, ReviewNoteTarget, ReviewNote } from "../../core/review/types";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
@@ -103,6 +105,11 @@ import {
   resolveReviewNavigationTarget,
   type ReviewFileIndex,
 } from "./reviewSessionProjections";
+import {
+  captureReviewResumeState,
+  reconcileResumedNotes,
+  type ReviewResumeState,
+} from "./reviewResumeState";
 
 const EMPTY_AGENT_LINE_HIGHLIGHTS: ReadonlyMap<string, readonly ValidatedLineHighlight[]> =
   new Map();
@@ -1070,6 +1077,62 @@ export class ReviewSessionHost {
       stateRevision: state.stateRevision,
       sharedStateRevision,
     });
+  }
+
+  /** Capture the reviewer and agent state a restarted session restores. */
+  captureResumeState(): ReviewResumeState {
+    return captureReviewResumeState(this.store.getSnapshot());
+  }
+
+  /**
+   * Restore what a previous process saved for this review, as `hunk resume` does.
+   *
+   * Notes come back with their ids, so an agent keeps addressing the comments it placed, and
+   * with their saved anchors; a note whose file content changed while Hunk was down is marked
+   * stale. Viewed marks return only for content the reviewer actually looked at. The selection
+   * is restored last and reveals its hunk. Notes the review can no longer carry are left out
+   * whole instead of restoring an arbitrary subset.
+   */
+  restoreResumeState(saved: ReviewResumeState) {
+    const state = this.store.getSnapshot();
+    const heldIds = new Set([...state.liveNotes, ...state.userNotes].map((entry) => entry.note.id));
+    const restorable = (notes: readonly ReviewStoredNote[]) =>
+      reconcileResumedNotes(notes, saved, this.document).filter(
+        (entry) => !heldIds.has(entry.note.id),
+      );
+    const liveNotes = restorable(saved.liveNotes);
+    const userNotes = restorable(saved.userNotes);
+    const added = [...liveNotes, ...userNotes].map((entry) => entry.note);
+
+    if (added.length > 0 && reviewNoteCapacityIssue(state, { add: added }) === undefined) {
+      this.store.dispatch({ type: "notes/add-live", notes: liveNotes });
+      for (const note of userNotes) {
+        this.store.dispatch({ type: "notes/add-user", note });
+      }
+    }
+
+    for (const [fileKey, mark] of Object.entries(saved.viewedFiles ?? {})) {
+      const file = this.document.files.find((candidate) => candidate.key === fileKey);
+      if (file?.contentIdentity === mark.contentIdentity) {
+        this.store.dispatch({
+          type: "files/set-viewed",
+          fileKey,
+          contentIdentity: mark.contentIdentity,
+          viewed: true,
+        });
+      }
+    }
+
+    this.setShowAgentNotes(saved.showAgentNotes);
+
+    const selection = saved.selection;
+    const selectedFile = selection
+      ? (this.fileIndex.fileByKey.get(selection.fileKey) ??
+        this.files.find((file) => file.path === selection.filePath))
+      : undefined;
+    if (selection && selectedFile) {
+      this.selectHunk(selectedFile.id, selection.hunkIndex);
+    }
   }
 
   /** Publish one agent-mark map to subscribers. */

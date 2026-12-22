@@ -2239,6 +2239,46 @@ describe("parseCli argument validation", () => {
   });
 });
 
+describe("parseCli resume command", () => {
+  const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+
+  test("parses the command a terminal runs to bring a review back", async () => {
+    expect(await parseCli(["bun", "hunk", "resume", sessionId])).toEqual({
+      kind: "resume",
+      sessionId,
+    });
+  });
+
+  test("takes exactly one session id and no review options", async () => {
+    await expect(parseCli(["bun", "hunk", "resume"])).rejects.toThrow();
+    await expect(parseCli(["bun", "hunk", "resume", sessionId, "extra"])).rejects.toThrow();
+    // The saved state decides every view option, so the command accepts none.
+    await expect(
+      parseCli(["bun", "hunk", "resume", sessionId, "--mode", "split"]),
+    ).rejects.toThrow();
+    await expect(parseCli(["bun", "hunk", "--no-extensions", "resume", sessionId])).rejects.toThrow(
+      "`--no-extensions` must be used with a Hunk review command",
+    );
+  });
+
+  test("documents itself in command and top-level help", async () => {
+    expect(await parseCli(["bun", "hunk", "resume", "--help"])).toMatchObject({
+      kind: "help",
+      text: expect.stringContaining("reopen the review a terminal saved for one session"),
+    });
+    expect(await parseCli(["bun", "hunk", "--help"])).toMatchObject({
+      kind: "help",
+      text: expect.stringContaining("hunk resume <session-id>"),
+    });
+  });
+
+  test("is a reserved built-in, and never a reload target", async () => {
+    await expect(
+      parseCli(["bun", "hunk", "session", "reload", "session-1", "--", "resume", sessionId]),
+    ).rejects.toThrow("Session reload requires a Hunk review command after --");
+  });
+});
+
 describe("parseCli session reload validation", () => {
   test("scopes reload help flags around the nested command separator", async () => {
     const outerHelp = await parseCli([

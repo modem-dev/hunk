@@ -11,7 +11,7 @@ head:
   - tag: meta
     attrs:
       property: og:image:alt
-      content: "Hunk changelog — 25 release series · March 2026 – November 2026"
+      content: "Hunk changelog — 26 release series · March 2026 – December 2026"
   - tag: meta
     attrs:
       name: twitter:image
@@ -22,9 +22,15 @@ head:
 
 [RSS](https://hunk.dev/changelog/rss.xml) · [CHANGELOG.md](https://github.com/modem-dev/hunk/blob/main/CHANGELOG.md)
 
+## [Hunk 0.26](/changelog/0.26/)
+
+Latest · December 7, 2026 – December 14, 2026 · 3 releases · 64 changes
+
+Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.
+
 ## [Hunk 0.25](/changelog/0.25/)
 
-Latest · November 11, 2026 · 1 release · 23 changes
+November 11, 2026 · 1 release · 23 changes
 
 Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a preview-and-confirm feedback form, while making patch parsing and everyday review interactions more resilient.
 
