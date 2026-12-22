@@ -841,6 +841,176 @@ describe("startup planning", () => {
     }
   });
 
+  test("reopens a saved session from its saved input and directory", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    const savedCwd = createTestDirectory("hunk-resume-cwd-");
+    const savedInput: CliInput = {
+      kind: "vcs",
+      range: "main...HEAD",
+      staged: false,
+      options: { mode: "unified", theme: "nord" },
+    };
+    const review = {
+      selection: { fileKey: "file:abc", filePath: "src/a.ts", hunkIndex: 1 },
+      showAgentNotes: true,
+      liveNotes: [],
+      userNotes: [],
+      noteFileContentIdentities: {},
+    };
+    const resolvedCwds: Array<string | undefined> = [];
+
+    const plan = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      // Another directory than the saved one: a terminal without `cwd` support, or a typed resume.
+      cwd: createTestDirectory("hunk-resume-elsewhere-"),
+      readResumeStateImpl: (id) => {
+        expect(id).toBe(sessionId);
+        return {
+          formatVersion: 1,
+          sessionId,
+          pid: 4242,
+          savedAt: "2026-01-02T03:04:05.000Z",
+          cwd: savedCwd,
+          input: savedInput,
+          review,
+        };
+      },
+      resolveRuntimeCliInputImpl: (input) => input,
+      resolveConfiguredCliInputImpl: (input, options) => {
+        resolvedCwds.push(options?.cwd);
+        return createTestConfigResolution(input);
+      },
+      loadAppBootstrapImpl: async (input) => createBootstrap(input),
+      usesPipedPatchInputImpl: () => false,
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+    });
+
+    expect(plan.kind).toBe("app");
+    if (plan.kind !== "app") return;
+    expect(plan.cliInput).toMatchObject({ kind: "vcs", range: "main...HEAD" });
+    expect(plan.cliInput.options).toMatchObject({ mode: "unified", theme: "nord" });
+    expect(plan.resumed).toEqual({
+      sessionId,
+      owner: { pid: 4242, savedAt: "2026-01-02T03:04:05.000Z" },
+      review,
+    });
+    // Config and VCS discovery ran where the review was first launched.
+    expect(new Set(resolvedCwds)).toEqual(new Set([savedCwd]));
+  });
+
+  test("a typed review command carries no resumed session", async () => {
+    const cliInput: CliInput = { kind: "patch", file: "change.patch", options: {} };
+
+    const plan = await prepareStartupPlan(["bun", "hunk", "patch", "change.patch"], {
+      parseCliImpl: async () => cliInput as ParsedCliInput,
+      resolveRuntimeCliInputImpl: (input) => input,
+      resolveConfiguredCliInputImpl: (input) => createTestConfigResolution(input),
+      loadAppBootstrapImpl: async (input) => createBootstrap(input),
+      usesPipedPatchInputImpl: () => false,
+      stdoutIsTTY: true,
+    });
+
+    expect(plan.kind).toBe("app");
+    expect(plan.kind === "app" ? plan.resumed : "not app").toBeUndefined();
+  });
+
+  test("explains a resume with no saved state instead of opening another review", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    let loaded = false;
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      readResumeStateImpl: () => undefined,
+      loadAppBootstrapImpl: async (input) => {
+        loaded = true;
+        return createBootstrap(input);
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toBe(`No saved review matches session ${sessionId}.`);
+    expect(loaded).toBe(false);
+  });
+
+  test("explains a resume whose launch directory is gone, and stays where it is", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    const goneCwd = join(createTestDirectory("hunk-resume-gone-"), "removed");
+    const cwdBefore = process.cwd();
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      readResumeStateImpl: () => ({
+        formatVersion: 1,
+        sessionId,
+        pid: 4242,
+        savedAt: "",
+        cwd: goneCwd,
+        input: { kind: "vcs", staged: false, options: {} },
+      }),
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toContain("is no longer available");
+    expect(process.cwd()).toBe(cwdBefore);
+  });
+
+  test("refuses a resume id that is not a session id without reading any state", async () => {
+    let read = false;
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", "../../etc/passwd"], {
+      readResumeStateImpl: () => {
+        read = true;
+        return undefined;
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toContain("expects the session id of a saved review");
+    expect(read).toBe(false);
+  });
+
+  test("refuses an extension command that delegates to a resume", async () => {
+    const invocation = {
+      kind: "extension-cli" as const,
+      commandName: "tools",
+      args: [],
+      extensionPaths: ["/tools.ts"],
+      extensionsEnabled: true,
+    };
+    const extensions = createEmptyExtensionLoadResult();
+    extensions.registry.extensions.push({ id: "tools", sourcePath: "/tools.ts", origin: "flag" });
+    extensions.registry.cliCommands.push({
+      extensionId: "tools",
+      command: { name: "tools", summary: "Tools" },
+      handler: () => ({
+        kind: "delegate",
+        argv: ["resume", "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a"],
+      }),
+    });
+    let read = false;
+
+    await expect(
+      prepareStartupPlan(["bun", "hunk", "tools"], {
+        parseCliImpl: async (argv) =>
+          argv.includes("resume")
+            ? { kind: "resume", sessionId: "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a" }
+            : invocation,
+        readResumeStateImpl: () => {
+          read = true;
+          return undefined;
+        },
+        resolveExtensionCliBootstrapImpl: async ({ baseVcsCatalog }) => ({
+          configured: {
+            extensions: { enabled: true, paths: [], repoPaths: [], extensionConfigs: {} },
+          },
+          extensions,
+          commands: resolveExtensionCliCommands(extensions.registry),
+          collisionIssues: [],
+          discoveryCatalog: baseVcsCatalog,
+        }),
+      }),
+    ).rejects.toThrow("cannot delegate to `hunk resume`");
+    expect(read).toBe(false);
+  });
+
   test("rejects watch mode before affected Bun runtimes can deadlock", async () => {
     const cliInput: CliInput = {
       kind: "vcs",

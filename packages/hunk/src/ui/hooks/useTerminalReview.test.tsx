@@ -2292,6 +2292,98 @@ describe("useTerminalReview", () => {
     }
   });
 
+  test("deleting an active reply selects its parent and deleting a root note selects the line directly above it", async () => {
+    const file = createAlphaFile();
+    const cursors = buildLineCursors(
+      [file],
+      [
+        measureDiffSectionGeometry(
+          file,
+          "unified",
+          true,
+          resolveTheme("github-dark-default", null),
+        ),
+      ],
+    );
+    const first = expectValue(cursors[0]);
+    const second = expectValue(cursors[1]);
+    const third = expectValue(cursors[2]);
+    const reviewVerticalStops: ReviewVerticalStop[] = [
+      { kind: "line", cursor: first },
+      { kind: "line", cursor: second },
+      {
+        kind: "note",
+        fileId: file.id,
+        hunkIndex: second.hunkIndex,
+        noteId: "user:root",
+        stableKey: "inline-note:user:root",
+      },
+      {
+        kind: "note",
+        fileId: file.id,
+        hunkIndex: second.hunkIndex,
+        noteId: "user:reply",
+        stableKey: "inline-note:user:reply",
+      },
+      { kind: "line", cursor: third },
+    ];
+    const { controllerRef, setup } = await renderTerminalReview([file], {
+      publishLineCursors: false,
+      reviewVerticalStops,
+    });
+
+    try {
+      await flush(setup);
+      const controller = expectValue(controllerRef.current);
+      const fileKey = expectValue(controller.store.getSnapshot().document.files[0]).key;
+      await act(async () => {
+        controller.store.dispatch({
+          type: "notes/add-user",
+          note: createTestStoredNote({
+            id: "user:root",
+            fileKey,
+            source: "user",
+            line: second.target.line,
+          }),
+        });
+        controller.store.dispatch({
+          type: "notes/add-user",
+          note: createTestStoredNote({
+            id: "user:reply",
+            fileKey,
+            parentId: "user:root",
+            source: "user",
+            line: second.target.line,
+          }),
+        });
+      });
+      await flush(setup);
+
+      await act(async () => expectValue(controllerRef.current).activateNote("user:reply"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe(
+        "user:reply",
+      );
+      expect(expectValue(controllerRef.current).lineCursor).toBeNull();
+
+      await act(async () => expectValue(controllerRef.current).removeUserNote("user:reply"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe("user:root");
+      expect(expectValue(controllerRef.current).lineCursor).toBeNull();
+
+      await act(async () => expectValue(controllerRef.current).removeUserNote("user:root"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBeNull();
+      expect(expectValue(controllerRef.current).lineCursor).toEqual(second);
+
+      await act(async () => expectValue(controllerRef.current).moveLineCursor(1));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).lineCursor).toEqual(third);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("requests a reveal every time the current line moves", async () => {
     const { controllerRef, setup } = await renderTerminalReview([createTwoHunkFile()]);
 

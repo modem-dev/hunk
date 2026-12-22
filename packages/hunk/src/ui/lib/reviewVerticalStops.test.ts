@@ -7,6 +7,7 @@ import { resolveTheme } from "../themes";
 import {
   buildReviewVerticalStops,
   createReviewVerticalStopStabilizer,
+  findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
   findNextReviewVerticalStop,
 } from "./reviewVerticalStops";
@@ -247,5 +248,50 @@ describe("review vertical stops", () => {
 
     expect(stabilize(first)).toBe(first);
     expect(stabilize(second)).toBe(first);
+  });
+
+  test("finds the nearest rendered source line above a note stop within the same file", () => {
+    const fileALine: LineCursor = {
+      fileId: "alpha",
+      hunkIndex: 0,
+      stableKey: "line:0:new:4",
+      target: { side: "new", line: 4 },
+    };
+    const fileBLine: LineCursor = {
+      fileId: "beta",
+      hunkIndex: 0,
+      stableKey: "line:0:new:1",
+      target: { side: "new", line: 1 },
+    };
+    const stops = [
+      { kind: "line" as const, cursor: fileALine },
+      {
+        kind: "note" as const,
+        fileId: "alpha",
+        hunkIndex: 0,
+        noteId: "alpha-root",
+        stableKey: "inline-note:alpha-root",
+      },
+      {
+        kind: "note" as const,
+        fileId: "alpha",
+        hunkIndex: 0,
+        noteId: "alpha-sibling",
+        stableKey: "inline-note:alpha-sibling",
+      },
+      {
+        kind: "note" as const,
+        fileId: "beta",
+        hunkIndex: 0,
+        noteId: "beta-orphan",
+        stableKey: "inline-note:beta-orphan",
+      },
+      { kind: "line" as const, cursor: fileBLine },
+    ];
+
+    expect(findLineCursorAboveNoteStop(stops, "alpha-root")).toEqual(fileALine);
+    expect(findLineCursorAboveNoteStop(stops, "alpha-sibling")).toEqual(fileALine);
+    expect(findLineCursorAboveNoteStop(stops, "beta-orphan")).toBeNull();
+    expect(findLineCursorAboveNoteStop(stops, "missing")).toBeNull();
   });
 });

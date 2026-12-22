@@ -5,6 +5,7 @@ import {
   type EmbeddedHistoryReview,
   type EmbeddedHistoryReviewRequest,
 } from "../../app/historyReview";
+import type { ReviewResumeBinding } from "../../app/session/programResumeSession";
 import {
   createReviewSessionRuntime,
   type ReviewSessionRuntime,
@@ -54,6 +55,8 @@ export interface StandaloneReviewSurfaceRoute {
   bootstrap: AppBootstrap<ExtensionLoadResult>;
   runtime: ReviewSessionRuntime;
   extensionSession: ExtensionSession;
+  /** Resume bookkeeping for the review this process was launched to show. */
+  resume?: ReviewResumeBinding;
 }
 
 export interface DocumentSurfaceRoute {
@@ -659,6 +662,7 @@ export function HunkSessionHost({
             : async () => undefined
         }
         reviewProducer={route.runtime.reviewProducer}
+        resume={route.resume}
         startupNoticeResolver={startupNoticeResolver}
         themeController={themeController}
       />

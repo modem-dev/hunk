@@ -20,6 +20,36 @@ If a terminal omits one capability, keyboard navigation and unified layout remai
 
 SSH, tmux, and similar layers can filter mouse, clipboard, keyboard, or color sequences. Verify the behavior in the underlying terminal, then ensure each intermediate layer forwards the relevant protocol. Use keyboard shortcuts when mouse reporting is captured by a multiplexer.
 
+## Coming back after a terminal restart
+
+A terminal that supports the [Program Resume Protocol (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume), such as Rex, can start a review again after the terminal itself restarts for an update, a crash, or a reboot. Such a terminal sets `OSC7577_TOKEN`; Hunk then tells it which command brings the review back:
+
+```bash
+hunk resume <session-id>
+```
+
+Hunk reports this for a terminal review it can reopen from files or VCS state: `hunk diff`, `hunk show`, `hunk stash show`, and `hunk patch <file>`. A patch read from stdin, `hunk pager`, `--pager`, `hunk difftool`, and `--web` are not reported, and neither are the history, status, and document browsers.
+
+The resumed review:
+
+- reloads from its original input, in its original directory. A target such as `main...HEAD` or the working tree is evaluated again, so you see the current changes, not a snapshot;
+- keeps its session id, so an agent that was driving it with `hunk session` keeps addressing the same session;
+- restores the layout, theme, and view toggles, the selected hunk, viewed marks, and every agent and reviewer note with its id. A note on a file whose content changed meanwhile stays where it was and is marked stale, as after a reload.
+
+The command names only the session. Everything else is in a state file under `$XDG_STATE_HOME/hunk/resume` (default `~/.local/state/hunk/resume`), readable only by you. Hunk removes the file and withdraws the command when you quit the review, and removes a file that was not used for 30 days. When the terminal ends Hunk instead, by closing or restarting, both stay in place.
+
+The terminal decides whether to run the command. Rex resumes only commands a rule trusts; add this to `~/.config/rex/init.lua`:
+
+```lua
+rex.set("resume.trust.hunk", {
+  command = { "hunk", "resume", rex.match.uuid },
+})
+```
+
+The terminal runs `hunk` by name, so the review comes back with whichever Hunk is first on your shell's `PATH`. A Hunk older than this feature does not know the command and leaves you at a shell prompt. If you run Hunk with `HUNK_MCP_PORT` or another `HUNK_*` variable set by hand, have the rule keep it, for example `rex.set("resume.trust.hunk.env.HUNK_MCP_PORT", "keep")`, because a resumed program starts with a new terminal's environment.
+
+Hunk removes `OSC7577_TOKEN` from its own environment at startup, so Git, `$EDITOR`, extensions, and the session daemon never see it.
+
 ## Windows notes
 
 Run Hunk in a modern Windows terminal. npm installs require Node.js 22 or newer on `PATH`; standalone mise installs do not require Node.js.

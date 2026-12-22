@@ -82,12 +82,14 @@ export function createSessionRegistration(
   bootstrap: AppBootstrap,
   publication: ReviewPublication,
   cwd = process.cwd(),
+  // A session a terminal resumed keeps the id it had, so agents keep addressing it.
+  sessionId: string = randomUUID(),
 ): HunkSessionRegistration {
   const terminal = resolveSessionTerminalMetadata({ tty: ttyname() });
 
   return {
     registrationVersion: SESSION_BROKER_REGISTRATION_VERSION,
-    sessionId: randomUUID(),
+    sessionId,
     pid: process.pid,
     cwd,
     repoRoot: inferRepoRoot(bootstrap),

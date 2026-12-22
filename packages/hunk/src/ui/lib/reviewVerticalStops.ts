@@ -162,3 +162,21 @@ export function findNextReviewNoteStop(
     null
   );
 }
+
+/** Find the rendered source line directly above one note stop in the same file. */
+export function findLineCursorAboveNoteStop(
+  stops: ReviewVerticalStop[],
+  noteId: string,
+): LineCursor | null {
+  const noteIndex = stops.findIndex((stop) => stop.kind === "note" && stop.noteId === noteId);
+  if (noteIndex < 0) return null;
+  const noteStop = stops[noteIndex]!;
+  if (noteStop.kind !== "note") return null;
+  for (let index = noteIndex - 1; index >= 0; index -= 1) {
+    const candidate = stops[index]!;
+    if (candidate.kind === "line" && candidate.cursor.fileId === noteStop.fileId) {
+      return candidate.cursor;
+    }
+  }
+  return null;
+}
