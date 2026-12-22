@@ -77,6 +77,7 @@ With --web, serves one complete file as a browser review, where notes work on an
 | `--wrap`                    | wrap long document lines                                          |
 | `--no-wrap`                 | keep long document lines on one row                               |
 | `-x, --tab-width <columns>` | tab stop width: 1-16                                              |
+| `--line <n>`                | with --web, show this 1-based line first                          |
 | `--web`                     | serve this review in the browser instead of the terminal          |
 | `--no-open`                 | with --web, print the review URL without opening a browser        |
 | `--no-watch`                | do not reload when the input changes (overrides --web and config) |

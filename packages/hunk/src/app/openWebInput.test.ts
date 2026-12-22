@@ -31,6 +31,12 @@ describe("hunk open --web", () => {
       options: { web: true, open: false },
     });
     await expect(parseCli(["bun", "hunk", "open", "a.ts", "--no-open"])).rejects.toThrow("--web");
+    expect(await parseCli(["bun", "hunk", "open", "a.ts", "--web", "--line", "12"])).toMatchObject({
+      line: 12,
+    });
+    await expect(parseCli(["bun", "hunk", "open", "a.ts", "--line", "12"])).rejects.toThrow(
+      "--web",
+    );
   });
 
   test("names a file by its path from the working directory, or by its name outside it", async () => {

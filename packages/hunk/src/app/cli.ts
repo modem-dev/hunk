@@ -260,6 +260,11 @@ export const CLI_REFERENCE_COMMANDS = {
       { flag: "--wrap", description: "wrap long document lines" },
       { flag: "--no-wrap", description: "keep long document lines on one row" },
       { flag: "-x, --tab-width <columns>", description: "tab stop width: 1-16", parse: "tabWidth" },
+      {
+        flag: "--line <n>",
+        description: "with --web, show this 1-based line first",
+        parse: "positiveInt",
+      },
       ...WEB_REVIEW_OPTIONS,
     ],
     details: [
@@ -2892,7 +2897,16 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
         options = flags;
       });
       await parseStandaloneCommand(command, rest);
-      return { kind: "open", path, options: buildCommonOptions(options, argv) };
+      const line = options.line as number | undefined;
+      if (line !== undefined && !options.web) {
+        throw new HunkUserError("`--line` only applies to `hunk open --web`.");
+      }
+      return {
+        kind: "open",
+        path,
+        ...(line === undefined ? {} : { line }),
+        options: buildCommonOptions(options, argv),
+      };
     }
     case "diff":
       return parseDiffCommand(reviewRest, argv);

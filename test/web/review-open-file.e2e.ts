@@ -17,6 +17,18 @@ test.afterEach(async () => {
   review = undefined;
 });
 
+test("starts at the line the command names", async ({ page }) => {
+  review = await startTestWebReview("--open=packages/hunk/src/app/cli.ts", {
+    args: ["--line", "2000"],
+  });
+  expect(review.url).toContain("&at=");
+  await page.goto(review.url);
+
+  // The line sits far below the first screen, so it is only drawn there once the page went to it.
+  const line = page.locator("section[data-file-key] diffs-container [data-line='2000']").first();
+  await expect(line).toBeInViewport({ timeout: 30_000 });
+});
+
 test("shows a complete file and takes notes on its lines", async ({ page }) => {
   review = await startTestWebReview("--open=test/web/globalSetup.ts", { args: [] });
   const problems = await watchTestPageProblems(page);

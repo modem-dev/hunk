@@ -31,6 +31,7 @@
  * session, then stop the broker client so the session leaves `hunk session list`.
  */
 import type { AppBootstrap } from "../../core/bootstrap";
+import type { ReviewAddress } from "../../core/review/address";
 import { REVIEW_SHUTDOWN_SIGNALS } from "../../core/process/shutdownSignals";
 import { writeStdout } from "../../core/process/stdout";
 import type { StartupNotice } from "../../core/process/startupNotice";
@@ -52,14 +53,14 @@ import {
   type SessionRegistrationLimits,
 } from "../../session/broker/registrationAdmission";
 import { HUNK_REVIEW_CAPABILITY_HEADER, reviewHttpPath } from "../../session/reviewHttpProtocol";
-import { reviewProcessCapability, reviewProcessUrl } from "../review/capability";
+import { reviewProcessCapability } from "../review/capability";
 import { ReviewSessionHost } from "../review/reviewSessionHost";
 import { buildReviewPresentationDefaults, buildReviewSharedState } from "../review/sharedState";
 import type { ReviewPresentationDefaults } from "../../session/reviewSharedState";
 import { createHunkSessionBridge } from "./bridge";
 import { ReviewReloadCoordinator, withReloadVcsCatalog } from "./reloadCoordinator";
 import { createSessionReloadBounds } from "./reloadBounds";
-import { openSessionReview, type ReviewUrlOpener } from "./openReview";
+import { openSessionReview, sessionReviewUrl, type ReviewUrlOpener } from "./openReview";
 import { createReviewSessionRuntime, type ReviewSessionRuntime } from "./reviewRuntime";
 
 /** How a person at a terminal stops a headless review. */
@@ -477,7 +478,13 @@ export async function runHeadlessReview(
   armRefresh(bootstrap);
 
   const sessionId = hostClient.getRegistration().sessionId;
-  const url = reviewProcessUrl(brokerConfig.httpOrigin, sessionId);
+  const { input } = bootstrap;
+  const fileKey = host.store.getSnapshot().document.files[0]?.key;
+  const address: ReviewAddress | undefined =
+    input.kind === "diff" && input.wholeFileLine !== undefined && fileKey !== undefined
+      ? { kind: "line", fileKey, side: "new", line: input.wholeFileLine }
+      : undefined;
+  const url = sessionReviewUrl(sessionId, deps.env, address);
   stdout(`${url}\n`);
   // A person at a terminal gets one line saying where the review is and how to stop it; piped
   // and agent use stays quiet apart from warnings. A failed launch folds the hint into its warning.
@@ -487,18 +494,19 @@ export async function runHeadlessReview(
     if (stderrIsTTY) stderr(`hunk: open the URL above in a browser.${stopHint}\n`);
   } else {
     // Never awaited: a slow or failing browser launch must not delay or end the review.
-    void openSessionReview(sessionId, { open: true, env: deps.env, openUrl: deps.openUrl }).then(
-      (result) => {
-        if (coordinator.isShuttingDown()) return;
-        if (result.failure) {
-          stderr(
-            noticeLine(`${result.failure} Open the URL above in a browser instead.${stopHint}`),
-          );
-        } else if (stderrIsTTY) {
-          stderr(`hunk: review ready in your browser.${stopHint}\n`);
-        }
-      },
-    );
+    void openSessionReview(sessionId, {
+      open: true,
+      env: deps.env,
+      openUrl: deps.openUrl,
+      address,
+    }).then((result) => {
+      if (coordinator.isShuttingDown()) return;
+      if (result.failure) {
+        stderr(noticeLine(`${result.failure} Open the URL above in a browser instead.${stopHint}`));
+      } else if (stderrIsTTY) {
+        stderr(`hunk: review ready in your browser.${stopHint}\n`);
+      }
+    });
   }
 
   // An update check never delays the URL and never reaches stdout.

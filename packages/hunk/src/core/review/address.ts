@@ -16,6 +16,9 @@
  */
 import type { ReviewSide } from "./types";
 
+/** The parameter of the review page's URL fragment that holds an address. */
+export const REVIEW_ADDRESS_FRAGMENT_KEY = "at";
+
 export type ReviewAddress =
   | { kind: "file"; fileKey: string }
   | { kind: "hunk"; fileKey: string; hunkIndex: number }

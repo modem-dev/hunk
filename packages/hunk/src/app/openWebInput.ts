@@ -39,6 +39,7 @@ export async function resolveOpenWebInput(
     left: path,
     right: path,
     wholeFileLabel: wholeFileLabel(path, cwd),
+    ...(input.line === undefined ? {} : { wholeFileLine: input.line }),
     options: input.options,
   };
 }

@@ -28,6 +28,7 @@ load user extensions or register a review session with the agent broker.
 
 ```bash
 hunk open src/app.ts --web
+hunk open src/app.ts --web --line 120   # start at one line
 ```
 
 `--web` serves one complete file as a [browser review](/docs/workflows/browser-review/). The page
