@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createTestDiffFile, lines } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestLineCursorList,
+  createTestReviewVerticalStops,
+  TEST_SECTION_IDENTITIES,
+} from "../../../../../test/helpers/file-section-helpers";
 import { measureDiffSectionGeometry, type DiffSectionGeometry } from "../diff/diffSectionGeometry";
 import { createVisibleAgentNote } from "./agentAnnotations";
 import { buildLineCursors, type LineCursor } from "./lineCursors";
@@ -10,12 +15,14 @@ import {
   findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
   findNextReviewVerticalStop,
+  retainReviewNoteStops,
+  type ReviewVerticalStop,
 } from "./reviewVerticalStops";
 
 const theme = resolveTheme("github-dark-default", null);
 
 /** Summarize mixed stops for ordering assertions. */
-function stopLabel(stop: ReturnType<typeof buildReviewVerticalStops>[number]) {
+function stopLabel(stop: ReviewVerticalStop) {
   return stop.kind === "note"
     ? `note:${stop.noteId}`
     : `line:${stop.cursor.target.side}:${stop.cursor.target.line}`;
@@ -38,7 +45,7 @@ describe("review vertical stops", () => {
       });
 
       const stops = buildReviewVerticalStops([file], [geometry], cursors);
-      expect(stops).toEqual(cursors.map((cursor) => ({ kind: "line", cursor })));
+      expect([...stops.all]).toEqual([...cursors].map((cursor) => ({ kind: "line", cursor })));
     });
   }
 
@@ -79,7 +86,8 @@ describe("review vertical stops", () => {
         throw new Error("Navigation must not materialize copy-selection rows");
       },
     });
-    const stops = buildReviewVerticalStops([file], [geometry], cursors);
+    const reviewStops = buildReviewVerticalStops([file], [geometry], cursors);
+    const stops = [...reviewStops.all];
     const labels = stops.map(stopLabel);
     const changedLine = labels.indexOf("line:new:3");
 
@@ -93,14 +101,14 @@ describe("review vertical stops", () => {
     expect(labels).not.toContain("note:draft");
 
     const root = stops[changedLine + 1]!;
-    const reply = findNextReviewVerticalStop(stops, root, 1);
+    const reply = findNextReviewVerticalStop(reviewStops, root, 1);
     expect(reply && stopLabel(reply)).toBe("note:reply");
-    expect(stopLabel(findNextReviewVerticalStop(stops, reply, -1)!)).toBe("note:root");
-    expect(findNextReviewVerticalStop(stops, stops[0]!, -1)).toBe(stops[0]!);
-    expect(findNextReviewVerticalStop(stops, stops.at(-1)!, 1)).toBe(stops.at(-1)!);
-    expect(findNextReviewVerticalStop(stops, null, -1)).toBe(stops.at(-1)!);
-    expect(findNextReviewNoteStop(stops, stops[changedLine]!, 1)?.noteId).toBe("root");
-    expect(findNextReviewNoteStop(stops, stops[changedLine + 3]!, -1)?.noteId).toBe("reply");
+    expect(stopLabel(findNextReviewVerticalStop(reviewStops, reply, -1)!)).toBe("note:root");
+    expect(findNextReviewVerticalStop(reviewStops, stops[0]!, -1)).toBe(stops[0]!);
+    expect(findNextReviewVerticalStop(reviewStops, stops.at(-1)!, 1)).toBe(stops.at(-1)!);
+    expect(findNextReviewVerticalStop(reviewStops, null, -1)).toBe(stops.at(-1)!);
+    expect(findNextReviewNoteStop(reviewStops, stops[changedLine]!, 1)?.noteId).toBe("root");
+    expect(findNextReviewNoteStop(reviewStops, stops[changedLine + 3]!, -1)?.noteId).toBe("reply");
   });
 
   for (const layout of ["split", "unified"] as const) {
@@ -135,9 +143,9 @@ describe("review vertical stops", () => {
           [geometry],
           buildLineCursors([file], [geometry]),
         );
-        expect(stops.filter((stop) => stop.kind === "note").map((stop) => stop.noteId)).toEqual(
-          expected,
-        );
+        expect(
+          [...stops.all].filter((stop) => stop.kind === "note").map((stop) => stop.noteId),
+        ).toEqual(expected);
       }
     });
   }
@@ -168,6 +176,8 @@ describe("review vertical stops", () => {
       thread: { noteId: "view-note", depth: 0 },
     });
     const geometry = {
+      ...TEST_SECTION_IDENTITIES,
+      noteStopIdentity: "test-note",
       bodyHeight: 3,
       hunkAnchorRows: new Map(),
       hunkBounds: new Map(),
@@ -229,10 +239,15 @@ describe("review vertical stops", () => {
       rowBoundsByStableKey: new Map(),
     } satisfies DiffSectionGeometry;
 
-    const stops = buildReviewVerticalStops([file], [geometry], [first, second]);
+    const reviewStops = buildReviewVerticalStops(
+      [file],
+      [geometry],
+      createTestLineCursorList([first, second]),
+    );
+    const stops = [...reviewStops.all];
     expect(stops.map(stopLabel)).toEqual(["line:new:1", "note:view-note", "line:new:2"]);
-    expect(findNextReviewNoteStop(stops, stops[0]!, 1)?.noteId).toBe("view-note");
-    expect(findNextReviewNoteStop(stops, stops[2]!, -1)?.noteId).toBe("view-note");
+    expect(findNextReviewNoteStop(reviewStops, stops[0]!, 1)?.noteId).toBe("view-note");
+    expect(findNextReviewNoteStop(reviewStops, stops[2]!, -1)?.noteId).toBe("view-note");
   });
 
   test("stabilizes equivalent remeasurements", () => {
@@ -243,8 +258,8 @@ describe("review vertical stops", () => {
       stableKey: "line:0:new:1",
       target: { side: "new", line: 1 },
     };
-    const first = [{ kind: "line" as const, cursor }];
-    const second = [{ kind: "line" as const, cursor: { ...cursor } }];
+    const first = createTestReviewVerticalStops([{ kind: "line", cursor }]);
+    const second = createTestReviewVerticalStops([{ kind: "line", cursor: { ...cursor } }]);
 
     expect(stabilize(first)).toBe(first);
     expect(stabilize(second)).toBe(first);
@@ -263,7 +278,7 @@ describe("review vertical stops", () => {
       stableKey: "line:0:new:1",
       target: { side: "new", line: 1 },
     };
-    const stops = [
+    const stops = createTestReviewVerticalStops([
       { kind: "line" as const, cursor: fileALine },
       {
         kind: "note" as const,
@@ -287,11 +302,35 @@ describe("review vertical stops", () => {
         stableKey: "inline-note:beta-orphan",
       },
       { kind: "line" as const, cursor: fileBLine },
-    ];
+    ]);
 
     expect(findLineCursorAboveNoteStop(stops, "alpha-root")).toEqual(fileALine);
     expect(findLineCursorAboveNoteStop(stops, "alpha-sibling")).toEqual(fileALine);
     expect(findLineCursorAboveNoteStop(stops, "beta-orphan")).toBeNull();
     expect(findLineCursorAboveNoteStop(stops, "missing")).toBeNull();
+  });
+
+  test("drops retired note stops without disturbing files that kept theirs", () => {
+    const note = (fileId: string, noteId: string): ReviewVerticalStop => ({
+      kind: "note",
+      fileId,
+      hunkIndex: 0,
+      noteId,
+      stableKey: `inline-note:${noteId}`,
+    });
+    const stops = createTestReviewVerticalStops([
+      note("alpha", "alpha-kept"),
+      note("alpha", "alpha-deleted"),
+      note("beta", "beta-kept"),
+    ]);
+
+    expect(retainReviewNoteStops(stops, () => true)).toBe(stops);
+
+    const retained = retainReviewNoteStops(stops, (noteId) => noteId !== "alpha-deleted");
+    expect([...retained.all].map(stopLabel)).toEqual(["note:alpha-kept", "note:beta-kept"]);
+    expect(retained.all.inFile("beta")).toBe(stops.all.inFile("beta"));
+
+    // The next measurement still contains the note, so pruning must not pass for that measurement.
+    expect([...retained.all.reconcile(stops.all)]).toHaveLength(3);
   });
 });

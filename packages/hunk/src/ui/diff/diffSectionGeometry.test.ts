@@ -491,7 +491,7 @@ describe("measureDiffSectionGeometry", () => {
     expect(JSON.stringify(previous.plannedRows)).toContain("edit 20");
   });
 
-  test("returns a one-row placeholder for files with no visible hunks", () => {
+  test("measures the message row and its bottom padding for files with no visible hunks", () => {
     const file = createTestDiffFile({
       after: "const stable = true;\n",
       before: "const stable = true;\n",
@@ -502,7 +502,7 @@ describe("measureDiffSectionGeometry", () => {
     const metrics = measureDiffSectionGeometry(file, "split", true, theme);
 
     expect(file.metadata.hunks).toHaveLength(0);
-    expect(metrics.bodyHeight).toBe(1);
+    expect(metrics.bodyHeight).toBe(2);
     expect(metrics.hunkBounds.size).toBe(0);
     expect(metrics.rowBounds).toEqual([]);
   });

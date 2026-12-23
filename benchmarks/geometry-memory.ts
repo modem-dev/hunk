@@ -146,11 +146,13 @@ printMemory("after_geometry", afterGeometry);
 const navigationStart = performance.now();
 const cursors = buildLineCursors(bootstrap.changeset.files, geometries);
 const stops = buildReviewVerticalStops(bootstrap.changeset.files, geometries, cursors);
+// Stops resolve file by file, so visit every file to measure the whole-review upper bound.
+const navigationStops = [...stops.all].length;
 const navigationMs = performance.now() - navigationStart;
 const afterNavigation = sampleMemory(options);
 printMemory("after_navigation", afterNavigation);
 console.log(`METRIC navigation_ms=${navigationMs.toFixed(2)}`);
-console.log(`METRIC navigation_stops=${stops.length}`);
+console.log(`METRIC navigation_stops=${navigationStops}`);
 
 // Materialize lazy row streams as an upper-bound diagnostic for copy-selection consumers.
 const materializeStart = performance.now();

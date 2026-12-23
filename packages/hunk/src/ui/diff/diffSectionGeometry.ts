@@ -1,3 +1,4 @@
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
@@ -9,7 +10,8 @@ import type { SectionGeometry, VerticalBounds } from "../lib/diffSpatial";
 import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
 import { findMaxLineNumber } from "./codeColumns";
-import { buildDiffSectionRowPlan, type DiffSectionRowPlan } from "./diffSectionRowPlan";
+import { measureDiffSectionExtent, measureSectionNoteHeights } from "./diffSectionExtent";
+import { buildDiffSectionRowPlan, type BuildDiffSectionRowPlanOptions } from "./diffSectionRowPlan";
 import { type FileSourceStatus } from "./expandCollapsedRows";
 import {
   plannedReviewRowContributesToHunkBounds,
@@ -21,6 +23,9 @@ import { measurePlannedRenderedRowHeight } from "./codeRowLayout";
 
 const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
+
+/** Rows a file without hunks fills: one explanatory message and the blank row below it. */
+export const EMPTY_DIFF_BODY_HEIGHT = 2;
 
 export interface DiffSectionRowBounds extends VerticalBounds {
   key: string;
@@ -35,13 +40,26 @@ export interface DiffSectionRowBounds extends VerticalBounds {
 /**
  * Cached placeholder sizing and hunk navigation geometry for one file section.
  *
- * Copy selection occasionally needs the planned rows behind the measured bounds. The geometry
- * implementations keep that row stream lazy so ordinary scrolling/navigation retain only bounds.
+ * The height, gutter, span, and identity fields are cheap for every file in the review. The row and
+ * hunk bounds materialize together on first read, so reading them from every section costs a full
+ * row build of the whole changeset; keep whole-review passes on the cheap fields.
+ *
+ * Copy selection occasionally needs the planned rows behind the measured bounds. That row stream
+ * stays separately lazy so ordinary scrolling and navigation retain only bounds.
  */
 export interface DiffSectionGeometry extends SectionGeometry<PlannedHunkBounds> {
   /** Visible patch extents used by shared comment-range coverage validation. */
   hunkSpans: readonly ReviewHunkSpan[];
   lineNumberDigits: number;
+  /**
+   * Names the source lines this section stops on, in order. Two measurements of one file share it
+   * only when every line cursor is interchangeable, so theme, width, and wrapping never change it.
+   */
+  lineStopIdentity: string;
+  /** Names the selectable note cards and where they hang; empty when the section has none. */
+  noteStopIdentity: string;
+  /** Names every row's identity and height, so a change means drawn positions moved. */
+  rowLayoutIdentity: string;
   plannedRows: PlannedReviewRow[];
   /** Alternate-view rows consume the same measured bounds while raw copy remains unavailable. */
   fileViewRows?: readonly PlannedFileViewRow[];
@@ -118,6 +136,36 @@ function expansionCacheKey(
   return `:${sortedKeys}:${statusKey}`;
 }
 
+// Keyed by metadata so every view change of one file reuses the string.
+const PATCH_LINE_FINGERPRINTS = new WeakMap<FileDiffMetadata, string>();
+
+/** Name the line numbers one patch draws, independent of its text and presentation. */
+function patchLineFingerprint(metadata: FileDiffMetadata) {
+  let fingerprint = PATCH_LINE_FINGERPRINTS.get(metadata);
+  if (fingerprint === undefined) {
+    fingerprint = metadata.hunks
+      .map(({ additionStart, deletionStart, hunkContent }) => {
+        const blocks = hunkContent.map((content) =>
+          content.type === "context"
+            ? `=${content.lines}`
+            : `-${content.deletions}+${content.additions}`,
+        );
+        return `@${deletionStart},${additionStart}${blocks.join("")}`;
+      })
+      .join("");
+    PATCH_LINE_FINGERPRINTS.set(metadata, fingerprint);
+  }
+  return fingerprint;
+}
+
+/** Name the selectable cards among one section's notes, in the order the plan places them. */
+function noteStopIdentity(visibleAgentNotes: readonly VisibleAgentNote[]) {
+  const stops = visibleAgentNotes.flatMap(({ anchor, id, source, thread }) =>
+    source !== "draft" && thread?.noteId ? [[thread.noteId, id, anchor]] : [],
+  );
+  return stops.length > 0 ? JSON.stringify(stops) : "";
+}
+
 interface SectionGeometryCacheEntry {
   key: string;
   geometry: DiffSectionGeometry;
@@ -161,44 +209,37 @@ function setCachedSectionGeometry(
   SECTION_GEOMETRY_CACHE.set(file, cachedByFile);
 }
 
-/** Resolve planned rows only for uncommon consumers that need row content after geometry exists. */
-function createLazyPlannedRowsResolver({
-  expandedKeys,
-  file,
-  layout,
-  showHunkHeaders,
-  sourceStatus,
-  tabWidth,
-  hunkGap,
-  theme,
-  visibleAgentNotes,
-  visibleHunkIndexes,
-}: {
-  expandedKeys: ReadonlySet<string>;
+type SectionRowPlanInputs = Required<
+  Pick<
+    BuildDiffSectionRowPlanOptions,
+    | "expandedKeys"
+    | "layout"
+    | "showHunkHeaders"
+    | "tabWidth"
+    | "hunkGap"
+    | "theme"
+    | "visibleAgentNotes"
+  >
+> & {
   file: DiffFile;
-  layout: Exclude<LayoutMode, "auto">;
-  showHunkHeaders: boolean;
   sourceStatus: FileSourceStatus | undefined;
-  tabWidth: number;
-  hunkGap: number;
-  theme: AppTheme;
-  visibleAgentNotes: VisibleAgentNote[];
-  visibleHunkIndexes?: ReadonlySet<number>;
-}) {
-  let plannedRows: PlannedReviewRow[] | null = null;
-  // Geometry bounds and deferred rows must describe the same immutable input snapshot. Callers
-  // normally replace these collections; clone only the serializable planning data while preserving
-  // note callbacks so later model additions cannot silently fall outside the snapshot boundary.
-  const rowPlanInputs = {
+  visibleHunkIndexes: ReadonlySet<number> | undefined;
+};
+
+/**
+ * Copy the inputs that deferred bounds and rows will be built from.
+ *
+ * The cheap height and everything materialized after it must describe the same immutable input.
+ * Callers normally replace these collections; clone only the serializable planning data while
+ * preserving note callbacks so later model additions cannot silently fall outside the snapshot.
+ */
+function snapshotRowPlanInputs(inputs: SectionRowPlanInputs): SectionRowPlanInputs {
+  const { expandedKeys, sourceStatus, visibleAgentNotes } = inputs;
+
+  return {
+    ...inputs,
     expandedKeys: expandedKeys.size === 0 ? EMPTY_EXPANDED_GAP_KEYS : new Set(expandedKeys),
-    file,
-    layout,
-    showHunkHeaders,
     sourceStatus: sourceStatus ? structuredClone(sourceStatus) : undefined,
-    tabWidth,
-    hunkGap,
-    theme,
-    visibleHunkIndexes,
     visibleAgentNotes:
       visibleAgentNotes.length === 0
         ? EMPTY_VISIBLE_AGENT_NOTES
@@ -206,12 +247,6 @@ function createLazyPlannedRowsResolver({
             ...note,
             annotation: structuredClone(note.annotation),
           })),
-  };
-
-  return () => {
-    plannedRows ??= buildDiffSectionRowPlan(rowPlanInputs).plannedRows;
-
-    return plannedRows;
   };
 }
 
@@ -223,29 +258,6 @@ interface DiffSectionRowHeightOptions {
   reserveAddNoteColumn: boolean;
   width: number;
   wrapLines: boolean;
-}
-
-/** Bundle the layout inputs needed to measure rows from a shared section row plan. */
-function buildDiffSectionRowHeightOptions(
-  rowPlan: DiffSectionRowPlan,
-  {
-    layout,
-    showHunkHeaders,
-    showLineNumbers,
-    reserveAddNoteColumn,
-    width,
-    wrapLines,
-  }: Omit<DiffSectionRowHeightOptions, "lineNumberDigits">,
-): DiffSectionRowHeightOptions {
-  return {
-    layout,
-    lineNumberDigits: rowPlan.lineNumberDigits,
-    showHunkHeaders,
-    reserveAddNoteColumn,
-    showLineNumbers,
-    width,
-    wrapLines,
-  };
 }
 
 /** Measure how many terminal rows one planned row occupies in a concrete section row plan. */
@@ -286,89 +298,30 @@ function measurePlannedDiffSectionRowHeight(
   });
 }
 
-/** Measure one file section from the same render plan used by DiffSectionBody. */
-export function measureDiffSectionGeometry(
-  file: DiffFile,
-  layout: Exclude<LayoutMode, "auto">,
-  showHunkHeaders: boolean,
-  theme: AppTheme,
-  visibleAgentNotes: VisibleAgentNote[] = [],
-  width = 0,
-  showLineNumbers = true,
-  wrapLines = false,
-  expandedKeys: ReadonlySet<string> = EMPTY_EXPANDED_GAP_KEYS,
-  sourceStatus: FileSourceStatus | undefined = undefined,
-  reserveAddNoteColumn = false,
-  tabWidth = DEFAULT_TAB_WIDTH,
-  hunkGap = DEFAULT_HUNK_GAP,
-  visibleHunkIndexes?: ReadonlySet<number>,
-): DiffSectionGeometry {
-  if (file.metadata.hunks.length === 0) {
-    return {
-      bodyHeight: 1,
-      hunkAnchorRows: new Map(),
-      hunkBounds: new Map(),
-      hunkSpans: file.metadata.hunks,
-      lineNumberDigits: String(findMaxLineNumber(file)).length,
-      plannedRows: [],
-      rowBounds: [],
-      rowBoundsByKey: new Map(),
-      rowBoundsByStableKey: new Map(),
-    };
-  }
+/** Row and hunk positions measured from one section's planned rows. */
+type SectionRowDetail = Pick<
+  DiffSectionGeometry,
+  | "bodyHeight"
+  | "hunkAnchorRows"
+  | "hunkBounds"
+  | "lineNumberDigits"
+  | "rowBounds"
+  | "rowBoundsByKey"
+  | "rowBoundsByStableKey"
+>;
 
-  // Only wrapped code and inline notes have width-sensitive heights. Keep live width for
-  // measurement, but reuse note-free nowrap bounds and lazy rows across terminal resizes.
-  // Preserve structural and rendering policies, including expansion/source state, in the key.
-  const geometryCacheWidth = wrapLines || visibleAgentNotes.length > 0 ? width : 0;
-  const themeCacheKey = [
-    theme.id,
-    theme.syntaxTheme ?? "",
-    theme.background,
-    theme.panelAlt,
-    theme.contextBg,
-    theme.addedBg,
-    theme.removedBg,
-    theme.lineNumberBg,
-    theme.lineNumberFg,
-  ].join(":");
-  const scopeCacheKey = visibleHunkIndexes
-    ? `:scope:${[...visibleHunkIndexes].sort((a, b) => a - b).join(",")}`
-    : "";
-  const cacheKey = `${file.id}:${layout}:${showHunkHeaders ? 1 : 0}:${themeCacheKey}:${geometryCacheWidth}:${showLineNumbers ? 1 : 0}:${wrapLines ? 1 : 0}:${reserveAddNoteColumn ? 1 : 0}:tabs:${tabWidth}:hunkGap:${hunkGap}${scopeCacheKey}${expansionCacheKey(expandedKeys, sourceStatus)}${notesCacheKey(visibleAgentNotes)}`;
-  const cacheSlot = sectionGeometryCacheSlot(visibleAgentNotes);
-  const cached = getCachedSectionGeometry(file, cacheSlot, cacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  const sectionRowPlan = buildDiffSectionRowPlan({
-    expandedKeys,
-    file,
-    layout,
-    showHunkHeaders,
-    sourceStatus,
-    tabWidth,
-    hunkGap,
-    theme,
-    visibleAgentNotes,
-    visibleHunkIndexes,
-  });
-  const { plannedRows } = sectionRowPlan;
+/** Build one section's row plan and record where every row and hunk lands inside it. */
+function measureSectionRowDetail(
+  rowPlanInputs: SectionRowPlanInputs,
+  heightOptions: Omit<DiffSectionRowHeightOptions, "lineNumberDigits">,
+): SectionRowDetail {
+  const { lineNumberDigits, plannedRows } = buildDiffSectionRowPlan(rowPlanInputs);
+  const rowHeightOptions: DiffSectionRowHeightOptions = { ...heightOptions, lineNumberDigits };
   const hunkAnchorRows = new Map<number, number>();
   const hunkBounds = new Map<number, PlannedHunkBounds>();
   const rowBounds: DiffSectionRowBounds[] = [];
   const rowBoundsByKey = new Map<string, DiffSectionRowBounds>();
   const rowBoundsByStableKey = new Map<string, DiffSectionRowBounds>();
-  const lineNumberDigits = sectionRowPlan.lineNumberDigits;
-  const rowHeightOptions = buildDiffSectionRowHeightOptions(sectionRowPlan, {
-    layout,
-    showHunkHeaders,
-    reserveAddNoteColumn,
-    showLineNumbers,
-    width,
-    wrapLines,
-  });
   let bodyHeight = 0;
 
   for (const row of plannedRows) {
@@ -428,7 +381,149 @@ export function measureDiffSectionGeometry(
     bodyHeight += height;
   }
 
-  const resolvePlannedRows = createLazyPlannedRowsResolver({
+  return {
+    bodyHeight,
+    hunkAnchorRows,
+    hunkBounds,
+    lineNumberDigits,
+    rowBounds,
+    rowBoundsByKey,
+    rowBoundsByStableKey,
+  };
+}
+
+/** Assemble geometry whose row bounds and planned rows are each built on first read. */
+function createLazySectionGeometry(
+  rowPlanInputs: SectionRowPlanInputs,
+  heightOptions: Omit<DiffSectionRowHeightOptions, "lineNumberDigits">,
+  lineStopIdentity: string,
+): DiffSectionGeometry {
+  const { expandedKeys, file, layout, visibleAgentNotes } = rowPlanInputs;
+  const noteHeights = measureSectionNoteHeights(visibleAgentNotes, layout, heightOptions.width);
+  // Expanded gaps draw loaded source text, which the patch alone cannot size.
+  const extent =
+    expandedKeys.size > 0
+      ? null
+      : measureDiffSectionExtent({
+          file,
+          hunkGap: rowPlanInputs.hunkGap,
+          noteHeights,
+          tabWidth: rowPlanInputs.tabWidth,
+          visibleHunkIndexes: rowPlanInputs.visibleHunkIndexes,
+          ...heightOptions,
+        });
+  let detail: SectionRowDetail | null = null;
+  let plannedRows: PlannedReviewRow[] | null = null;
+
+  /** Measure the section's rows once, however many bounds fields are read. */
+  const resolveDetail = () => {
+    detail ??= measureSectionRowDetail(rowPlanInputs, heightOptions);
+    return detail;
+  };
+
+  const { bodyHeight, lineNumberDigits } = extent ?? resolveDetail();
+
+  const noteLayoutIdentity =
+    visibleAgentNotes.length > 0
+      ? JSON.stringify(
+          visibleAgentNotes.map((note, index) => [note.id, note.anchor, noteHeights[index]]),
+        )
+      : "";
+
+  return {
+    bodyHeight,
+    hunkSpans: file.metadata.hunks,
+    lineNumberDigits,
+    lineStopIdentity,
+    noteStopIdentity: noteStopIdentity(visibleAgentNotes),
+    rowLayoutIdentity: `${bodyHeight}:${lineStopIdentity}:${noteLayoutIdentity}`,
+    get hunkAnchorRows() {
+      return resolveDetail().hunkAnchorRows;
+    },
+    get hunkBounds() {
+      return resolveDetail().hunkBounds;
+    },
+    get plannedRows() {
+      plannedRows ??= buildDiffSectionRowPlan(rowPlanInputs).plannedRows;
+      return plannedRows;
+    },
+    get rowBounds() {
+      return resolveDetail().rowBounds;
+    },
+    get rowBoundsByKey() {
+      return resolveDetail().rowBoundsByKey;
+    },
+    get rowBoundsByStableKey() {
+      return resolveDetail().rowBoundsByStableKey;
+    },
+  };
+}
+
+/**
+ * Measure one file section, deferring row-level bounds until something reads them.
+ *
+ * Deferred bounds come from the same row plan DiffSectionBody draws from.
+ */
+export function measureDiffSectionGeometry(
+  file: DiffFile,
+  layout: Exclude<LayoutMode, "auto">,
+  showHunkHeaders: boolean,
+  theme: AppTheme,
+  visibleAgentNotes: VisibleAgentNote[] = [],
+  width = 0,
+  showLineNumbers = true,
+  wrapLines = false,
+  expandedKeys: ReadonlySet<string> = EMPTY_EXPANDED_GAP_KEYS,
+  sourceStatus: FileSourceStatus | undefined = undefined,
+  reserveAddNoteColumn = false,
+  tabWidth = DEFAULT_TAB_WIDTH,
+  hunkGap = DEFAULT_HUNK_GAP,
+  visibleHunkIndexes?: ReadonlySet<number>,
+): DiffSectionGeometry {
+  if (file.metadata.hunks.length === 0) {
+    return {
+      bodyHeight: EMPTY_DIFF_BODY_HEIGHT,
+      hunkAnchorRows: new Map(),
+      hunkBounds: new Map(),
+      hunkSpans: file.metadata.hunks,
+      lineNumberDigits: String(findMaxLineNumber(file)).length,
+      lineStopIdentity: "",
+      noteStopIdentity: "",
+      plannedRows: [],
+      rowBounds: [],
+      rowBoundsByKey: new Map(),
+      rowBoundsByStableKey: new Map(),
+      rowLayoutIdentity: "",
+    };
+  }
+
+  // Only wrapped code and inline notes have width-sensitive heights. Keep live width for
+  // measurement, but reuse note-free nowrap bounds and lazy rows across terminal resizes.
+  // Preserve structural and rendering policies, including expansion/source state, in the key.
+  const geometryCacheWidth = wrapLines || visibleAgentNotes.length > 0 ? width : 0;
+  const themeCacheKey = [
+    theme.id,
+    theme.syntaxTheme ?? "",
+    theme.background,
+    theme.panelAlt,
+    theme.contextBg,
+    theme.addedBg,
+    theme.removedBg,
+    theme.lineNumberBg,
+    theme.lineNumberFg,
+  ].join(":");
+  const scopeCacheKey = visibleHunkIndexes
+    ? `:scope:${[...visibleHunkIndexes].sort((a, b) => a - b).join(",")}`
+    : "";
+  const expansionKey = expansionCacheKey(expandedKeys, sourceStatus);
+  const cacheKey = `${file.id}:${layout}:${showHunkHeaders ? 1 : 0}:${themeCacheKey}:${geometryCacheWidth}:${showLineNumbers ? 1 : 0}:${wrapLines ? 1 : 0}:${reserveAddNoteColumn ? 1 : 0}:tabs:${tabWidth}:hunkGap:${hunkGap}${scopeCacheKey}${expansionKey}${notesCacheKey(visibleAgentNotes)}`;
+  const cacheSlot = sectionGeometryCacheSlot(visibleAgentNotes);
+  const cached = getCachedSectionGeometry(file, cacheSlot, cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const rowPlanInputs = snapshotRowPlanInputs({
     expandedKeys,
     file,
     layout,
@@ -440,19 +535,21 @@ export function measureDiffSectionGeometry(
     visibleAgentNotes,
     visibleHunkIndexes,
   });
-  const geometry: DiffSectionGeometry = {
-    bodyHeight,
-    hunkAnchorRows,
-    hunkBounds,
-    hunkSpans: file.metadata.hunks,
-    lineNumberDigits,
-    get plannedRows() {
-      return resolvePlannedRows();
-    },
-    rowBounds,
-    rowBoundsByKey,
-    rowBoundsByStableKey,
+  const heightOptions = {
+    layout,
+    showHunkHeaders,
+    reserveAddNoteColumn,
+    showLineNumbers,
+    width,
+    wrapLines,
   };
+  // Only loaded source adds rows, so a gap still waiting for its text keeps the same stops.
+  const loadedExpansionKey = sourceStatus?.kind === "loaded" ? expansionKey : "";
+  const geometry = createLazySectionGeometry(
+    rowPlanInputs,
+    heightOptions,
+    `${layout}${scopeCacheKey}${loadedExpansionKey}${patchLineFingerprint(file.metadata)}`,
+  );
 
   setCachedSectionGeometry(file, cacheSlot, cacheKey, geometry);
 

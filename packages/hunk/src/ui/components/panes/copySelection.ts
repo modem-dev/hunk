@@ -16,7 +16,7 @@ import type { CopySelectedRowRange } from "../../lib/diffSpatial";
 import { findFileSectionAtOffset, type FileSectionLayout } from "../../lib/fileSectionLayout";
 import { fileHeaderStats, fitFileHeaderLabel } from "../../lib/fileHeader";
 import { cellRangeToCharRange, measureTextWidth, sliceTextByWidth, wrapText } from "../../lib/text";
-import type { LineCursor } from "../../lib/lineCursors";
+import type { LineCursorList } from "../../lib/lineCursors";
 import {
   contextLineStableKeySides,
   contextLineStableKeyTarget,
@@ -121,7 +121,7 @@ export function findLineCursorForClick({
   sectionGeometry,
   side,
 }: {
-  cursors: LineCursor[];
+  cursors: LineCursorList;
   fileSectionLayouts: FileSectionLayout[];
   point: CopySelectionPoint;
   sectionGeometry: DiffSectionGeometry[];
@@ -150,9 +150,9 @@ export function findLineCursorForClick({
     }
 
     const stableKeys = new Set([bounds.stableKey, ...bounds.stableKeys]);
-    const rowCursors = cursors.filter(
-      (cursor) => cursor.fileId === section.fileId && stableKeys.has(cursor.stableKey),
-    );
+    const rowCursors = cursors
+      .inFile(section.fileId)
+      .filter((cursor) => stableKeys.has(cursor.stableKey));
     if (side === undefined) {
       return rowCursors[0] ?? null;
     }
@@ -897,7 +897,8 @@ export interface SelectionInvalidationFacts {
   showLineNumbers: boolean;
   showHunkHeaders: boolean;
   fileIdentities: readonly string[];
-  rowIdentities: readonly string[];
+  /** Each section's `rowLayoutIdentity`, which changes whenever its rows move or resize. */
+  rowLayoutIdentities: readonly string[];
 }
 
 /** Identify geometry and semantic content changes that retire a committed selection. */
