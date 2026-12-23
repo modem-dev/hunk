@@ -260,3 +260,6 @@ ReviewIntent + caller facts -> planReviewIntent -> ReviewAction[] -> reducer -> 
 
 - Local review artifacts are ignored on purpose. Leave them alone unless the user explicitly wants them updated, and do not commit them.
 - Before committing or preparing a PR, follow `CONTRIBUTING.md`.
+- Before approving fork workflows, enabling auto-merge, or merging, complete the separate
+  [security review](CONTRIBUTING.md#security-review-before-merge) for the exact PR head. Record
+  the decision on the PR and recheck after new pushes. Do not treat CI success as approval.
