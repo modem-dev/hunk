@@ -290,6 +290,16 @@ const EMPTY_LINE_HIGHLIGHTS: ReadonlyMap<string, readonly ValidatedLineHighlight
 const EMPTY_SOURCE_STATUS_BY_FILE_ID: Record<string, FileSourceStatus> = {};
 const NOOP_TOGGLE_GAP = () => {};
 
+/** The id a draft's card is drawn under: an edit takes the place of the saved note it changes. */
+function draftCardNoteId(draft: DraftReviewNote) {
+  return draft.kind === "edit" && draft.targetNoteId
+    ? `annotation:${draft.fileId}:id:${draft.targetNoteId}`
+    : draft.id;
+}
+
+/** How long a resize holds the open draft mounted: past the last 48ms scroll retry and its read. */
+const DRAFT_RESIZE_SETTLE_MS = 100;
+
 /** Render the main multi-file review stream. */
 export function DiffPane({
   codeHorizontalOffset = 0,
@@ -741,10 +751,7 @@ export function DiffPane({
           editable: true,
         };
         const visibleDraft = createVisibleAgentNote(hunks, {
-          id:
-            draftNote.kind === "edit" && draftNote.targetNoteId
-              ? `annotation:${file.id}:id:${draftNote.targetNoteId}`
-              : draftNote.id,
+          id: draftCardNoteId(draftNote),
           annotation: draftAnnotation,
           // The draft knows exactly where the reviewer opened it, including on an expanded
           // gap line no hunk contains.
@@ -889,6 +896,21 @@ export function DiffPane({
   const draftNoteId = draftNote?.id ?? null;
   const draftNoteFileId = draftNote?.fileId ?? null;
   const previousDraftNoteIdRef = useRef(draftNoteId);
+  const draftCardId = draftNote ? draftCardNoteId(draftNote) : null;
+  // A resize moves rows before the scroll position follows them, and unmounting the open draft in
+  // between would lose its editor's cursor and keyboard focus. So a draft that was mounted stays
+  // mounted from the resize until the restored position has settled.
+  const previousDiffContentWidthRef = useRef(diffContentWidth);
+  const previousAnchoredWidthRef = useRef(diffContentWidth);
+  const mountedDraftCardIdRef = useRef<string | null>(null);
+  const [draftResizeSettling, setDraftResizeSettling] = useState(false);
+  const draftResizing =
+    previousLayoutRef.current !== layout ||
+    previousDiffContentWidthRef.current !== diffContentWidth;
+  const heldDraftCardId =
+    (draftResizing || draftResizeSettling) && mountedDraftCardIdRef.current === draftCardId
+      ? draftCardId
+      : null;
   const previousSelectedFileTopAlignRequestIdRef = useRef(selectedFileTopAlignRequestId);
   const previousLayoutToggleRequestIdRef = useRef(layoutToggleRequestId);
   const previousSelectedHunkRevealRequestIdRef = useRef(selectedHunkRevealRequestId);
@@ -1753,6 +1775,7 @@ export function DiffPane({
       windowingEnabled
         ? buildFileRenderWindow({
             fileSectionLayouts,
+            includeFileIds: heldDraftCardId && draftNoteFileId ? [draftNoteFileId] : undefined,
             indexByFileId: fileSectionIndexById,
             overscanFiles: 1,
             scrollTop: renderScrollTop,
@@ -1761,9 +1784,11 @@ export function DiffPane({
           })
         : null,
     [
+      draftNoteFileId,
       fileSectionIndexById,
       fileSectionLayouts,
       fileWindowViewportHeight,
+      heldDraftCardId,
       renderScrollTop,
       selectedFileId,
       windowingEnabled,
@@ -1853,6 +1878,14 @@ export function DiffPane({
         }
       }
 
+      if (heldDraftCardId && file.id === draftNoteFileId) {
+        const draftBounds = geometry.rowBoundsByStableKey.get(inlineNoteStableKey(heldDraftCardId));
+        if (draftBounds) {
+          minTop = Math.min(minTop, draftBounds.top);
+          maxBottom = Math.max(maxBottom, draftBounds.top + draftBounds.height);
+        }
+      }
+
       // Clamp the requested file-local interval back into the real body extent, then store it as
       // { top, height } so the row slicer can rebuild the matching [top, bottom) window later.
       const clampedTop = Math.min(geometry.bodyHeight, Math.max(0, minTop));
@@ -1870,8 +1903,10 @@ export function DiffPane({
     previousVisibleBodyBoundsRef.current = next;
     return next;
   }, [
+    draftNoteFileId,
     fileSectionLayouts,
     files,
+    heldDraftCardId,
     initialWrappedRenderWindowWarmed,
     rapidScrollOverscanRows,
     scrollViewport.height,
@@ -1883,6 +1918,32 @@ export function DiffPane({
     selectedHunkIndex,
     wrapLines,
   ]);
+
+  // Record whether this commit mounted the open draft; the next resize holds only one that was.
+  useLayoutEffect(() => {
+    const index = draftNoteFileId ? files.findIndex((file) => file.id === draftNoteFileId) : -1;
+    const bounds = draftNoteFileId ? visibleBodyBoundsByFile.get(draftNoteFileId) : undefined;
+    const row = draftCardId
+      ? sectionGeometry[index]?.rowBoundsByStableKey.get(inlineNoteStableKey(draftCardId))
+      : undefined;
+    mountedDraftCardIdRef.current =
+      bounds && row && row.top + row.height > bounds.top && row.top < bounds.top + bounds.height
+        ? draftCardId
+        : null;
+  }, [draftNoteFileId, draftCardId, files, sectionGeometry, visibleBodyBoundsByFile]);
+
+  // Hold the draft past the resize render, until the retried scroll restoration below is over.
+  useLayoutEffect(() => {
+    const resized = previousDiffContentWidthRef.current !== diffContentWidth;
+    previousDiffContentWidthRef.current = diffContentWidth;
+    if (!resized || !draftCardId) return;
+    setDraftResizeSettling(true);
+    const timeout = setTimeout(() => setDraftResizeSettling(false), DRAFT_RESIZE_SETTLE_MS);
+    return () => {
+      clearTimeout(timeout);
+      setDraftResizeSettling(false);
+    };
+  }, [diffContentWidth, draftCardId]);
 
   const selectedFileIndex = selectedFileId
     ? files.findIndex((file) => file.id === selectedFileId)
@@ -2038,6 +2099,10 @@ export function DiffPane({
     const layoutChanged = previousLayoutRef.current !== layout;
     const explicitLayoutToggle = previousLayoutToggleRequestIdRef.current !== layoutToggleRequestId;
     const wrapChanged = previousWrapLinesRef.current !== wrapLines;
+    // A new width rewraps every line above an open draft, which would leave its editor offscreen.
+    const draftRewrapped =
+      wrapLines && draftNoteId !== null && previousAnchoredWidthRef.current !== diffContentWidth;
+    previousAnchoredWidthRef.current = diffContentWidth;
     const previousSectionMetrics = previousSectionGeometryRef.current;
     const previousFiles = previousFilesRef.current;
     const currentDraftNoteId = draftNoteId;
@@ -2134,7 +2199,11 @@ export function DiffPane({
       }
     }
 
-    if ((layoutChanged || wrapChanged) && previousSectionMetrics && previousFiles.length > 0) {
+    if (
+      (layoutChanged || wrapChanged || draftRewrapped) &&
+      previousSectionMetrics &&
+      previousFiles.length > 0
+    ) {
       const previousSectionHeaderHeights = buildInStreamFileHeaderHeights(previousFiles);
       const previousScrollTop =
         // Prefer the synchronously captured pre-toggle position so anchor restoration does not
@@ -2192,6 +2261,7 @@ export function DiffPane({
     previousSectionGeometryRef.current = sectionGeometry;
     previousFilesRef.current = files;
   }, [
+    diffContentWidth,
     draftNoteFileId,
     draftNoteId,
     fileGap,
@@ -2637,9 +2707,11 @@ export function DiffPane({
                 horizontalScrollbarOptions={{ visible: false }}
               >
                 <box
-                  // Remount the diff content when width/layout/wrap mode changes so viewport culling
+                  // Remount the diff content when wrap mode or tab width changes so viewport culling
                   // recomputes against the new row geometry, while the outer scrollbox keeps its state.
-                  key={`diff-content:${layout}:${wrapLines ? "wrap" : "nowrap"}:tabs-${tabWidth}:${width}`}
+                  // Width and layout stay out of the key: a terminal resize changes both, and a remount
+                  // would replace an open draft's editor, losing its cursor and keyboard focus.
+                  key={`diff-content:${wrapLines ? "wrap" : "nowrap"}:tabs-${tabWidth}`}
                   style={{ width: "100%", flexDirection: "column", overflow: "visible" }}
                 >
                   {fileRenderItems.map((item) => {
