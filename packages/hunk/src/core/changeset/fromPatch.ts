@@ -80,7 +80,9 @@ function collectLineMoveKinds(patchText: string): DiffLineMoveKinds[] {
   for (const rawLine of patchText.replaceAll("\r\n", "\n").split("\n")) {
     const plainLine = stripTerminalControl(rawLine);
 
-    if (plainLine.startsWith("diff --git ")) {
+    // Conflicted files start with a combined header and need a slot of their own too, or the
+    // marks of every later file land on the file before it.
+    if (/^diff --(?:git|cc|combined) /.test(plainLine)) {
       current = createFileMoveKinds();
       continue;
     }
