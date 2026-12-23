@@ -33,6 +33,25 @@ describe("live comment helpers", () => {
     expect(findDiffFileByPath([file], "missing.ts")).toBeUndefined();
   });
 
+  test("prefers the file at a path over a copy made from it", () => {
+    const copy = createTestDiffFile({
+      after: lines("one", "two"),
+      before: lines("one"),
+      id: "file:copy",
+      path: "src/a-copy.ts",
+      previousPath: "src/source.ts",
+    });
+    const source = createTestDiffFile({
+      after: lines("two"),
+      before: lines("one"),
+      id: "file:source",
+      path: "src/source.ts",
+    });
+
+    expect(findDiffFileByPath([copy, source], "src/source.ts")?.id).toBe("file:source");
+    expect(findDiffFileByPath([copy, source], "src/a-copy.ts")?.id).toBe("file:copy");
+  });
+
   test("maps old/new line numbers onto the covering hunk", () => {
     const file = createExampleDiffFile();
 
