@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { applyPatch, createTwoFilesPatch } from "diff";
-import { createFilePairPatch } from "./filePairPatch";
+import { createFilePairPatch, searchAnchored } from "./filePairPatch";
 
 /** Build the reference patch whose bytes the optimized search must reproduce. */
 function createTestReferencePatch(oldText: string, newText: string, context = 3) {
@@ -62,7 +62,25 @@ describe("createFilePairPatch", () => {
     }
   });
 
-  test("keeps shared lines and round-trips when a rewrite exceeds the exact search", () => {
+  test("shows only the edits when a file of repeated lines exceeds the exact search", () => {
+    const random = createTestRandom(7);
+    const oldLines = Array.from({ length: 40_000 }, () => `${random(256)},\n`);
+    const newLines = [...oldLines];
+    for (let edit = 0; edit < 3_000; edit += 1) {
+      newLines[random(newLines.length)] = `${random(256)},\n`;
+    }
+    const changed = newLines.filter((line, index) => line !== oldLines[index]).length;
+    const oldText = oldLines.join("");
+    const newText = newLines.join("");
+
+    const patch = createFilePairPatch("file.ts", oldText, newText, { context: 3 });
+    const added = patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line)).length;
+
+    expect(applyPatch(oldText, patch)).toBe(newText);
+    expect(added).toBeLessThanOrEqual(changed);
+  });
+
+  test("keeps shared lines when most of a file is rewritten", () => {
     const build = (side: string) =>
       Array.from({ length: 12_000 }, (_, index) =>
         index % 100 === 0 ? `section ${index}\n` : index % 7 === 0 ? "}\n" : `${side} ${index}\n`,
@@ -75,5 +93,34 @@ describe("createFilePairPatch", () => {
     expect(applyPatch(oldText, patch)).toBe(newText);
     expect(patch).toContain("\n section 6000\n");
     expect(patch).not.toContain("\n-section ");
+  });
+});
+
+describe("searchAnchored", () => {
+  test("rebuilds the new side from random input at every cut depth", () => {
+    for (let seed = 1; seed <= 6_000; seed += 1) {
+      const random = createTestRandom(seed);
+      const alphabet = 1 + random(20);
+      const side = () => Int32Array.from({ length: random(60) }, () => random(alphabet));
+      const oldIds = side();
+      const newIds = side();
+      const rebuilt: number[] = [];
+      let oldAt = 0;
+      let newAt = 0;
+
+      for (const { op, count } of searchAnchored(oldIds, newIds, [1, 2, 5, 1_024][seed % 4])) {
+        if (op === "equal") {
+          rebuilt.push(...oldIds.subarray(oldAt, oldAt + count));
+        } else if (op === "insert") {
+          rebuilt.push(...newIds.subarray(newAt, newAt + count));
+        }
+        oldAt += op === "insert" ? 0 : count;
+        newAt += op === "delete" ? 0 : count;
+      }
+
+      if (oldAt !== oldIds.length || rebuilt.join() !== newIds.join()) {
+        throw new Error(`Seed ${seed} does not rebuild the new side`);
+      }
+    }
   });
 });

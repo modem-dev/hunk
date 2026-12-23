@@ -455,6 +455,35 @@ describe("loadAppBootstrap", () => {
     );
   });
 
+  test.each([
+    "src/a\tb.ts",
+    "a\nb.ts",
+    "a\rb.ts",
+    '"quoted".ts',
+    "back\\slash.ts",
+    "a b.ts",
+    "é.ts",
+  ])("keeps the exact file-pair path %j", async (path) => {
+    const dir = mkdtempSync(join(tmpdir(), "hunk-pair-path-"));
+    tempDirs.push(dir);
+    const left = join(dir, "before.ts");
+    const right = join(dir, "after.ts");
+    writeFileSync(left, "const value = 1;\n");
+    writeFileSync(right, "const value = 2;\n");
+
+    // Difftool passes the path as text, so names Windows cannot store are covered everywhere.
+    const bootstrap = await loadAppBootstrap({
+      kind: "difftool",
+      left,
+      right,
+      path,
+      options: { mode: "auto" },
+    });
+
+    expect(bootstrap.changeset.files[0]?.path).toBe(path);
+    expect(bootstrap.changeset.files[0]?.language).toBe("typescript");
+  });
+
   test("skips binary file-pair diffs instead of reading their contents", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-binary-diff-"));
     tempDirs.push(dir);

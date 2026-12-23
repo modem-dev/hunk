@@ -3,11 +3,12 @@
  *
  * Direct file comparisons and `git difftool` launches diff here; VCS reviews arrive as patch text
  * and never do. The search is jsdiff's forward Myers walk, with the same tie-breaks and edge
- * pruning, over interned line ids and typed arrays instead of strings and linked objects. The
- * patch is therefore byte-identical to jsdiff's `createTwoFilesPatch` until a rewrite exceeds
- * `EXACT_SEARCH_CELLS`. Past that, unique lines anchor a bounded diff that is still a correct
- * patch but may group changes differently.
+ * pruning, over interned line ids and typed arrays instead of strings and linked objects. Its
+ * hunks are therefore byte-identical to jsdiff's until a rewrite exceeds `EXACT_SEARCH_CELLS`.
+ * Past that, lines unique to both sides anchor a bounded two-ended search. The patch is still
+ * correct and close to minimal, but may group changes differently.
  */
+import { escapeUntrackedPatchPath } from "../../lib/patchPath";
 
 type LineOp = "equal" | "insert" | "delete";
 
@@ -16,16 +17,17 @@ interface LineRun {
   count: number;
 }
 
-/** Search steps kept for backtracking; each is four bytes, so this caps the trace at 64 MB. */
+/** Trace entries the exact search may keep; at four bytes each, this caps the trace at 64 MB. */
 const EXACT_SEARCH_CELLS = 16_000_000;
 
-/** Search steps shared by every gap between anchors once the exact search has given up. */
-const ANCHORED_SEARCH_CELLS = 4_000_000;
+/** Bookkeeping entries stored after each trace row: its first diagonal and its cell count. */
+const TRACE_ROW_FOOTER = 2;
 
-/** Nested anchor passes allowed before a gap is searched directly. */
-const MAX_ANCHOR_DEPTH = 32;
+/** Edits the two-ended search explores from each end before it settles for the best split so far. */
+const SPLIT_SEARCH_EDITS = 1_024;
 
 const UNREACHED = -1;
+const UNREACHED_BACKWARD = 0x7fffffff;
 
 /** Split text into lines that keep their newline, so a missing final newline stays visible. */
 function splitLines(text: string) {
@@ -96,26 +98,14 @@ function pushRun(runs: LineRun[], op: LineOp, count: number) {
   }
 }
 
-/** Replace every old line with every new line. */
-function replaceAll(oldCount: number, newCount: number) {
-  const runs: LineRun[] = [];
-  pushRun(runs, "delete", oldCount);
-  pushRun(runs, "insert", newCount);
-  return runs;
-}
-
 /**
- * Find the shortest edit script, or return null once the search outgrows `budget.cells`.
+ * Find the shortest edit script, or return null once its trace outgrows `EXACT_SEARCH_CELLS`.
  *
  * Diagonal `k` is `old consumed - new consumed`. Each trace cell stores where its edit landed on
  * the old side: `oldAt + 1` for an insertion, `-oldAt - 1` for a deletion, with `oldAt` counted
  * before the matching lines that follow.
  */
-function searchExact(
-  oldIds: Int32Array,
-  newIds: Int32Array,
-  budget: { cells: number },
-): LineRun[] | null {
+function searchExact(oldIds: Int32Array, newIds: Int32Array): LineRun[] | null {
   const oldCount = oldIds.length;
   const newCount = newIds.length;
 
@@ -135,8 +125,8 @@ function searchExact(
   // A diagonal that reached an edge of the edit graph makes those beyond it pointless.
   let minDiagonal = -Infinity;
   let maxDiagonal = Infinity;
-  const trace: Int32Array[] = [];
-  const traceStarts: number[] = [];
+  let trace = new Int32Array(4_096);
+  let rowStart = 0;
 
   for (let edits = 1; edits <= oldCount + newCount; edits += 1) {
     if (edits + 1 >= origin) {
@@ -149,14 +139,20 @@ function searchExact(
 
     const first = Math.max(minDiagonal, -edits);
     const cells = ((Math.min(maxDiagonal, edits) - first) >> 1) + 1;
-    budget.cells -= cells;
-    if (budget.cells < 0) {
+    const rowEnd = rowStart + cells + TRACE_ROW_FOOTER;
+    if (rowEnd > EXACT_SEARCH_CELLS) {
       return null;
     }
 
-    const row = new Int32Array(cells);
-    trace.push(row);
-    traceStarts.push(first);
+    if (rowEnd > trace.length) {
+      const grown = new Int32Array(
+        Math.min(EXACT_SEARCH_CELLS, Math.max(trace.length * 2, rowEnd)),
+      );
+      grown.set(trace);
+      trace = grown;
+    }
+    trace[rowEnd - 2] = first;
+    trace[rowEnd - 1] = cells;
 
     // `maxDiagonal` can shrink during the walk, so the bound is read on every step.
     for (let diagonal = first; diagonal <= Math.min(maxDiagonal, edits); diagonal += 2) {
@@ -175,7 +171,7 @@ function searchExact(
 
       const inserts = !canDelete || (canInsert && beforeDelete < beforeInsert);
       let oldAt = inserts ? beforeInsert : beforeDelete + 1;
-      row[(diagonal - first) >> 1] = inserts ? oldAt + 1 : -oldAt - 1;
+      trace[rowStart + ((diagonal - first) >> 1)] = inserts ? oldAt + 1 : -oldAt - 1;
 
       let newAt = oldAt - diagonal;
       while (oldAt < oldCount && newAt < newCount && oldIds[oldAt] === newIds[newAt]) {
@@ -184,7 +180,7 @@ function searchExact(
       }
 
       if (oldAt >= oldCount && newAt >= newCount) {
-        return backtrack(trace, traceStarts, diagonal, oldCount);
+        return backtrack(trace, rowEnd, diagonal, oldCount);
       }
 
       furthest[slot] = oldAt;
@@ -195,24 +191,24 @@ function searchExact(
         minDiagonal = Math.max(minDiagonal, diagonal + 1);
       }
     }
+
+    rowStart = rowEnd;
   }
 
   return null;
 }
 
 /** Follow the trace back from the end of both files and return its runs in file order. */
-function backtrack(
-  trace: Int32Array[],
-  traceStarts: number[],
-  finalDiagonal: number,
-  oldCount: number,
-) {
+function backtrack(trace: Int32Array, traceEnd: number, finalDiagonal: number, oldCount: number) {
   const runs: LineRun[] = [];
   let diagonal = finalDiagonal;
   let oldAt = oldCount;
+  let rowEnd = traceEnd;
 
-  for (let index = trace.length - 1; index >= 0; index -= 1) {
-    const cell = trace[index]![(diagonal - traceStarts[index]!) >> 1]!;
+  while (rowEnd > 0) {
+    const first = trace[rowEnd - 2]!;
+    const rowStart = rowEnd - TRACE_ROW_FOOTER - trace[rowEnd - 1]!;
+    const cell = trace[rowStart + ((diagonal - first) >> 1)]!;
     if (cell > 0) {
       const landed = cell - 1;
       pushRun(runs, "equal", oldAt - landed);
@@ -226,6 +222,7 @@ function backtrack(
       oldAt = landed - 1;
       diagonal -= 1;
     }
+    rowEnd = rowStart;
   }
 
   pushRun(runs, "equal", oldAt);
@@ -278,87 +275,269 @@ function findAnchors(oldIds: Int32Array, newIds: Int32Array) {
   return anchors.reverse();
 }
 
-/** Diff a pair too different for the exact search by splitting it at lines unique to both sides. */
-function searchAnchored(
+/** One rectangle of the edit graph: the old and new line ranges still to be compared. */
+interface Box {
+  oldStart: number;
+  oldEnd: number;
+  newStart: number;
+  newEnd: number;
+}
+
+/** Furthest old position per diagonal, walking from the start and from the end of a box. */
+interface SplitFrontiers {
+  forward: Int32Array;
+  backward: Int32Array;
+}
+
+/**
+ * Pick a point where a box with differing first and last lines can be cut in two.
+ *
+ * Myers walks run from both ends and normally meet on a shortest path. After `maxEdits` steps, the
+ * walk that covered more lines supplies the cut instead, so every call makes progress in bounded
+ * edits. Diagonals are `old - new` in file coordinates, offset to stay positive.
+ */
+function findSplit(
   oldIds: Int32Array,
   newIds: Int32Array,
-  budget: { cells: number },
-  depth = 0,
-): LineRun[] {
-  const shorter = Math.min(oldIds.length, newIds.length);
-  let prefix = 0;
-  while (prefix < shorter && oldIds[prefix] === newIds[prefix]) {
-    prefix += 1;
-  }
+  { oldStart, oldEnd, newStart, newEnd }: Box,
+  { forward, backward }: SplitFrontiers,
+  maxEdits: number,
+) {
+  const origin = newIds.length + 1;
+  const lowest = oldStart - newEnd;
+  const highest = oldEnd - newStart;
+  const forwardCenter = oldStart - newStart;
+  const backwardCenter = oldEnd - newEnd;
+  const forwardMeets = (forwardCenter - backwardCenter) % 2 !== 0;
+  let forwardLow = forwardCenter;
+  let forwardHigh = forwardCenter;
+  let backwardLow = backwardCenter;
+  let backwardHigh = backwardCenter;
+  forward[origin + forwardCenter] = oldStart;
+  backward[origin + backwardCenter] = oldEnd;
 
-  let suffix = 0;
-  while (
-    suffix < shorter - prefix &&
-    oldIds[oldIds.length - 1 - suffix] === newIds[newIds.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
+  for (let edits = 1; ; edits += 1) {
+    // Widen by one diagonal per side, or step back in at the edge to keep the parity.
+    if (forwardLow > lowest) {
+      forwardLow -= 1;
+      forward[origin + forwardLow - 1] = UNREACHED;
+    } else {
+      forwardLow += 1;
+    }
+    if (forwardHigh < highest) {
+      forwardHigh += 1;
+      forward[origin + forwardHigh + 1] = UNREACHED;
+    } else {
+      forwardHigh -= 1;
+    }
 
-  const oldMiddle = oldIds.subarray(prefix, oldIds.length - suffix);
-  const newMiddle = newIds.subarray(prefix, newIds.length - suffix);
+    for (let diagonal = forwardHigh; diagonal >= forwardLow; diagonal -= 2) {
+      const slot = origin + diagonal;
+      let oldAt = Math.max(forward[slot - 1]! + 1, forward[slot + 1]!);
+      let newAt = oldAt - diagonal;
+      while (oldAt < oldEnd && newAt < newEnd && oldIds[oldAt] === newIds[newAt]) {
+        oldAt += 1;
+        newAt += 1;
+      }
+
+      forward[slot] = oldAt;
+      if (
+        forwardMeets &&
+        diagonal >= backwardLow &&
+        diagonal <= backwardHigh &&
+        backward[slot]! <= oldAt
+      ) {
+        return { oldAt, newAt };
+      }
+    }
+
+    if (backwardLow > lowest) {
+      backwardLow -= 1;
+      backward[origin + backwardLow - 1] = UNREACHED_BACKWARD;
+    } else {
+      backwardLow += 1;
+    }
+    if (backwardHigh < highest) {
+      backwardHigh += 1;
+      backward[origin + backwardHigh + 1] = UNREACHED_BACKWARD;
+    } else {
+      backwardHigh -= 1;
+    }
+
+    for (let diagonal = backwardHigh; diagonal >= backwardLow; diagonal -= 2) {
+      const slot = origin + diagonal;
+      let oldAt = Math.min(backward[slot - 1]!, backward[slot + 1]! - 1);
+      let newAt = oldAt - diagonal;
+      while (oldAt > oldStart && newAt > newStart && oldIds[oldAt - 1] === newIds[newAt - 1]) {
+        oldAt -= 1;
+        newAt -= 1;
+      }
+
+      backward[slot] = oldAt;
+      if (
+        !forwardMeets &&
+        diagonal >= forwardLow &&
+        diagonal <= forwardHigh &&
+        oldAt <= forward[slot]!
+      ) {
+        return { oldAt, newAt };
+      }
+    }
+
+    if (edits < maxEdits) {
+      continue;
+    }
+
+    // A walk can step one line past the box edge, so clamp each candidate back onto it.
+    let best = { oldAt: oldStart, newAt: newStart };
+    let covered = 0;
+    for (let diagonal = forwardLow; diagonal <= forwardHigh; diagonal += 2) {
+      const oldAt = Math.min(forward[origin + diagonal]!, oldEnd, newEnd + diagonal);
+      const newAt = oldAt - diagonal;
+      const lines = oldAt - oldStart + (newAt - newStart);
+      if (lines > covered) {
+        covered = lines;
+        best = { oldAt, newAt };
+      }
+    }
+    for (let diagonal = backwardLow; diagonal <= backwardHigh; diagonal += 2) {
+      const oldAt = Math.max(backward[origin + diagonal]!, oldStart, newStart + diagonal);
+      const newAt = oldAt - diagonal;
+      const lines = oldEnd - oldAt + (newEnd - newAt);
+      if (lines > covered) {
+        covered = lines;
+        best = { oldAt, newAt };
+      }
+    }
+    return best;
+  }
+}
+
+/** Diff one gap between anchors in linear memory by cutting it into ever smaller boxes. */
+function searchBounded(oldIds: Int32Array, newIds: Int32Array, maxEdits: number): LineRun[] {
   const runs: LineRun[] = [];
-  pushRun(runs, "equal", prefix);
+  const diagonals = oldIds.length + newIds.length + 3;
+  const frontiers: SplitFrontiers = {
+    forward: new Int32Array(diagonals),
+    backward: new Int32Array(diagonals),
+  };
+  // An explicit stack, last box first, because a long gap can need many cuts.
+  const pending: Array<Box | { equal: number }> = [
+    { oldStart: 0, oldEnd: oldIds.length, newStart: 0, newEnd: newIds.length },
+  ];
 
-  const anchors =
-    oldMiddle.length > 0 && newMiddle.length > 0 && depth < MAX_ANCHOR_DEPTH
-      ? findAnchors(oldMiddle, newMiddle)
-      : [];
-
-  if (anchors.length > 0) {
-    let oldAt = 0;
-    let newAt = 0;
-    for (const anchor of [...anchors, { oldAt: oldMiddle.length, newAt: newMiddle.length }]) {
-      const gap = searchAnchored(
-        oldMiddle.subarray(oldAt, anchor.oldAt),
-        newMiddle.subarray(newAt, anchor.newAt),
-        budget,
-        depth + 1,
-      );
-      for (const run of gap) {
-        pushRun(runs, run.op, run.count);
-      }
-
-      if (anchor.oldAt < oldMiddle.length) {
-        pushRun(runs, "equal", 1);
-      }
-      oldAt = anchor.oldAt + 1;
-      newAt = anchor.newAt + 1;
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    if ("equal" in next) {
+      pushRun(runs, "equal", next.equal);
+      continue;
     }
-  } else {
-    const middle =
-      oldMiddle.length > 0 && newMiddle.length > 0 && budget.cells > 0
-        ? searchExact(oldMiddle, newMiddle, budget)
-        : null;
-    for (const run of middle ?? replaceAll(oldMiddle.length, newMiddle.length)) {
-      pushRun(runs, run.op, run.count);
+
+    let { oldStart, oldEnd, newStart, newEnd } = next;
+    const prefixStart = oldStart;
+    while (oldStart < oldEnd && newStart < newEnd && oldIds[oldStart] === newIds[newStart]) {
+      oldStart += 1;
+      newStart += 1;
     }
+    pushRun(runs, "equal", oldStart - prefixStart);
+
+    const suffixEnd = oldEnd;
+    while (oldStart < oldEnd && newStart < newEnd && oldIds[oldEnd - 1] === newIds[newEnd - 1]) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    pending.push({ equal: suffixEnd - oldEnd });
+
+    if (oldStart === oldEnd || newStart === newEnd) {
+      pushRun(runs, "delete", oldEnd - oldStart);
+      pushRun(runs, "insert", newEnd - newStart);
+      continue;
+    }
+
+    const box = { oldStart, oldEnd, newStart, newEnd };
+    const { oldAt, newAt } = findSplit(oldIds, newIds, box, frontiers, maxEdits);
+    pending.push({ oldStart: oldAt, oldEnd, newStart: newAt, newEnd });
+    pending.push({ oldStart, oldEnd: oldAt, newStart, newEnd: newAt });
   }
 
-  pushRun(runs, "equal", suffix);
   return runs;
+}
+
+/** Put the deletions of every change before its insertions. */
+function orderChanges(runs: LineRun[]) {
+  const ordered: LineRun[] = [];
+  let deleted = 0;
+  let inserted = 0;
+  for (const { op, count } of [...runs, { op: "equal" as const, count: 0 }]) {
+    if (op === "delete") {
+      deleted += count;
+    } else if (op === "insert") {
+      inserted += count;
+    } else {
+      pushRun(ordered, "delete", deleted);
+      pushRun(ordered, "insert", inserted);
+      pushRun(ordered, "equal", count);
+      deleted = 0;
+      inserted = 0;
+    }
+  }
+  return ordered;
+}
+
+/**
+ * Diff line ids too different for the exact search.
+ *
+ * Exported so tests can force early cuts with a small `maxEdits`.
+ */
+export function searchAnchored(
+  oldIds: Int32Array,
+  newIds: Int32Array,
+  maxEdits = SPLIT_SEARCH_EDITS,
+): LineRun[] {
+  const runs: LineRun[] = [];
+  let oldAt = 0;
+  let newAt = 0;
+  const end = { oldAt: oldIds.length, newAt: newIds.length };
+  for (const anchor of [...findAnchors(oldIds, newIds), end]) {
+    // Copied rather than viewed so the search always runs on one array kind.
+    const oldGap = oldIds.slice(oldAt, anchor.oldAt);
+    const newGap = newIds.slice(newAt, anchor.newAt);
+    for (const { op, count } of searchBounded(oldGap, newGap, maxEdits)) {
+      pushRun(runs, op, count);
+    }
+
+    if (anchor !== end) {
+      pushRun(runs, "equal", 1);
+    }
+    oldAt = anchor.oldAt + 1;
+    newAt = anchor.newAt + 1;
+  }
+
+  return orderChanges(runs);
 }
 
 /** Choose the cheapest search that answers for this pair of files. */
 function diffLines(oldLines: string[], newLines: string[]) {
   const { oldIds, newIds, hasSharedLine } = internLines(oldLines, newLines);
   if (!hasSharedLine) {
-    return replaceAll(oldLines.length, newLines.length);
+    const runs: LineRun[] = [];
+    pushRun(runs, "delete", oldLines.length);
+    pushRun(runs, "insert", newLines.length);
+    return runs;
   }
 
-  return (
-    searchExact(oldIds, newIds, { cells: EXACT_SEARCH_CELLS }) ??
-    searchAnchored(oldIds, newIds, { cells: ANCHORED_SEARCH_CELLS })
-  );
+  return searchExact(oldIds, newIds) ?? searchAnchored(oldIds, newIds);
 }
 
 /** Format one side of a hunk range; an empty side names the line before it. */
 function formatRange(start: number, count: number) {
   return `${count === 0 ? start : start + 1},${count}`;
+}
+
+/** Quote a path that a patch header cannot carry as is; parsers decode a leading quote. */
+function formatHeaderPath(path: string) {
+  return /^"|[\t\r\n]/.test(path)
+    ? `"${escapeUntrackedPatchPath(path).replaceAll('"', '\\"')}"`
+    : path;
 }
 
 /** Create the unified patch that turns `oldText` into `newText`, both shown under `path`. */
@@ -372,11 +551,12 @@ export function createFilePairPatch(
   const newLines = splitLines(newText);
   const runs = diffLines(oldLines, newLines);
 
+  const headerPath = formatHeaderPath(path);
   const output = [
-    `Index: ${path}\n`,
+    `Index: ${headerPath}\n`,
     "===================================================================\n",
-    `--- ${path}\t\n`,
-    `+++ ${path}\t\n`,
+    `--- ${headerPath}\t\n`,
+    `+++ ${headerPath}\t\n`,
   ];
   let body: string[] = [];
   let hunkStart: { oldAt: number; newAt: number } | null = null;
