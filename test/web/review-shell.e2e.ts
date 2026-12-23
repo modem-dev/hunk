@@ -696,6 +696,17 @@ test("phone widths show refresh progress, shortcuts, and a bar that fits once al
   release();
   await expect(button.locator(".view-busy")).toHaveCount(0);
 
+  // The shortcut starts a refresh with its own row focused; the keyboard stays in the menu.
+  await button.click();
+  await refresh.focus();
+  const requested = page.waitForRequest("**/refresh");
+  await page.keyboard.press("r");
+  await requested;
+  await expect(button.locator(".view-busy")).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+
   const state = (await review!.readApi("state")).state as { files: { key: string }[] };
   for (const file of state.files) {
     await review!.postAction({ type: "files/set-viewed", fileKey: file.key, viewed: true });

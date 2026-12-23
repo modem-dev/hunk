@@ -171,10 +171,12 @@ export function ViewMenu(props: ViewMenuProps) {
   }, [open]);
 
   // A resize can hide the focused row. The browser then drops focus to the page, where the menu's
-  // keys no longer reach it.
+  // keys no longer reach it. A page that embeds the review can resize its frame while the reader
+  // types outside it, so focus is only repaired while the review has it.
   useEffect(() => {
     if (!open) return;
     const onResize = () => {
+      if (!document.hasFocus()) return;
       const active = document.activeElement;
       const lost = active === null || active === document.body;
       const hiddenRow =
@@ -296,8 +298,12 @@ export function ViewMenu(props: ViewMenuProps) {
               role="menuitem"
               className="menu-row"
               tabIndex={-1}
-              disabled={props.refreshing || props.sessionEnded}
+              disabled={props.sessionEnded}
+              // Not `disabled`: `r` starts a refresh with this row focused, and disabling the
+              // focused row would drop the keyboard out of the menu.
+              aria-disabled={props.refreshing || undefined}
               onClick={() => {
+                if (props.refreshing) return;
                 setOpen(false);
                 focusButton();
                 props.onRefresh();

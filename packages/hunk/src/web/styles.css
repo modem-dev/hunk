@@ -433,7 +433,7 @@ body {
   cursor: pointer;
 }
 
-.menu-row:hover:not(:disabled),
+.menu-row:hover:not(:disabled, [aria-disabled="true"]),
 .menu-row:focus-visible {
   background: var(--hunk-panel-alt);
 }
@@ -442,7 +442,7 @@ body {
   outline-offset: -2px;
 }
 
-.menu-row:disabled {
+.menu-row:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--hunk-muted);
 }
