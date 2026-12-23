@@ -27,6 +27,7 @@ import {
   type ReviewResourceDescriptor,
 } from "../../core/review/resources";
 import type { ReviewDocument, ReviewFile, ReviewSide } from "../../core/review/types";
+import type { FileByteFetcher } from "../../core/changeset/fileSource";
 import type { DiffFile } from "../../core/changeset/model";
 
 export interface ReviewPublication {
@@ -54,19 +55,17 @@ export interface ReviewPublication {
  * only when the file has expandable source behind it, and only for the side that fills its
  * gaps: offering the other side would advertise a read no gap in this file can use.
  */
-/** The sides a file's change kind has bytes for. */
-function bytesSides(file: ReviewFile): ReviewSide[] {
-  return file.changeKind === "new"
-    ? ["new"]
-    : file.changeKind === "deleted"
-      ? ["old"]
-      : ["old", "new"];
+/** The sides a file has bytes for: those its change kind has, less any its fetcher rules out. */
+function bytesSides(file: ReviewFile, fetcher: FileByteFetcher): ReviewSide[] {
+  const sides: ReviewSide[] =
+    file.changeKind === "new" ? ["new"] : file.changeKind === "deleted" ? ["old"] : ["old", "new"];
+  return sides.filter((side) => fetcher.sides?.includes(side) ?? true);
 }
 
 function fileResources(
   file: ReviewFile,
   generation: string,
-  hasBytes: boolean,
+  byteFetcher: FileByteFetcher | undefined,
 ): ReviewResourceDescriptor[] {
   const base = { generation, fileKey: file.key };
   const resources: ReviewResourceDescriptor[] = [
@@ -95,8 +94,8 @@ function fileResources(
       sourceIdentity: file.sourceIdentity,
     });
   }
-  if (hasBytes) {
-    for (const side of bytesSides(file)) {
+  if (byteFetcher) {
+    for (const side of bytesSides(file, byteFetcher)) {
       resources.push({
         ...base,
         id: reviewResourceId({ kind: "bytes", fileKey: file.key, side }),
@@ -128,7 +127,7 @@ export function buildReviewPublication({
     document,
     manifest: buildReviewContentManifest(document),
     resources: document.files.flatMap((file, index) =>
-      fileResources(file, generation, files[index]?.byteFetcher !== undefined),
+      fileResources(file, generation, files[index]?.byteFetcher),
     ),
     diffFilesByKey: new Map(
       document.files.flatMap((file, index) => {

@@ -61,3 +61,15 @@ test("shows a complete file and takes notes on its lines", async ({ page }) => {
   await expect(page.getByText("A note on an unchanged line").first()).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("shows an image once and does not call it added", async ({ page }) => {
+  review = await startTestWebReview("--open=website/scripts/assets/pointer.png");
+  await page.goto(review.url);
+
+  const preview = page.getByTestId("image-preview");
+  await expect(preview.locator("img")).toHaveCount(1);
+  await expect(preview.locator("figcaption")).toHaveText(/^\d+ × \d+ · /);
+  await expect(
+    page.locator("section[data-file-key]").getByText("new", { exact: false }),
+  ).toHaveCount(0);
+});

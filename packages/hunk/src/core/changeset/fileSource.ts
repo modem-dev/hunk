@@ -62,6 +62,8 @@ export interface FileSourceFetcher {
  * highlighting) treat images as readable documents.
  */
 export interface FileByteFetcher {
+  /** The sides that have bytes at all; absent leaves that to the file's change kind. */
+  readonly sides?: readonly FileSourceSide[];
   /**
    * Returns the side's exact bytes, or `null` when the side is unreachable or over the byte
    * ceiling. Built-in fetchers resolve `null` instead of rejecting.
@@ -168,6 +170,7 @@ export function createFileByteFetcher(
   const cache = new Map<FileSourceSide, Promise<Uint8Array | null>>();
 
   return {
+    sides: (["old", "new"] as const).filter((side) => specs[side].kind !== "none"),
     getBytes(side) {
       let read = cache.get(side);
       if (!read) {
