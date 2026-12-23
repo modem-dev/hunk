@@ -2908,7 +2908,10 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
         "file or directory",
         ".",
       );
-      if (rest.includes("--help") || rest.includes("-h")) {
+      // Past `--`, a token names the file even when it looks like a flag.
+      const separator = reviewRest.indexOf("--");
+      const flagTokens = separator < 0 ? reviewRest : reviewRest.slice(0, separator);
+      if (flagTokens.includes("--help") || flagTokens.includes("-h")) {
         return { kind: "help", text: `${command.helpInformation().trimEnd()}\n` };
       }
       let path = ".";
@@ -2919,7 +2922,7 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
       });
       await parseStandaloneCommand(command, reviewRest);
       const line = options.line as number | undefined;
-      const webOnlyFlag = options.web ? undefined : reviewRest.find(isWebOnlyOpenFlag);
+      const webOnlyFlag = options.web ? undefined : flagTokens.find(isWebOnlyOpenFlag);
       if (webOnlyFlag) {
         throw new HunkUserError(
           `\`${webOnlyFlag.split("=")[0]}\` only applies to \`hunk open --web\`.`,

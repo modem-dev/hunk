@@ -59,6 +59,22 @@ describe("hunk open --web", () => {
     }
   });
 
+  test("reads a flag-like name after -- as the file", async () => {
+    for (const name of ["--watch", "--line=3", "--no-extensions", "--help", "--web"]) {
+      const input = await parseCli(["bun", "hunk", "open", "--", name]);
+      expect(input).toMatchObject({ kind: "open", path: name });
+      expect(input).not.toMatchObject({ options: { web: true } });
+      expect(await parseCli(["bun", "hunk", "open", "--web", "--", name])).toMatchObject({
+        kind: "open",
+        path: name,
+        options: { web: true, watch: undefined, extensions: undefined },
+      });
+    }
+    await expect(parseCli(["bun", "hunk", "open", "--watch", "--", "a.ts"])).rejects.toThrow(
+      "--web",
+    );
+  });
+
   test("names a file by its path from the working directory, or by its name outside it", async () => {
     const path = join(directory, "src", "example.ts");
 
