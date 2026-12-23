@@ -462,6 +462,9 @@ describe("loadAppBootstrap", () => {
     '"quoted".ts',
     "back\\slash.ts",
     "a b.ts",
+    " spaced.ts",
+    "\u00a0nbsp.ts",
+    "\ufeffbom.ts",
     "é.ts",
   ])("keeps the exact file-pair path %j", async (path) => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-pair-path-"));

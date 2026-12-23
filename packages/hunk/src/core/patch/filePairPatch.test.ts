@@ -80,6 +80,25 @@ describe("createFilePairPatch", () => {
     expect(added).toBeLessThanOrEqual(changed);
   });
 
+  test("keeps the unchanged lines between two rewritten blocks of a repetitive file", () => {
+    const random = createTestRandom(7);
+    const oldLines = Array.from({ length: 40_000 }, () => `${random(256)}\n`);
+    const newLines = [...oldLines];
+    for (const start of [5_000, 30_000]) {
+      for (let index = start; index < start + 3_000; index += 1) {
+        newLines[index] = `new ${random(256)}\n`;
+      }
+    }
+    const oldText = oldLines.join("");
+    const newText = newLines.join("");
+
+    const patch = createFilePairPatch("file.ts", oldText, newText, { context: 3 });
+    const added = patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line)).length;
+
+    expect(applyPatch(oldText, patch)).toBe(newText);
+    expect(added).toBeLessThan(6_500);
+  });
+
   test("keeps shared lines when most of a file is rewritten", () => {
     const build = (side: string) =>
       Array.from({ length: 12_000 }, (_, index) =>

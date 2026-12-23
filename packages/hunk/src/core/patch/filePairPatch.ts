@@ -388,15 +388,20 @@ function findSplit(
       continue;
     }
 
-    // A walk can step one line past the box edge, so clamp each candidate back onto it.
+    // A walk can step one line past the box edge, so clamp each candidate back onto it. Where
+    // nothing matches, every diagonal covers the same lines; the one nearest the walk's own center
+    // then advances both files evenly instead of drifting past lines they still share.
     let best = { oldAt: oldStart, newAt: newStart };
     let covered = 0;
+    let drift = 0;
     for (let diagonal = forwardLow; diagonal <= forwardHigh; diagonal += 2) {
       const oldAt = Math.min(forward[origin + diagonal]!, oldEnd, newEnd + diagonal);
       const newAt = oldAt - diagonal;
       const lines = oldAt - oldStart + (newAt - newStart);
-      if (lines > covered) {
+      const distance = Math.abs(diagonal - forwardCenter);
+      if (lines > covered || (lines === covered && distance < drift)) {
         covered = lines;
+        drift = distance;
         best = { oldAt, newAt };
       }
     }
@@ -404,8 +409,10 @@ function findSplit(
       const oldAt = Math.max(backward[origin + diagonal]!, oldStart, newStart + diagonal);
       const newAt = oldAt - diagonal;
       const lines = oldEnd - oldAt + (newEnd - newAt);
-      if (lines > covered) {
+      const distance = Math.abs(diagonal - backwardCenter);
+      if (lines > covered || (lines === covered && distance < drift)) {
         covered = lines;
+        drift = distance;
         best = { oldAt, newAt };
       }
     }
@@ -533,9 +540,9 @@ function formatRange(start: number, count: number) {
   return `${count === 0 ? start : start + 1},${count}`;
 }
 
-/** Quote a path that a patch header cannot carry as is; parsers decode a leading quote. */
+/** Quote a path that parsers would otherwise cut short, trim, or decode as already quoted. */
 function formatHeaderPath(path: string) {
-  return /^"|[\t\r\n]/.test(path)
+  return path !== path.trim() || /^"|[\t\r\n]/.test(path)
     ? `"${escapeUntrackedPatchPath(path).replaceAll('"', '\\"')}"`
     : path;
 }
