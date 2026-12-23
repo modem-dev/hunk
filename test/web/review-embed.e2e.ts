@@ -3,6 +3,7 @@
  *
  * The page refuses every frame by default. A daemon started with `HUNK_REVIEW_FRAME_ORIGINS`
  * serves it to the named loopback origin, where it loads its review, and still refuses others.
+ * Resizing the frame leaves the keyboard with the page around it.
  */
 import { createServer, type Server } from "node:http";
 import { expect, test, type Page } from "@playwright/test";
@@ -68,4 +69,41 @@ test("no page can frame a review by default", async ({ page }) => {
   const frame = await embedTestReview(page, host, review.url);
   await refused;
   await expect(frame.locator("#root")).toHaveCount(0);
+});
+
+// Intent: dragging a pane wider while typing beside it must not send the typing into the review.
+test("resizing the frame with the View menu open leaves focus in the page around it", async ({
+  page,
+}) => {
+  const host = await startTestHostPage();
+  review = await startTestWebReview(PATCH_FIXTURE, { env: { HUNK_REVIEW_FRAME_ORIGINS: host } });
+  const frame = await embedTestReview(page, host, review.url);
+  const resizeFrame = (width: number) =>
+    page.locator("iframe").evaluate((element, value) => {
+      element.style.width = `${value}px`;
+      element.style.height = "500px";
+    }, width);
+  await page.evaluate(() => document.body.prepend(document.createElement("textarea")));
+  await resizeFrame(390);
+  await expect(frame.getByText("Connected")).toBeAttached();
+
+  await frame.getByTestId("view-menu-button").click();
+  await expect(frame.getByRole("menuitemradio", { name: "Auto" })).toBeFocused();
+  await page.locator("textarea").click();
+  await page.keyboard.type("hello ");
+
+  // Typing goes on only once the review has handled the resize, or this would pass regardless.
+  const inner = page.frames().find((candidate) => candidate.url().startsWith(review!.origin))!;
+  await inner.evaluate(() => {
+    window.addEventListener("resize", () =>
+      requestAnimationFrame(() => (document.body.dataset.testResized = "true")),
+    );
+  });
+  await resizeFrame(900);
+  await expect(frame.locator("body")).toHaveAttribute("data-test-resized", "true");
+  await expect(frame.getByRole("menuitemradio", { name: "Auto" })).toBeHidden();
+  await page.keyboard.type("world");
+
+  await expect(page.locator("textarea")).toHaveValue("hello world");
+  await expect(page.locator("textarea")).toBeFocused();
 });
