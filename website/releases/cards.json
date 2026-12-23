@@ -3,9 +3,16 @@
     "slug": "index",
     "title": "Changelog",
     "tagline": "Every Hunk release, grouped by minor series.",
-    "meta": "26 release series · March 2026 – December 2026",
-    "chips": ["0.26", "0.25", "0.24", "0.23", "0.22", "…"],
-    "alt": "Hunk changelog — 26 release series · March 2026 – December 2026"
+    "meta": "27 release series · March 2026 – December 2026",
+    "chips": ["0.27", "0.26", "0.25", "0.24", "0.23", "…"],
+    "alt": "Hunk changelog — 27 release series · March 2026 – December 2026"
+  },
+  {
+    "slug": "0.27",
+    "title": "Hunk 0.27",
+    "tagline": "Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and…",
+    "meta": "Prerelease · December 23, 2026 · 1 release · 17 changes",
+    "alt": "Hunk 0.27 release notes — Prerelease · December 23, 2026 · 1 release · 17 changes"
   },
   {
     "slug": "0.26",
