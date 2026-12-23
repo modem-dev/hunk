@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.27.0-beta.0
+
+### Minor Changes
+
+- [#1422](https://github.com/modem-dev/hunk/pull/1422) [`bd20fa4`](https://github.com/modem-dev/hunk/commit/bd20fa45ab13b192e568f93b19febd580c07048b) - Add `hunk open <file> --web` to view a complete file in the browser and write notes on any of its lines.
+
+- [#1419](https://github.com/modem-dev/hunk/pull/1419) [`77591ee`](https://github.com/modem-dev/hunk/commit/77591ee5b5783e653c4d97c3bd4138c12e9e63b5) - Local tools can embed the browser review: set `HUNK_REVIEW_FRAME_ORIGINS` to the loopback origins allowed to show the page in a frame.
+
+### Patch Changes
+
+- [#1429](https://github.com/modem-dev/hunk/pull/1429) [`9397241`](https://github.com/modem-dev/hunk/commit/9397241ccd1462783236a180184c59db3ba6cc13) - Keep session comments, navigation and agent notes on the requested file when the diff also contains a copy of it.
+
+- [#1420](https://github.com/modem-dev/hunk/pull/1420) [`25aa843`](https://github.com/modem-dev/hunk/commit/25aa84324123172bb9aea1eb71ef2ecc510a6789) - Keep an open note draft editable, with its cursor in place, when the terminal is resized.
+
+- [#1377](https://github.com/modem-dev/hunk/pull/1377) [`85bfd7f`](https://github.com/modem-dev/hunk/commit/85bfd7fc95f92f1a5cf5c6d3dd0ec79de4bbc152) - Keep the note editor responsive when the working tree changes and refresh the diff after the draft is saved or canceled.
+
+- [#1412](https://github.com/modem-dev/hunk/pull/1412) [`6df59b5`](https://github.com/modem-dev/hunk/commit/6df59b504515a4dc6ce57b801a4924c0d8eecaf9) - Preserve review selection when deleting a note: deleting a reply selects its parent note and deleting a top-level note selects the line directly above it.
+
+- [#1413](https://github.com/modem-dev/hunk/pull/1413) [`cd47c07`](https://github.com/modem-dev/hunk/commit/cd47c0766e71abed5a4dafce99f27cdc970d33b4) - Name the browser tab after the review in `--web`, so several open previews can be told apart.
+
+- [#1381](https://github.com/modem-dev/hunk/pull/1381) [`2122557`](https://github.com/modem-dev/hunk/commit/2122557a0def2ceb0ef9dab8ae4559d91bd4162a) - Keep inline notes and keyboard navigation aligned when a note moves to a different line or hunk without changing its text.
+
+- [#1384](https://github.com/modem-dev/hunk/pull/1384) [`f2332f0`](https://github.com/modem-dev/hunk/commit/f2332f0ae3f72b88fefdc3966321044ca63a0641) - Keep filenames readable in the Files sidebar when the folder tree is nested deeper than the sidebar is wide, instead of showing only `…`.
+
+- [#1392](https://github.com/modem-dev/hunk/pull/1392) [`045b7e9`](https://github.com/modem-dev/hunk/commit/045b7e9e4df09bee70afdeed4f06559a107a7ee2) - Keep the sidebar's selected file following the review stream when scrolling moves a selected note out of view.
+
+- [#1393](https://github.com/modem-dev/hunk/pull/1393) [`d047c77`](https://github.com/modem-dev/hunk/commit/d047c77eabc8af6da1498b7ff0817c3dc6877a71) - A line step (`↓`/`j` or `↑`/`k`) pressed right after hunk or file navigation now moves from where that navigation landed, instead of snapping the current line and viewport back to the previous hunk.
+
+- [#1396](https://github.com/modem-dev/hunk/pull/1396) [`4cc8ba6`](https://github.com/modem-dev/hunk/commit/4cc8ba6c7e67c340cc24c69955eff248d7b7a42b) - Point the chevron on unchanged-lines rows by state: `▸` while the lines are hidden, `▾` once they are shown, loading, or failed to load.
+
+- [#1411](https://github.com/modem-dev/hunk/pull/1411) [`8e39926`](https://github.com/modem-dev/hunk/commit/8e39926a488d081f0152a5077c8521a876bfb08f) - Show renamed and copied files correctly when a patch uses `--no-prefix` or mnemonic prefixes and a path contains spaces.
+
+- [#1433](https://github.com/modem-dev/hunk/pull/1433) [`a236375`](https://github.com/modem-dev/hunk/commit/a236375bae3333376c6e0b27d30debc11df72251) - Resizing an embedded browser review no longer takes keyboard focus from the page around it, and refreshing from the narrow View menu keeps the keyboard in the menu.
+
+- [#1421](https://github.com/modem-dev/hunk/pull/1421) [`a0bd5ff`](https://github.com/modem-dev/hunk/commit/a0bd5ffa5ced6c6386bdd2b9140ee833999d9427) - The browser review keeps its title readable in windows 680 to 900 pixels wide, and names the next unviewed file in narrow ones.
+
+- [#1368](https://github.com/modem-dev/hunk/pull/1368) [`186e55e`](https://github.com/modem-dev/hunk/commit/186e55e0e0870ab19fd562f314b4fbde85d04239) - Keep the web review toolbar and review bar controls within reach on phone-width screens.
+
+- [#1423](https://github.com/modem-dev/hunk/pull/1423) [`928af60`](https://github.com/modem-dev/hunk/commit/928af6031f4d55a949b695efbf1a88d8251a2437) - In narrow windows, the browser review's View menu keeps keyboard focus when the window is resized, shows shortcuts for the actions moved into it, and spins while a refresh runs.
+
 ## 0.26.0
 
 ### Minor Changes
