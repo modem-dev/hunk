@@ -29,6 +29,8 @@ describe("compileCommand", () => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      "--bytecode",
+      "--format=esm",
       "--define",
       'process.env.NODE_ENV="production"',
       path.join("/src", "main.tsx"),
@@ -36,6 +38,14 @@ describe("compileCommand", () => {
       "--outfile",
       "/dist/hunk",
     ]);
+  });
+
+  test("embeds bytecode as ESM so the entrypoint keeps its top-level await", () => {
+    const command = compileCommand({ ...base, target: "bun-linux-x64-baseline" });
+
+    // `--bytecode` alone switches the bundle to CommonJS, which rejects top-level await.
+    expect(command).toContain("--bytecode");
+    expect(command).toContain("--format=esm");
   });
 
   test("passes the compile target ahead of the entrypoints", () => {
@@ -56,6 +66,8 @@ describe("compileCommand", () => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      "--bytecode",
+      "--format=esm",
       "--define",
       'process.env.NODE_ENV="production"',
       `--asset=${archive}`,

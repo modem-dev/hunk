@@ -26,6 +26,7 @@ import {
   REVIEW_PAGE_DOCUMENT_NAME,
 } from "../../packages/hunk/src/session/broker/reviewPageAssets";
 import { buildWebAssets, SOURCE_WEB_OUTDIR } from "./build-web";
+import { compileBytecodeArgs } from "./compile-bytecode";
 import { HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
 import { productionDefineArgs } from "./production-define";
 
@@ -108,6 +109,7 @@ export function compileCommand({
     "build",
     "--compile",
     "--no-compile-autoload-bunfig",
+    ...compileBytecodeArgs(),
     ...productionDefineArgs(),
     ...(target ? [`--target=${target}`] : []),
     ...(runtimeExecutable ? [`--compile-executable-path=${runtimeExecutable}`] : []),

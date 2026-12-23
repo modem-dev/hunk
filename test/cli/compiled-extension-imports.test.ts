@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { compileBytecodeArgs } from "../../scripts/build/compile-bytecode";
 import { productionDefineArgs } from "../../scripts/build/production-define";
 import {
   createTestOptionalPackageExtension,
@@ -19,7 +20,9 @@ beforeAll(() => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
-      // Match the release bundle, whose production React changes what host modules export.
+      // Match the release bundle, whose production React changes what host modules export and
+      // whose embedded bytecode replaces parsing the host bundle.
+      ...compileBytecodeArgs(),
       ...productionDefineArgs(),
       join(import.meta.dir, "fixtures", "compiled-extension-imports.ts"),
       "--outfile",
