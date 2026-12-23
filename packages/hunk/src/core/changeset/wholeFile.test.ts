@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -136,6 +137,34 @@ describe("whole-file changesets", () => {
       // The page reads both of these after the load, for previews and rendered Markdown.
       expect(await text.sourceFetcher?.getFullText("new")).toBeNull();
       expect(await binary.byteFetcher?.getBytes("new")).toBeNull();
+    },
+  );
+
+  // Root reads any file, and Windows has no read bit to clear.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "reports an unreadable file without logging a stack",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "hunk-whole-file-"));
+      directories.push(directory);
+      const path = join(directory, "locked.txt");
+      writeFileSync(path, "one\n");
+      chmodSync(path, 0o000);
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        await expect(
+          loadAppBootstrap({
+            kind: "diff",
+            left: path,
+            right: path,
+            wholeFileLabel: "locked.txt",
+            options: {},
+          }),
+        ).rejects.toThrow("permission to read");
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
     },
   );
 

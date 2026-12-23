@@ -5,7 +5,7 @@
  * it exactly as it does a diff. Binary and oversized files keep the placeholders other reviews
  * use, and a watched file that grows past the limit becomes one instead of ending the review.
  */
-import { lstat, realpath } from "node:fs/promises";
+import { access, constants, lstat, realpath } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { inspectLargeUntrackedFile } from "@hunk/vcs/large-file";
 import { escapeUntrackedPatchPath } from "../../lib/patchPath";
@@ -98,6 +98,12 @@ async function buildWholeDiffFile(
     );
   }
 
+  // Asked first because the source reader logs an unexpected failure with its stack.
+  try {
+    await access(absolutePath, constants.R_OK);
+  } catch {
+    throw new HunkUserError(`Cannot open ${displayPath}: you don't have permission to read it.`);
+  }
   const contents = await readFileSourceSpec(source);
   if (contents === null) {
     throw new HunkUserError(`Cannot open ${displayPath}: it is unreadable or was just replaced.`);
