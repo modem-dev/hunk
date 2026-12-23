@@ -229,6 +229,32 @@ function createLineScrollBootstrap(pager = false, initialMode: LayoutMode = "spl
   });
 }
 
+/** Build files whose every line was replaced, so split and unified differ by hundreds of rows. */
+function createReplacedFilesBootstrap(
+  initialMode: LayoutMode,
+  fileCount: number,
+  wrapLines: boolean,
+): AppBootstrap {
+  const suffix = wrapLines ? ` // ${"long ".repeat(30)}` : "";
+  const contents = (word: string) =>
+    lines(...Array.from({ length: 400 }, (_, index) => `${word}${index + 1}();${suffix}`));
+  return {
+    ...createTestVcsAppBootstrap({
+      changesetId: "changeset:replaced-files",
+      files: Array.from({ length: fileCount }, (_, index) =>
+        createTestDiffFile(
+          `file${index + 1}`,
+          `file${index + 1}.ts`,
+          contents("before"),
+          contents("after"),
+        ),
+      ),
+      initialMode,
+    }),
+    initialWrapLines: wrapLines,
+  };
+}
+
 /** Build a two-hunk fixture with a deep inline note for CLI comment-navigation scroll tests. */
 function createDeepNoteBootstrap(): AppBootstrap {
   const beforeLines = Array.from(
@@ -3458,6 +3484,81 @@ describe("App interactions", () => {
 
         const frame = setup.captureCharFrame();
         expect(frame).toContain("Draft note");
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
+  // Each resize moves the draft hundreds of rows, far past the rows mounted around the viewport.
+  for (const { name, mode, files, wrap, from, to } of [
+    { name: "up in its file", mode: "auto", files: 1, wrap: false, from: 120, to: [240] },
+    { name: "down in its file", mode: "auto", files: 1, wrap: false, from: 240, to: [120] },
+    { name: "up in a later file", mode: "auto", files: 4, wrap: false, from: 120, to: [240] },
+    { name: "down in a later file", mode: "auto", files: 4, wrap: false, from: 240, to: [120] },
+    {
+      name: "down as wrapped lines grow",
+      mode: "split",
+      files: 1,
+      wrap: true,
+      from: 240,
+      to: [120],
+    },
+    {
+      name: "through a burst of widths",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [150, 240, 130, 200, 240],
+    },
+  ] as const) {
+    test(`draft note keeps its cursor and focus when a resize moves it ${name}`, async () => {
+      const setup = await testRender(
+        <AppHost bootstrap={createReplacedFilesBootstrap(mode, files, wrap)} />,
+        { width: from, height: 30 },
+      );
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("G");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("before after");
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        for (const width of to) {
+          await act(async () => setup.resize(width, 30));
+        }
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+        // Saving shows the text wherever the resize left the viewport.
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+
+        const frame = await waitForFrame(setup, (text) => text.includes("Your note"));
         expect(frame).toContain("before resize after");
       } finally {
         await act(async () => {
