@@ -62,6 +62,11 @@ function movedLineKindFromAnsi(
 
 /** Capture Git's color-moved ANSI classes before the normal patch parser strips colors. */
 function collectLineMoveKinds(patchText: string): DiffLineMoveKinds[] {
+  // Moved lines exist only as color, so plain patches (the default) skip the per-line scan.
+  if (!patchText.includes("\x1b")) {
+    return [];
+  }
+
   const files: DiffLineMoveKinds[] = [];
   let current: DiffLineMoveKinds | null = null;
   let inHunk = false;
