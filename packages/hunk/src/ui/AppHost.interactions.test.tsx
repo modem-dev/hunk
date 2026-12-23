@@ -3494,11 +3494,43 @@ describe("App interactions", () => {
   }
 
   // Each resize moves the draft hundreds of rows, far past the rows mounted around the viewport.
-  for (const { name, mode, files, wrap, from, to } of [
-    { name: "up in its file", mode: "auto", files: 1, wrap: false, from: 120, to: [240] },
-    { name: "down in its file", mode: "auto", files: 1, wrap: false, from: 240, to: [120] },
-    { name: "up in a later file", mode: "auto", files: 4, wrap: false, from: 120, to: [240] },
-    { name: "down in a later file", mode: "auto", files: 4, wrap: false, from: 240, to: [120] },
+  for (const { name, mode, files, wrap, from, to, kind } of [
+    {
+      name: "up in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "up in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
     {
       name: "down as wrapped lines grow",
       mode: "split",
@@ -3506,6 +3538,7 @@ describe("App interactions", () => {
       wrap: true,
       from: 240,
       to: [120],
+      kind: "new",
     },
     {
       name: "through a burst of widths",
@@ -3514,6 +3547,34 @@ describe("App interactions", () => {
       wrap: false,
       from: 120,
       to: [150, 240, 130, 200, 240],
+      kind: "new",
+    },
+    {
+      name: "up while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "edit",
+    },
+    {
+      name: "down while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "edit",
+    },
+    {
+      name: "up while replying",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "reply",
     },
   ] as const) {
     test(`draft note keeps its cursor and focus when a resize moves it ${name}`, async () => {
@@ -3532,6 +3593,21 @@ describe("App interactions", () => {
           await setup.mockInput.typeText("c");
         });
         await flush(setup);
+        if (kind !== "new") {
+          await act(async () => {
+            await setup.mockInput.typeText("saved");
+          });
+          await flush(setup);
+          await act(async () => {
+            setup.mockInput.pressKey("s", { ctrl: true });
+          });
+          await flush(setup);
+          await act(async () => {
+            await setup.mockInput.typeText(kind === "edit" ? "E" : "R");
+          });
+          await flush(setup);
+          expect(setup.captureCharFrame()).toContain(kind === "edit" ? "Edit note" : "Reply -");
+        }
         await act(async () => {
           await setup.mockInput.typeText("before after");
         });

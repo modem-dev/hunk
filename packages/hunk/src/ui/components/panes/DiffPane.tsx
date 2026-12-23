@@ -290,6 +290,13 @@ const EMPTY_LINE_HIGHLIGHTS: ReadonlyMap<string, readonly ValidatedLineHighlight
 const EMPTY_SOURCE_STATUS_BY_FILE_ID: Record<string, FileSourceStatus> = {};
 const NOOP_TOGGLE_GAP = () => {};
 
+/** The id a draft's card is drawn under: an edit takes the place of the saved note it changes. */
+function draftCardNoteId(draft: DraftReviewNote) {
+  return draft.kind === "edit" && draft.targetNoteId
+    ? `annotation:${draft.fileId}:id:${draft.targetNoteId}`
+    : draft.id;
+}
+
 /** How long a resize holds the open draft mounted: past the last 48ms scroll retry and its read. */
 const DRAFT_RESIZE_SETTLE_MS = 100;
 
@@ -744,10 +751,7 @@ export function DiffPane({
           editable: true,
         };
         const visibleDraft = createVisibleAgentNote(hunks, {
-          id:
-            draftNote.kind === "edit" && draftNote.targetNoteId
-              ? `annotation:${file.id}:id:${draftNote.targetNoteId}`
-              : draftNote.id,
+          id: draftCardNoteId(draftNote),
           annotation: draftAnnotation,
           // The draft knows exactly where the reviewer opened it, including on an expanded
           // gap line no hunk contains.
@@ -892,19 +896,20 @@ export function DiffPane({
   const draftNoteId = draftNote?.id ?? null;
   const draftNoteFileId = draftNote?.fileId ?? null;
   const previousDraftNoteIdRef = useRef(draftNoteId);
+  const draftCardId = draftNote ? draftCardNoteId(draftNote) : null;
   // A resize moves rows before the scroll position follows them, and unmounting the open draft in
   // between would lose its editor's cursor and keyboard focus. So a draft that was mounted stays
   // mounted from the resize until the restored position has settled.
   const previousDiffContentWidthRef = useRef(diffContentWidth);
   const previousAnchoredWidthRef = useRef(diffContentWidth);
-  const mountedDraftNoteIdRef = useRef<string | null>(null);
+  const mountedDraftCardIdRef = useRef<string | null>(null);
   const [draftResizeSettling, setDraftResizeSettling] = useState(false);
   const draftResizing =
     previousLayoutRef.current !== layout ||
     previousDiffContentWidthRef.current !== diffContentWidth;
-  const heldDraftNoteId =
-    (draftResizing || draftResizeSettling) && mountedDraftNoteIdRef.current === draftNoteId
-      ? draftNoteId
+  const heldDraftCardId =
+    (draftResizing || draftResizeSettling) && mountedDraftCardIdRef.current === draftCardId
+      ? draftCardId
       : null;
   const previousSelectedFileTopAlignRequestIdRef = useRef(selectedFileTopAlignRequestId);
   const previousLayoutToggleRequestIdRef = useRef(layoutToggleRequestId);
@@ -1770,7 +1775,7 @@ export function DiffPane({
       windowingEnabled
         ? buildFileRenderWindow({
             fileSectionLayouts,
-            includeFileIds: heldDraftNoteId && draftNoteFileId ? [draftNoteFileId] : undefined,
+            includeFileIds: heldDraftCardId && draftNoteFileId ? [draftNoteFileId] : undefined,
             indexByFileId: fileSectionIndexById,
             overscanFiles: 1,
             scrollTop: renderScrollTop,
@@ -1783,7 +1788,7 @@ export function DiffPane({
       fileSectionIndexById,
       fileSectionLayouts,
       fileWindowViewportHeight,
-      heldDraftNoteId,
+      heldDraftCardId,
       renderScrollTop,
       selectedFileId,
       windowingEnabled,
@@ -1873,8 +1878,8 @@ export function DiffPane({
         }
       }
 
-      if (heldDraftNoteId && file.id === draftNoteFileId) {
-        const draftBounds = geometry.rowBoundsByStableKey.get(inlineNoteStableKey(heldDraftNoteId));
+      if (heldDraftCardId && file.id === draftNoteFileId) {
+        const draftBounds = geometry.rowBoundsByStableKey.get(inlineNoteStableKey(heldDraftCardId));
         if (draftBounds) {
           minTop = Math.min(minTop, draftBounds.top);
           maxBottom = Math.max(maxBottom, draftBounds.top + draftBounds.height);
@@ -1901,7 +1906,7 @@ export function DiffPane({
     draftNoteFileId,
     fileSectionLayouts,
     files,
-    heldDraftNoteId,
+    heldDraftCardId,
     initialWrappedRenderWindowWarmed,
     rapidScrollOverscanRows,
     scrollViewport.height,
@@ -1918,27 +1923,27 @@ export function DiffPane({
   useLayoutEffect(() => {
     const index = draftNoteFileId ? files.findIndex((file) => file.id === draftNoteFileId) : -1;
     const bounds = draftNoteFileId ? visibleBodyBoundsByFile.get(draftNoteFileId) : undefined;
-    const row = draftNoteId
-      ? sectionGeometry[index]?.rowBoundsByStableKey.get(inlineNoteStableKey(draftNoteId))
+    const row = draftCardId
+      ? sectionGeometry[index]?.rowBoundsByStableKey.get(inlineNoteStableKey(draftCardId))
       : undefined;
-    mountedDraftNoteIdRef.current =
+    mountedDraftCardIdRef.current =
       bounds && row && row.top + row.height > bounds.top && row.top < bounds.top + bounds.height
-        ? draftNoteId
+        ? draftCardId
         : null;
-  }, [draftNoteFileId, draftNoteId, files, sectionGeometry, visibleBodyBoundsByFile]);
+  }, [draftNoteFileId, draftCardId, files, sectionGeometry, visibleBodyBoundsByFile]);
 
   // Hold the draft past the resize render, until the retried scroll restoration below is over.
   useLayoutEffect(() => {
     const resized = previousDiffContentWidthRef.current !== diffContentWidth;
     previousDiffContentWidthRef.current = diffContentWidth;
-    if (!resized || !draftNoteId) return;
+    if (!resized || !draftCardId) return;
     setDraftResizeSettling(true);
     const timeout = setTimeout(() => setDraftResizeSettling(false), DRAFT_RESIZE_SETTLE_MS);
     return () => {
       clearTimeout(timeout);
       setDraftResizeSettling(false);
     };
-  }, [diffContentWidth, draftNoteId]);
+  }, [diffContentWidth, draftCardId]);
 
   const selectedFileIndex = selectedFileId
     ? files.findIndex((file) => file.id === selectedFileId)
