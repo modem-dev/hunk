@@ -36,6 +36,8 @@ export type ExtensionCategory =
 export interface ExtensionListing {
   /** `owner/name`, the argument `hunk extension install` takes. */
   repo: string;
+  /** Full Git commit for both source inspection and installation, when pinned. */
+  commit?: string;
   /** Extension id Hunk derives from the repository name when installed. */
   name: string;
   /** One curated line. Repository descriptions drift and get noisy. */
@@ -251,6 +253,7 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
   },
   {
     repo: "mikeclarke/hunk-reviewed",
+    commit: "622743cd970f521126979ff03738f8f30cf6987874aef5d666a165d8198beb7c",
     name: "hunk-reviewed",
     summary: "Tracks reviewed files and hunks across sessions and rebases.",
     categories: ["Pane", "Command", "Line highlighter"],
@@ -399,7 +402,8 @@ export function ownerOf(listing: ExtensionListing) {
 
 /** Repository page for one listing. */
 export function repositoryUrl(listing: ExtensionListing) {
-  return `https://github.com/${listing.repo}`;
+  const url = `https://github.com/${listing.repo}`;
+  return listing.commit ? `${url}/tree/${listing.commit}` : url;
 }
 
 /** Owner avatar, sized for a card and served by GitHub itself. */
@@ -409,7 +413,8 @@ export function avatarUrl(listing: ExtensionListing, size: number) {
 
 /** The command a reader copies to install one listing. */
 export function installCommand(listing: ExtensionListing) {
-  return `hunk extension install ${listing.repo}`;
+  const ref = listing.commit ? `@${listing.commit}` : "";
+  return `hunk extension install ${listing.repo}${ref}`;
 }
 
 /**
