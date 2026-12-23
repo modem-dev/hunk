@@ -39,6 +39,7 @@ import {
   selectNormalizedSelection,
   selectThreadedStoredReviewNotes,
   selectVisibleThreadedStoredReviewNotes,
+  reviewResolvedThreadCollapsed,
 } from "../../core/review/selectors";
 import { REVIEW_VIEWPORT_ANCHOR_REVEAL, reviewNoteAnchorLine } from "../../core/review/state";
 import type { ReviewNoteTarget } from "../../core/review/types";
@@ -102,6 +103,7 @@ import {
   groupStoredNotesByFileId,
   groupThreadedStoredNotesByFileId,
   storedDraftToDraftNote,
+  resolvedThreadCardNote,
   storedNoteToLiveComment,
   storedNoteToUserNote,
   type DraftReviewNote,
@@ -198,6 +200,8 @@ export interface TerminalReview {
   reviewNoteCount: number;
   reviewNoteSummaries: SessionReviewNoteSummary[];
   showAgentNotes: boolean;
+  /** Whether resolved threads show their replies instead of collapsing to their root. */
+  showResolvedThreads: boolean;
   userNotesByFileId: Record<string, UserReviewNote[]>;
   lineCursor: LineCursor | null;
   /** Read the current cursor synchronously between terminal key events. */
@@ -269,6 +273,12 @@ export interface TerminalReview {
   setShowAgentNotes: (visible: boolean) => void;
   /** Flip the note layer the way the catalogued toggle command declares it. */
   toggleAgentNotes: () => void;
+  /** Resolve or reopen the thread one stored note belongs to. */
+  setThreadResolved: (noteId: string, resolved: boolean) => void;
+  /** Resolve or reopen the active note's thread. */
+  toggleActiveThreadResolved: () => void;
+  /** Show or collapse the replies of resolved threads. */
+  toggleResolvedThreads: () => void;
   startUserNoteEdit: (
     noteId: string,
     options?: { preserveViewport?: boolean },
@@ -428,8 +438,15 @@ export function useTerminalReview({
       new Map(
         selectVisibleThreadedStoredReviewNotes(state).map((item) => [item.entry.note.id, item]),
       ),
-    [state.liveNotes, state.showAgentNotes, state.userNotes],
+    [
+      state.liveNotes,
+      state.showAgentNotes,
+      state.userNotes,
+      state.resolvedThreads,
+      state.showResolvedThreads,
+    ],
   );
+  const { resolvedThreads, showResolvedThreads } = state;
   const storedNotesByFileId = useMemo(
     () =>
       groupThreadedStoredNotesByFileId(
@@ -441,13 +458,29 @@ export function useTerminalReview({
           const threadGuide = {
             hasNextSibling: visibleThread?.hasNextVisibleSibling ?? false,
             ancestorHasNextSibling: visibleThread?.visibleAncestorHasNextSibling ?? [],
+            ...(visibleThread?.threadResolved
+              ? {
+                  threadResolved: {
+                    ...visibleThread.threadResolved,
+                    ...(visibleThread.collapsedReplyCount !== undefined
+                      ? { collapsedReplyCount: visibleThread.collapsedReplyCount }
+                      : {}),
+                  },
+                }
+              : {}),
           };
+          const rendered = resolvedThreadCardNote(note, visibleThread);
           return note.source === "user"
-            ? storedNoteToUserNote(note, filePath, renderDepth, hasReplies, threadGuide)
-            : storedNoteToLiveComment(note, filePath, renderDepth, hasReplies, threadGuide);
+            ? storedNoteToUserNote(rendered, filePath, renderDepth, hasReplies, threadGuide)
+            : storedNoteToLiveComment(rendered, filePath, renderDepth, hasReplies, threadGuide);
         },
+        // Replies a collapsed resolved thread hides never reach the stream; the agent-note
+        // layer still filters its own notes downstream, as it always has.
+        (item) =>
+          visibleThreadById.has(item.entry.note.id) ||
+          !reviewResolvedThreadCollapsed({ showResolvedThreads }, resolvedThreads?.[item.rootId]),
       ),
-    [fileByKey, threadedStoredNotes, visibleThreadById],
+    [fileByKey, resolvedThreads, showResolvedThreads, threadedStoredNotes, visibleThreadById],
   );
   const draftNote = useMemo(() => {
     const draft = state.draftNote;
@@ -989,6 +1022,20 @@ export function useTerminalReview({
   /** Flip the shared agent note layer, as the catalogued command declares that flip. */
   const toggleAgentNotes = useCallback(() => host.toggleAgentNotes(), [host]);
 
+  /** Resolve or reopen one stored note's thread. */
+  const setThreadResolved = useCallback(
+    (noteId: string, resolved: boolean) => {
+      host.setThreadResolved(noteId, resolved);
+    },
+    [host],
+  );
+
+  /** Resolve or reopen the active note's thread. */
+  const toggleActiveThreadResolved = useCallback(() => host.toggleActiveThreadResolved(), [host]);
+
+  /** Show or collapse the replies of resolved threads. */
+  const toggleResolvedThreads = useCallback(() => host.toggleResolvedThreads(), [host]);
+
   /**
    * Record the line-cursor bookkeeping that follows one gap toggle the host applied.
    *
@@ -1281,6 +1328,7 @@ export function useTerminalReview({
     reviewNoteCount: reviewNoteSummaries.length,
     reviewNoteSummaries,
     showAgentNotes: state.showAgentNotes,
+    showResolvedThreads: state.showResolvedThreads === true,
     userNotesByFileId,
     scrollToNote,
     selectedFile,
@@ -1319,6 +1367,9 @@ export function useTerminalReview({
     selectVisibleHunk,
     setShowAgentNotes,
     toggleAgentNotes,
+    setThreadResolved,
+    toggleActiveThreadResolved,
+    toggleResolvedThreads,
     startUserNote,
     startUserNoteEdit,
     startUserNoteReply,

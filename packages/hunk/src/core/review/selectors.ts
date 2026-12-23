@@ -20,6 +20,7 @@ import {
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   reviewNoteVisibleByPolicy,
+  type ReviewResolvedThreadMark,
   type ReviewSemanticSelection,
   type ReviewState,
   type ReviewStoredNote,
@@ -312,6 +313,42 @@ export function selectThreadedStoredReviewNotes(
   return result;
 }
 
+/**
+ * Find the root of the thread one stored note belongs to, as the threaded order derives it.
+ *
+ * Undefined when no stored note has this id. A root answers with its own id.
+ */
+export function selectReviewThreadRootId(
+  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  noteId: string,
+): string | undefined {
+  return selectThreadedStoredReviewNotes(state).find((item) => item.entry.note.id === noteId)
+    ?.rootId;
+}
+
+/** The resolved mark of the thread one stored note belongs to, when that thread is resolved. */
+export function selectReviewThreadResolvedMark(
+  state: Pick<ReviewState, "liveNotes" | "userNotes" | "resolvedThreads">,
+  noteId: string,
+): ReviewResolvedThreadMark | undefined {
+  if (!state.resolvedThreads) return undefined;
+  const rootId = selectReviewThreadRootId(state, noteId);
+  return rootId === undefined ? undefined : state.resolvedThreads[rootId];
+}
+
+/**
+ * Thread-collapse policy: whether one resolved thread hides its replies.
+ *
+ * A resolved thread collapses to its top visible note unless the reviewer asked to show
+ * resolved threads, so a follow-up pass sees open discussions first without losing history.
+ */
+export function reviewResolvedThreadCollapsed(
+  state: Pick<ReviewState, "showResolvedThreads">,
+  mark: ReviewResolvedThreadMark | undefined,
+) {
+  return mark !== undefined && state.showResolvedThreads !== true;
+}
+
 /** One renderable threaded note with depth and connector facts collapsed across hidden ancestors. */
 export interface ReviewVisibleThreadedStoredNote extends ReviewThreadedStoredNote {
   visibleDepth: number;
@@ -319,18 +356,35 @@ export interface ReviewVisibleThreadedStoredNote extends ReviewThreadedStoredNot
   hasNextVisibleSibling: boolean;
   /** Whether each visible ancestor has another sibling after its subtree. */
   visibleAncestorHasNextSibling: readonly boolean[];
+  /** Present on every note of a resolved thread. */
+  threadResolved?: ReviewResolvedThreadMark;
+  /**
+   * On the top visible note of a collapsed resolved thread: how many otherwise visible
+   * replies the collapse hides.
+   */
+  collapsedReplyCount?: number;
 }
 
-/** Apply shared resolution and agent-note visibility policies to one threaded stream. */
+/** Apply shared resolution, agent-note, and resolved-thread visibility policies to one stream. */
 export function selectVisibleThreadedStoredReviewNotes(
-  state: Pick<ReviewState, "liveNotes" | "showAgentNotes" | "userNotes">,
+  state: Pick<
+    ReviewState,
+    "liveNotes" | "showAgentNotes" | "userNotes" | "resolvedThreads" | "showResolvedThreads"
+  >,
 ): ReviewVisibleThreadedStoredNote[] {
   const threaded = selectThreadedStoredReviewNotes(state);
   const nearestVisibleDepth = new Map<string, number>();
   const nearestVisibleId = new Map<string, string>();
   const visible: Array<
-    ReviewThreadedStoredNote & { visibleDepth: number; visibleParentId?: string }
+    ReviewThreadedStoredNote & {
+      visibleDepth: number;
+      visibleParentId?: string;
+      threadResolved?: ReviewResolvedThreadMark;
+      collapsedReplyCount?: number;
+    }
   > = [];
+  // The top visible note of each collapsed thread, which carries the hidden-reply count.
+  const collapsedTopByRootId = new Map<string, (typeof visible)[number]>();
 
   for (const item of threaded) {
     const { entry } = item;
@@ -340,18 +394,32 @@ export function selectVisibleThreadedStoredReviewNotes(
     const visibleParentId = entry.note.parentId
       ? nearestVisibleId.get(entry.note.parentId)
       : undefined;
+    const mark = state.resolvedThreads?.[item.rootId];
     if (
       isRenderableStoredReviewNote(entry) &&
       reviewNoteVisibleByPolicy(entry.note, state.showAgentNotes)
     ) {
       const visibleDepth = parentDepth === undefined ? 0 : parentDepth + 1;
+      if (visibleDepth > 0 && reviewResolvedThreadCollapsed(state, mark)) {
+        const top = collapsedTopByRootId.get(item.rootId);
+        if (top) top.collapsedReplyCount = (top.collapsedReplyCount ?? 0) + 1;
+        nearestVisibleDepth.set(entry.note.id, parentDepth!);
+        nearestVisibleId.set(entry.note.id, visibleParentId!);
+        continue;
+      }
       nearestVisibleDepth.set(entry.note.id, visibleDepth);
       nearestVisibleId.set(entry.note.id, entry.note.id);
-      visible.push({
+      const decorated: (typeof visible)[number] = {
         ...item,
         visibleDepth,
         ...(visibleParentId ? { visibleParentId } : {}),
-      });
+        ...(mark ? { threadResolved: mark } : {}),
+      };
+      if (visibleDepth === 0 && reviewResolvedThreadCollapsed(state, mark)) {
+        decorated.collapsedReplyCount = 0;
+        collapsedTopByRootId.set(item.rootId, decorated);
+      }
+      visible.push(decorated);
     } else if (parentDepth !== undefined && visibleParentId !== undefined) {
       nearestVisibleDepth.set(entry.note.id, parentDepth);
       nearestVisibleId.set(entry.note.id, visibleParentId);
@@ -499,6 +567,8 @@ type ActiveNoteState = Pick<
   | "selection"
   | "showAgentNotes"
   | "userNotes"
+  | "resolvedThreads"
+  | "showResolvedThreads"
 >;
 
 /** One keyboard-addressable stored note in top-to-bottom review order. */

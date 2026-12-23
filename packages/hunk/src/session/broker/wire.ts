@@ -23,6 +23,7 @@ import type {
   HunkSessionState,
   SessionLiveCommentSummary,
   SessionReviewNoteSummary,
+  SessionThreadResolution,
   SessionReviewFile,
   SessionReviewHunk,
 } from "../types";
@@ -231,6 +232,31 @@ function parseOptionalNoteText(value: unknown) {
     : parseBrokerString(value, { maxBytes: MAX_REVIEW_NOTE_BYTES });
 }
 
+/** Parse the resolved mark a comment or note summary carries for its thread. */
+function parseSessionThreadResolution(
+  value: unknown,
+  context: WireParseContext,
+): SessionThreadResolution | null {
+  const parser = "parseSessionThreadResolution";
+  const record = exactRecord(context, parser, value, ["threadId", "resolvedAt"], ["resolvedBy"]);
+  const threadId = brokerWireParsers.parseRequiredString(record.threadId);
+  const resolvedAt = brokerWireParsers.parseRequiredString(record.resolvedAt);
+  if (threadId === null || resolvedAt === null) return reject(context, parser);
+  if (record.resolvedBy !== undefined && typeof record.resolvedBy !== "string") {
+    return reject(context, parser);
+  }
+  const resolvedBy = parseOptionalNoteText(record.resolvedBy);
+  if (resolvedBy === null) return reject(context, parser);
+  return { threadId, resolvedAt, ...(resolvedBy !== undefined ? { resolvedBy } : {}) };
+}
+
+/** Parse an optional thread resolution, or report that a present one is malformed. */
+function parseOptionalSessionThreadResolution(value: unknown, context: WireParseContext) {
+  if (value === undefined) return { ok: true as const, resolved: undefined };
+  const resolved = parseSessionThreadResolution(value, child(context, "resolved"));
+  return resolved === null ? { ok: false as const } : { ok: true as const, resolved };
+}
+
 /** Parse one live comment summary from the app-owned snapshot payload. */
 function parseSessionLiveCommentSummary(
   value: unknown,
@@ -242,7 +268,7 @@ function parseSessionLiveCommentSummary(
     parser,
     value,
     ["commentId", "filePath", "hunkIndex", "summary", "createdAt", "line", "side"],
-    ["parentId", "rationale", "author"],
+    ["parentId", "rationale", "author", "resolved"],
   );
 
   const commentId = brokerWireParsers.parseRequiredString(record.commentId);
@@ -252,7 +278,9 @@ function parseSessionLiveCommentSummary(
   const createdAt = brokerWireParsers.parseRequiredString(record.createdAt);
   const line = brokerWireParsers.parsePositiveInt(record.line);
   const side = record.side === "old" || record.side === "new" ? record.side : null;
+  const resolution = parseOptionalSessionThreadResolution(record.resolved, context);
   if (
+    !resolution.ok ||
     commentId === null ||
     filePath === null ||
     hunkIndex === null ||
@@ -275,6 +303,7 @@ function parseSessionLiveCommentSummary(
     rationale: parseOptionalNoteText(record.rationale),
     author: parseOptionalNoteText(record.author),
     createdAt,
+    ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
   };
 }
 
@@ -289,7 +318,17 @@ function parseSessionReviewNoteSummary(
     parser,
     value,
     ["noteId", "source", "filePath", "body", "createdAt"],
-    ["parentId", "hunkIndex", "oldRange", "newRange", "title", "author", "updatedAt", "editable"],
+    [
+      "parentId",
+      "hunkIndex",
+      "oldRange",
+      "newRange",
+      "title",
+      "author",
+      "updatedAt",
+      "editable",
+      "resolved",
+    ],
   );
 
   const noteId = brokerWireParsers.parseRequiredString(record.noteId);
@@ -318,6 +357,8 @@ function parseSessionReviewNoteSummary(
   if (record.editable !== undefined && typeof record.editable !== "boolean") {
     return reject(context, parser);
   }
+  const resolution = parseOptionalSessionThreadResolution(record.resolved, context);
+  if (!resolution.ok) return reject(context, parser);
 
   return {
     noteId,
@@ -333,6 +374,7 @@ function parseSessionReviewNoteSummary(
     createdAt,
     updatedAt: brokerWireParsers.parseOptionalString(record.updatedAt),
     editable: typeof record.editable === "boolean" ? record.editable : source === "user",
+    ...(resolution.resolved ? { resolved: resolution.resolved } : {}),
   };
 }
 

@@ -860,17 +860,25 @@ Each item is either a reply with `replyTo`, or a root with `filePath` and one ta
 list live inline review notes
 
 ```bash
-hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--json]
+hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--status <open|resolved>] [--json]
 ```
 
-| Option          | Description                                               |
-| --------------- | --------------------------------------------------------- |
-| `--repo <path>` | target the live session whose repo root matches this path |
-| `--file <path>` | filter comments to one diff file                          |
-| `--type <type>` | filter to live, all, ai, agent, or user comments          |
-| `--json`        | emit structured JSON                                      |
+| Option              | Description                                               |
+| ------------------- | --------------------------------------------------------- |
+| `--repo <path>`     | target the live session whose repo root matches this path |
+| `--file <path>`     | filter comments to one diff file                          |
+| `--type <type>`     | filter to live, all, ai, agent, or user comments          |
+| `--status <status>` | filter to comments in open or resolved threads            |
+| `--json`            | emit structured JSON                                      |
 
 **Positionals:** `[sessionId]`.
+
+**Examples:**
+
+```bash
+hunk session comment list --repo . --type all --status open
+hunk session comment list --repo . --type all --status resolved --json
+```
 
 ### `hunk session comment rm`
 
@@ -886,6 +894,55 @@ hunk session comment rm (<session-id> | --repo <path>) <comment-id> [--json]
 | `--json`        | emit structured JSON                                      |
 
 **Positionals:** `[targets...]` — &lt;session-id&gt; &lt;comment-id&gt;, or &lt;comment-id&gt; with --repo.
+
+### `hunk session comment resolve`
+
+resolve the discussion thread a comment belongs to
+
+```bash
+hunk session comment resolve (<session-id> | --repo <path>) <comment-id> [--json]
+```
+
+| Option          | Description                                               |
+| --------------- | --------------------------------------------------------- |
+| `--repo <path>` | target the live session whose repo root matches this path |
+| `--json`        | emit structured JSON                                      |
+
+**Positionals:** `[targets...]` — &lt;session-id&gt; &lt;comment-id&gt;, or &lt;comment-id&gt; with --repo.
+
+**Examples:**
+
+```bash
+hunk session comment resolve --repo . user:123
+```
+
+**Additional input contract:**
+
+```text
+Any note of a thread resolves the whole thread. Notes, ids, anchors, and replies are kept;
+a resolved thread collapses to its root until it is reopened or receives a new reply.
+```
+
+### `hunk session comment reopen`
+
+reopen a resolved discussion thread
+
+```bash
+hunk session comment reopen (<session-id> | --repo <path>) <comment-id> [--json]
+```
+
+| Option          | Description                                               |
+| --------------- | --------------------------------------------------------- |
+| `--repo <path>` | target the live session whose repo root matches this path |
+| `--json`        | emit structured JSON                                      |
+
+**Positionals:** `[targets...]` — &lt;session-id&gt; &lt;comment-id&gt;, or &lt;comment-id&gt; with --repo.
+
+**Examples:**
+
+```bash
+hunk session comment reopen --repo . user:123
+```
 
 ### `hunk session comment clear`
 

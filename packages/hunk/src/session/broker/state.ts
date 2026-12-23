@@ -34,6 +34,7 @@ import type {
   HunkSessionServerMessage,
   HunkSessionState,
   ListedSession,
+  ResolvedCommentThreadResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
   SessionReview,
@@ -112,6 +113,9 @@ const hunkSessionBrokerView: SessionBrokerViewAdapter<
 
 /** How the daemon identifies itself when it reads a resource on an agent's behalf. */
 const DAEMON_ACTOR: ReviewActor = { clientId: "hunk-daemon", kind: "agent" };
+
+/** How the daemon identifies a `hunk session` CLI caller that changes review state. */
+const CLI_ACTOR: ReviewActor = { clientId: "hunk-cli", kind: "agent" };
 
 /** Raised when a read or action names a generation the session is no longer serving. */
 export class ReviewGenerationRetiredError extends Error {
@@ -639,6 +643,36 @@ export class HunkSessionBrokerState extends SessionBrokerState<
       },
       timeoutMessage: "Timed out waiting for the session to apply the review action.",
     });
+  }
+
+  /**
+   * Resolve or reopen the thread one comment belongs to, for `hunk session comment resolve`.
+   *
+   * Lowered to the shared `threads/set-resolved` intent at the session's current generation, so
+   * the CLI changes thread state through the same producer path a browser does and every
+   * attached surface sees the result. A producer refusal (an unknown comment id) surfaces as the
+   * producer's own message.
+   */
+  async setCommentThreadResolved(
+    selector: Parameters<HunkSessionBrokerState["getSession"]>[0],
+    commentId: string,
+    resolved: boolean,
+  ): Promise<ResolvedCommentThreadResult> {
+    const { sessionId } = this.getSession(selector);
+    const generation = this.mirror.get(sessionId)?.address.generation;
+    if (!generation) {
+      throw new Error("The selected session does not publish a review whose threads can change.");
+    }
+    const result = await this.applyReviewAction(
+      sessionId,
+      generation,
+      { type: "threads/set-resolved", noteId: commentId, resolved },
+      { actor: CLI_ACTOR },
+    );
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
+    return { commentId, resolved };
   }
 
   /** Mirror one publication and act on what changed. */

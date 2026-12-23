@@ -915,6 +915,57 @@ exec "$HUNK_TEST_REAL_GIT" "$@"
     }
   });
 
+  test("C resolves a thread in place, folding its replies, and C again reopens it", async () => {
+    const fixture = harness.createLongWrapFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
+      cols: 100,
+      rows: 30,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type("Thread root.");
+      await session.waitForText(/Thread root\./, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /C resolve/, { timeout: 5_000 });
+
+      await session.type("R");
+      await session.waitForText(/╰─╭─ Reply -/, { timeout: 5_000 });
+      await session.type("Thread reply.");
+      await session.waitForText(/Thread reply\./, { timeout: 5_000 });
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Reply -") && text.includes("Thread reply."),
+        5_000,
+      );
+
+      // The reply is active; resolving moves focus to the root, which keeps the thread visible.
+      await session.type("C");
+      const resolved = await harness.waitForSnapshot(
+        session,
+        (text) => !text.includes("Thread reply.") && text.includes("1 reply hidden"),
+        5_000,
+      );
+      expect(resolved).toContain("Thread root.");
+      expect(resolved).toMatch(/● ✓ Your note/);
+      expect(resolved).toContain("C reopen");
+
+      await session.type("C");
+      const reopened = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("Thread reply.") && !text.includes("reply hidden"),
+        5_000,
+      );
+      expect(reopened).toContain("Thread root.");
+      expect(reopened).not.toContain("✓ Your note");
+    } finally {
+      session.close();
+    }
+  });
+
   test("mouse range across replacement sides opens and saves the exact multiline draft", async () => {
     const fixture = harness.createWideCharacterFilePair();
     const session = await harness.launchHunk({

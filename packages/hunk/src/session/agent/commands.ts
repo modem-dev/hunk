@@ -35,6 +35,7 @@ import {
   formatOpenReviewOutput,
   formatReloadOutput,
   formatRemoveCommentOutput,
+  formatResolveCommentThreadOutput,
   formatReviewOutput,
   formatSessionOutput,
   stringifyJson,
@@ -53,6 +54,8 @@ const REQUIRED_ACTION_BY_COMMAND: Record<SessionCommandInput["action"], SessionD
   "comment-apply": "comment-apply",
   "comment-list": "comment-list",
   "comment-rm": "comment-rm",
+  "comment-resolve": "comment-resolve",
+  "comment-reopen": "comment-reopen",
   "comment-clear": "comment-clear",
   "highlight-add": "highlight-add",
   "highlight-clear": "highlight-clear",
@@ -282,6 +285,16 @@ export async function runSessionCommand(input: SessionCommandInput) {
       });
       return renderOutput(input.output, { result }, () =>
         formatRemoveCommentOutput(input.selector, result),
+      );
+    }
+    case "comment-resolve":
+    case "comment-reopen": {
+      const result = await client.setCommentThreadResolved({
+        ...input,
+        selector: normalizedSelector!,
+      });
+      return renderOutput(input.output, { result }, () =>
+        formatResolveCommentThreadOutput(input.selector, result),
       );
     }
     case "comment-clear": {

@@ -76,6 +76,9 @@ Agents can remove your notes during cleanup but cannot create or edit them.
 hunk session comment list --repo .
 hunk session comment list --repo . --type all
 hunk session comment rm --repo . <comment-id>
+hunk session comment resolve --repo . <comment-id>
+hunk session comment reopen --repo . <comment-id>
+hunk session comment list --repo . --status open
 hunk session comment clear --repo . --file README.md --yes
 ```
 
@@ -88,6 +91,8 @@ hunk session comment clear --repo . --file README.md --yes
 | `ai`             | Sidecar annotations                           |
 | `agent`          | Agent-authored notes                          |
 | `all`            | Every note                                    |
+
+`comment resolve` marks a comment's whole thread resolved without deleting anything. Resolved threads collapse to their first note with a resolved label in the TUI and the browser; turn on **Resolved thread replies** (Agent menu in the TUI, View menu in the browser) to read the whole discussion. `comment reopen` undoes it, and a new reply reopens the thread automatically. `--status open` or `--status resolved` filters `comment list` by thread state. In the TUI, `C` resolves or reopens the active note's thread.
 
 `comment clear` removes agent comments. Add `--all` (or its synonym `--include-user`) to clear your notes too. Clearing always requires `--yes`.
 

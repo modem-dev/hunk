@@ -105,6 +105,10 @@ export const HELP_SECTIONS: readonly HelpSectionSpec[] = [
         ],
         description: "edit / reply / delete active note",
       },
+      {
+        commandIds: ["hunk.review.toggleActiveThreadResolved"],
+        description: "resolve / reopen active thread",
+      },
       { commandIds: ["hunk.app.toggleFocusArea"], description: "toggle files/filter focus" },
       { keys: "F10", description: "open menus", terminalOnly: true },
       { commandIds: ["hunk.app.refresh"], description: "reload the review" },

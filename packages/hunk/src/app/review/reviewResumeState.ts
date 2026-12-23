@@ -4,7 +4,7 @@
  *
  * A terminal that restarts Hunk (`hunk resume <id>`) reloads the review from its input, so the
  * diff itself is never saved. What the reviewer and the agent did to it is: the selected hunk,
- * the note-layer toggle, viewed marks, and every live and reviewer note with its identity, so an
+ * the note-layer toggle, viewed marks, resolved threads, and every live and reviewer note with its identity, so an
  * agent can keep addressing the comments it placed before the restart.
  *
  * Notes keep the anchors they were saved with. A note whose file came back with different content
@@ -15,6 +15,7 @@ import type {
   ReviewState,
   ReviewStoredNote,
   ReviewNoteResolution,
+  ReviewResolvedThreadMark,
   ReviewViewedFileMark,
 } from "../../core/review/state";
 import { reconcileReviewNoteResolution } from "../../core/review/state";
@@ -38,6 +39,10 @@ export interface ReviewResumeState {
   /** Content identity, when saved, of every file a saved note hangs on. */
   noteFileContentIdentities: Record<string, string>;
   viewedFiles?: Record<string, ReviewViewedFileMark>;
+  /** Resolved discussion threads by root note id. */
+  resolvedThreads?: Record<string, ReviewResolvedThreadMark>;
+  /** Whether resolved threads showed their replies. */
+  showResolvedThreads?: boolean;
 }
 
 const NOTE_RESOLUTIONS: ReadonlySet<string> = new Set<ReviewNoteResolution>([
@@ -76,6 +81,10 @@ export function captureReviewResumeState(state: ReviewState): ReviewResumeState 
     userNotes: state.userNotes,
     noteFileContentIdentities,
     ...(state.viewedFiles ? { viewedFiles: state.viewedFiles } : {}),
+    ...(state.resolvedThreads && Object.keys(state.resolvedThreads).length > 0
+      ? { resolvedThreads: state.resolvedThreads }
+      : {}),
+    ...(state.showResolvedThreads ? { showResolvedThreads: true } : {}),
   };
 }
 
@@ -210,6 +219,25 @@ export function parseReviewResumeState(value: unknown): ReviewResumeState | unde
         ),
       )
     : undefined;
+  const resolvedThreads = isRecord(value.resolvedThreads)
+    ? Object.fromEntries(
+        Object.entries(value.resolvedThreads).flatMap(([rootId, mark]) =>
+          isRecord(mark) &&
+          typeof mark.resolvedAt === "string" &&
+          (mark.resolvedBy === undefined || typeof mark.resolvedBy === "string")
+            ? [
+                [
+                  rootId,
+                  {
+                    resolvedAt: mark.resolvedAt,
+                    ...(mark.resolvedBy !== undefined ? { resolvedBy: mark.resolvedBy } : {}),
+                  } satisfies ReviewResolvedThreadMark,
+                ] as const,
+              ]
+            : [],
+        ),
+      )
+    : undefined;
 
   return {
     ...(isRecord(selection) &&
@@ -233,5 +261,7 @@ export function parseReviewResumeState(value: unknown): ReviewResumeState | unde
       ),
     ),
     ...(viewedFiles && Object.keys(viewedFiles).length > 0 ? { viewedFiles } : {}),
+    ...(resolvedThreads && Object.keys(resolvedThreads).length > 0 ? { resolvedThreads } : {}),
+    ...(value.showResolvedThreads === true ? { showResolvedThreads: true } : {}),
   };
 }

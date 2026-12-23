@@ -424,10 +424,19 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
           liveNotes: review.liveNotes,
           userNotes: review.userNotes,
           showAgentNotes: review.showAgentNotes,
+          ...(review.resolvedThreads ? { resolvedThreads: review.resolvedThreads } : {}),
+          showResolvedThreads: review.showResolvedThreads === true,
         },
         sidecarNotes,
       ),
-    [review.liveNotes, review.userNotes, review.showAgentNotes, sidecarNotes],
+    [
+      review.liveNotes,
+      review.userNotes,
+      review.showAgentNotes,
+      review.resolvedThreads,
+      review.showResolvedThreads,
+      sidecarNotes,
+    ],
   );
   const totals = useMemo(
     () =>
@@ -783,6 +792,9 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.review.nextAnnotatedFile": semantic,
       // Note navigation walks the shared note order through the planner's `note` scope; the
       // catalog declares only its direction.
+      "hunk.review.toggleActiveThreadResolved": ({ entry }) =>
+        interactiveRef.current.noteCommand(entry),
+      "hunk.view.toggleResolvedThreads": () => void interactiveRef.current.toggleResolvedThreads(),
       "hunk.review.previousNote": ({ entry, count }) =>
         session.review.apply({
           type: "selection/move",
@@ -948,6 +960,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     wrap: keyHint("hunk.view.toggleLineWrap"),
     lineNumbers: keyHint("hunk.view.toggleLineNumbers"),
     agentNotes: keyHint("hunk.view.toggleAgentNotes"),
+    resolvedThreads: keyHint("hunk.view.toggleResolvedThreads"),
     hideViewed: pageHint("hunk.web.toggleHideViewed"),
     theme: keyHint("hunk.view.openThemeSelector"),
   };
@@ -1118,6 +1131,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
             onPreferences={updatePreferences}
             agentNotesVisible={review.showAgentNotes}
             onToggleAgentNotes={() => void interactive.toggleAgentNotes()}
+            resolvedThreadsVisible={review.showResolvedThreads === true}
+            onToggleResolvedThreads={() => void interactive.toggleResolvedThreads()}
             hideViewed={viewed.hideViewed}
             onToggleHideViewed={viewed.toggleHideViewed}
             sessionEnded={sessionEnded}

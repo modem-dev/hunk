@@ -4,6 +4,7 @@ import type {
   SessionCommentClearCommandInput,
   SessionCommentListCommandInput,
   SessionCommentRemoveCommandInput,
+  SessionCommentResolveCommandInput,
   SessionHighlightAddCommandInput,
   SessionHighlightClearCommandInput,
   SessionNavigateCommandInput,
@@ -23,6 +24,7 @@ import type {
   OpenedReviewResult,
   ReloadedSessionResult,
   RemovedCommentResult,
+  ResolvedCommentThreadResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
   SessionReview,
@@ -39,7 +41,7 @@ export const HUNK_SESSION_API_VERSION = 1;
  * when daemon-forwarded payloads change, even if the supported action names stay stable; the
  * colocated `wire.snapshot.test.ts` fails when a payload changes without a bump.
  */
-const BUILT_SESSION_DAEMON_VERSION = 23;
+const BUILT_SESSION_DAEMON_VERSION = 24;
 
 /**
  * Test-only override so a spawned daemon or window can impersonate another build's revision.
@@ -73,6 +75,8 @@ export type SessionDaemonAction =
   | "comment-apply"
   | "comment-list"
   | "comment-rm"
+  | "comment-resolve"
+  | "comment-reopen"
   | "comment-clear"
   | "highlight-add"
   | "highlight-clear"
@@ -152,10 +156,21 @@ export type SessionDaemonRequest =
       selector: SessionCommentListCommandInput["selector"];
       filePath?: string;
       type?: SessionCommentListCommandInput["type"];
+      status?: SessionCommentListCommandInput["status"];
     }
   | {
       action: "comment-rm";
       selector: SessionCommentRemoveCommandInput["selector"];
+      commentId: string;
+    }
+  | {
+      action: "comment-resolve";
+      selector: SessionCommentResolveCommandInput["selector"];
+      commentId: string;
+    }
+  | {
+      action: "comment-reopen";
+      selector: SessionCommentResolveCommandInput["selector"];
       commentId: string;
     }
   | {
@@ -198,6 +213,8 @@ export interface SessionDaemonResponses {
   "comment-apply": { result: AppliedCommentBatchResult };
   "comment-list": { comments: Array<SessionLiveCommentSummary | SessionReviewNoteSummary> };
   "comment-rm": { result: RemovedCommentResult };
+  "comment-resolve": { result: ResolvedCommentThreadResult };
+  "comment-reopen": { result: ResolvedCommentThreadResult };
   "comment-clear": { result: ClearedCommentsResult };
   "highlight-add": { result: AppliedHighlightResult };
   "highlight-clear": { result: ClearedHighlightsResult };

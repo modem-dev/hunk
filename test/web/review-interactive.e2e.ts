@@ -5,7 +5,8 @@
  * cancel), confirmed by the agent's own `hunk session comment list`; a thread drawn as one
  * card with its Reply row and the accent ring following the active note; a line-range note from a
  * drag in the gutter and a one-line note inside an expanded gap, which travels with the
- * expansion proof; drafts surviving a tab reload; the shared filter and agent-note visibility
+ * expansion proof; a thread resolved, folded, shown again through the shared View toggle, and
+ * reopened; drafts surviving a tab reload; the shared filter and agent-note visibility
  * reaching a second page on the same session; refresh after a file edit; the capability leaving
  * the address bar while the tab keeps working; and the `too-many-notes` and stale-generation
  * error paths.
@@ -204,6 +205,64 @@ test("draws a thread as one card, replies from its row, and rings the active not
   // `}` tours annotated hunks and lands on the hunk's first note, so only that thread is ringed.
   await page.keyboard.press("}");
   await expect(page.locator(".note-thread[data-active]")).toHaveCount(1);
+});
+
+test("resolves a thread without deleting it, shows its replies on demand, and reopens it", async ({
+  page,
+}) => {
+  await openTestReview(page);
+
+  await page.keyboard.press("c");
+  await writeAndSave(page, "Resolve me.");
+  const thread = page.locator(".note-thread", { hasText: "Resolve me." });
+  await thread.locator(".note-reply-row").click();
+  await writeAndSave(page, "Settled reply.");
+  await expect(thread.locator(".note-card")).toHaveCount(2);
+
+  // Resolve from the thread's top card: the reply folds away but stays in the session.
+  const root = noteCard(page, "Resolve me.");
+  await root.getByRole("button", { name: "Resolve thread (C)" }).click();
+  await expect(thread).toHaveAttribute("data-resolved", "");
+  await expect(root.locator(".note-resolved")).toHaveText("Resolved");
+  await expect(thread.locator(".note-thread-folded")).toHaveText(
+    "1 reply hidden in this resolved thread",
+  );
+  await expect(noteCard(page, "Settled reply.")).toHaveCount(0);
+  expect(await listTestNotes()).toContain("Settled reply.");
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(
+          await review!.hunk([
+            "session",
+            "comment",
+            "list",
+            review!.sessionId,
+            "--type",
+            "all",
+            "--status",
+            "resolved",
+            "--json",
+          ]),
+        ).comments.length,
+    )
+    .toBe(2);
+
+  // The shared View toggle shows the resolved discussion in full.
+  await page.getByTestId("view-menu-button").click();
+  await page.getByTestId("toggle-resolved-threads").click();
+  await expect(noteCard(page, "Settled reply.")).toBeVisible();
+  await expect(thread.locator(".note-thread-folded")).toHaveCount(0);
+  await page.getByTestId("toggle-resolved-threads").click();
+  await page.keyboard.press("Escape");
+  await expect(noteCard(page, "Settled reply.")).toHaveCount(0);
+
+  // `C` on the active note reopens the thread.
+  await root.click();
+  await page.keyboard.press("Shift+C");
+  await expect(thread).not.toHaveAttribute("data-resolved");
+  await expect(noteCard(page, "Settled reply.")).toBeVisible();
+  await expect(root.getByRole("button", { name: "Resolve thread (C)" })).toBeVisible();
 });
 
 test("selects, edits, replies to, and deletes a note with the keyboard alone", async ({ page }) => {

@@ -147,6 +147,8 @@ const COMMENTS_SECTION = [
       commands["comment-apply"],
       commands["comment-list"],
       commands["comment-rm"],
+      commands["comment-resolve"],
+      commands["comment-reopen"],
       commands["comment-clear"],
     ),
   ),
@@ -164,6 +166,8 @@ const COMMENTS_SECTION = [
   "- Root `comment add` notes require `--file`, `--summary`, and exactly one of `--old-line` or `--new-line`; replies use `--reply-to <note-id>` with `--summary` and inherit the parent's anchor",
   "- `comment apply` items require `summary` plus either `replyTo` by itself or `filePath` with exactly one target such as `hunk`, `hunkNumber`, `oldLine`, or `newLine`",
   "- `comment apply` reads a JSON batch from stdin and validates the full batch before mutating the live session",
+  "- `comment resolve <comment-id>` marks the whole thread resolved without deleting any note; the user sees it collapsed with a resolved label. `comment reopen` undoes that, and any new reply reopens it too. Prefer resolving over `comment rm` when a discussion is settled",
+  "- `comment list --status open` lists only comments in open threads; `--status resolved` only resolved ones",
   "- `comment list` and `comment clear` accept optional `--file`",
   "- Quote `--summary` and `--rationale` defensively in the shell",
 ];

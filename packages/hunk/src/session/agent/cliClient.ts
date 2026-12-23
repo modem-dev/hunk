@@ -34,10 +34,12 @@ import type {
   NavigatedSelectionResult,
   ReloadedSessionResult,
   RemovedCommentResult,
+  ResolvedCommentThreadResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
   SessionReview,
   SessionReviewNoteSummary,
+  SessionThreadResolution,
 } from "../types";
 import type {
   SessionCommentAddCommandInput,
@@ -45,6 +47,7 @@ import type {
   SessionCommentClearCommandInput,
   SessionCommentListCommandInput,
   SessionCommentRemoveCommandInput,
+  SessionCommentResolveCommandInput,
   SessionHighlightAddCommandInput,
   SessionHighlightClearCommandInput,
   SessionOpenCommandInput,
@@ -69,6 +72,9 @@ export interface HunkSessionCliClient {
     input: SessionCommentListCommandInput,
   ): Promise<Array<SessionLiveCommentSummary | SessionReviewNoteSummary>>;
   removeComment(input: SessionCommentRemoveCommandInput): Promise<RemovedCommentResult>;
+  setCommentThreadResolved(
+    input: SessionCommentResolveCommandInput,
+  ): Promise<ResolvedCommentThreadResult>;
   clearComments(input: SessionCommentClearCommandInput): Promise<ClearedCommentsResult>;
   addHighlight(input: SessionHighlightAddCommandInput): Promise<AppliedHighlightResult>;
   clearHighlights(input: SessionHighlightClearCommandInput): Promise<ClearedHighlightsResult>;
@@ -255,8 +261,19 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
         selector: input.selector,
         filePath: input.filePath,
         type: input.type,
+        status: input.status,
       })
     ).comments;
+  }
+
+  async setCommentThreadResolved(input: SessionCommentResolveCommandInput) {
+    return (
+      await this.request({
+        action: input.action,
+        selector: input.selector,
+        commentId: input.commentId,
+      })
+    ).result;
   }
 
   async removeComment(input: SessionCommentRemoveCommandInput) {
@@ -595,9 +612,26 @@ export function formatCommentListOutput(
         `  hunk: ${comment.hunkIndex + 1}`,
         `  summary: ${comment.summary}`,
         ...(comment.author ? [`  author: ${comment.author}`] : []),
+        ...formatThreadResolution(comment.resolved),
       ].join("\n"),
     )
     .join("\n\n")}\n`;
+}
+
+/** Report whether a comment's thread is now resolved or open. */
+export function formatResolveCommentThreadOutput(
+  selector: SessionSelectorInput,
+  result: ResolvedCommentThreadResult,
+) {
+  const state = result.resolved ? "Resolved" : "Reopened";
+  return `${state} the thread of ${result.commentId} in ${formatSessionSelector(selector)}.\n`;
+}
+
+/** Name a listed note's thread state, when its thread is resolved. */
+function formatThreadResolution(resolved: SessionThreadResolution | undefined) {
+  if (!resolved) return [];
+  const by = resolved.resolvedBy ? ` by ${resolved.resolvedBy}` : "";
+  return [`  resolved: ${resolved.resolvedAt}${by} (thread ${resolved.threadId})`];
 }
 
 export function formatRemoveCommentOutput(
@@ -623,6 +657,7 @@ export function formatNoteListOutput(
         ...(note.hunkIndex !== undefined ? [`  hunk: ${note.hunkIndex + 1}`] : []),
         `  body: ${note.body}`,
         ...(note.author ? [`  author: ${note.author}`] : []),
+        ...formatThreadResolution(note.resolved),
       ].join("\n"),
     )
     .join("\n\n")}\n`;

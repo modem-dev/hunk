@@ -13,6 +13,7 @@ import { agentNoteBoxLayout } from "../../lib/agentNoteGeometry";
 import {
   annotationRangeLabel,
   inlineNoteTitle,
+  type NoteActionKeyLabels,
   type VisibleAgentNote,
 } from "../../lib/agentAnnotations";
 import { fileLabel } from "../../lib/files";
@@ -28,6 +29,7 @@ export interface AgentInlineNoteActions {
   onEdit?: () => void;
   onReply?: () => void;
   onDelete?: () => void;
+  onToggleResolved?: () => void;
 }
 
 interface BorderActionItem {
@@ -189,7 +191,7 @@ export function AgentInlineNote({
 }: {
   annotation: AgentAnnotation;
   active?: boolean;
-  actionKeyLabels?: { delete: string; edit: string; reply: string };
+  actionKeyLabels?: NoteActionKeyLabels;
   anchorSide?: "old" | "new";
   file?: DiffFile;
   layout: Exclude<LayoutMode, "auto">;
@@ -387,8 +389,10 @@ export function AgentInlineNote({
     const fittedRange = fitText(range, rangeBudget, "…");
     return ` ${fittedAuthor} · ${fittedPath} ${fittedRange} `;
   })();
-  const displayedSavedTitleText = active
-    ? fitText(` ● ${savedTitleText.trim()} `, savedTitleBudget)
+  // Markers lead the title so a narrow card truncates the location, never the state.
+  const titleMarkers = `${active ? "● " : ""}${thread?.resolved ? "✓ " : ""}`;
+  const displayedSavedTitleText = titleMarkers
+    ? fitText(` ${titleMarkers}${savedTitleText.trim()} `, savedTitleBudget)
     : savedTitleText;
   const savedTitleWidth = measureTextWidth(displayedSavedTitleText);
   const savedTopBorderSuffixWidth = Math.max(
@@ -420,6 +424,14 @@ export function AgentInlineNote({
               keyLabel: actionKeyLabels?.delete ?? "",
               label: "delete",
               onMouseUp: actions.onDelete,
+            }
+          : null,
+        actions.onToggleResolved
+          ? {
+              id: "resolve",
+              keyLabel: actionKeyLabels?.resolve ?? "",
+              label: thread?.resolved ? "reopen" : "resolve",
+              onMouseUp: actions.onToggleResolved,
             }
           : null,
       ].filter((item): item is BorderActionItem => item !== null)

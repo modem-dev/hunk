@@ -53,6 +53,8 @@ function createTestSharedState(): ReviewSharedState {
     filter: "a.ts",
     showAgentNotes: true,
     viewedFiles: { "file:aa": { contentIdentity: "content:1" } },
+    resolvedThreads: { "mcp:1": { resolvedAt: "2026-12-14T00:00:00.000Z", resolvedBy: "Ana" } },
+    showResolvedThreads: false,
     agentHighlights: { "file:aa": [{ side: "new", line: 3, start: 0, end: 4, tone: "warning" }] },
     agentReveal: { token: 2, fileKey: "file:aa", hunkIndex: 0, side: "new", line: 3 },
     presentation: {
@@ -123,6 +125,28 @@ describe("parseReviewSharedState", () => {
     const orphaned = createTestSharedState();
     (orphaned.notes[0] as { resolution: string }).resolution = "orphaned";
     expect(parseReviewSharedState(orphaned)).toBeUndefined();
+  });
+
+  test("refuses resolved-thread marks that name no listed stored note or carry extra keys", () => {
+    const unknownRoot = createTestSharedState();
+    unknownRoot.resolvedThreads = { "mcp:9": { resolvedAt: "2026-12-14T00:00:00.000Z" } };
+    expect(parseReviewSharedState(unknownRoot)).toBeUndefined();
+
+    const sidecarRoot = createTestSharedState();
+    sidecarRoot.notes[0]!.origin = "sidecar";
+    expect(parseReviewSharedState(sidecarRoot)).toBeUndefined();
+
+    const extraKey = createTestSharedState();
+    (extraKey.resolvedThreads["mcp:1"] as unknown as Record<string, unknown>).note = "x";
+    expect(parseReviewSharedState(extraKey)).toBeUndefined();
+
+    const blankTime = createTestSharedState();
+    blankTime.resolvedThreads["mcp:1"]!.resolvedAt = "";
+    expect(parseReviewSharedState(blankTime)).toBeUndefined();
+
+    const missingToggle = createTestSharedState() as Partial<ReviewSharedState>;
+    delete missingToggle.showResolvedThreads;
+    expect(parseReviewSharedState(missingToggle)).toBeUndefined();
   });
 
   test("accepts a built-in theme only by id", () => {

@@ -148,6 +148,7 @@ describe("buildAppMenus", () => {
     expect(items(menus.agent).map((item) => item.label)).toEqual([
       "Agent notes",
       "Agent skill",
+      "Resolved thread replies",
       "Next annotated file",
       "Previous annotated file",
     ]);

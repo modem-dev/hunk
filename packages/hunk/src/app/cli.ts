@@ -18,6 +18,7 @@ import {
   type ParsedCliInput,
   type SelfUpdateCommandInput,
   type SessionCommandOutput,
+  type SessionCommentListStatus,
   type SessionCommentListType,
   type SessionCommentApplyItemInput,
 } from "../core/run/commandInputs";
@@ -1938,6 +1939,13 @@ async function parseSessionCommentListCommand(tokens: string[]): Promise<ParsedC
   ) {
     throw new Error("Comment type must be one of live, all, ai, agent, or user.");
   }
+  if (
+    parsedOptions.status !== undefined &&
+    parsedOptions.status !== "open" &&
+    parsedOptions.status !== "resolved"
+  ) {
+    throw new Error("Comment status must be open or resolved.");
+  }
 
   return {
     kind: "session",
@@ -1946,6 +1954,7 @@ async function parseSessionCommentListCommand(tokens: string[]): Promise<ParsedC
     selector: resolveExplicitSessionSelector(parsedSessionId, parsedOptions.repo),
     filePath: parsedOptions.file,
     ...(parsedOptions.type ? { type: parsedOptions.type as SessionCommentListType } : {}),
+    ...(parsedOptions.status ? { status: parsedOptions.status as SessionCommentListStatus } : {}),
   };
 }
 
@@ -1980,6 +1989,46 @@ async function parseSessionCommentRmCommand(tokens: string[]): Promise<ParsedCli
   return {
     kind: "session",
     action: "comment-rm",
+    output: resolveJsonOutput(parsedOptions),
+    selector: resolveExplicitSessionSelector(parsedSessionId, parsedOptions.repo),
+    commentId: parsedCommentId ?? "",
+  };
+}
+
+/** Parse `hunk session comment resolve` or `hunk session comment reopen`. */
+async function parseSessionCommentResolveCommand(
+  tokens: string[],
+  action: "comment-resolve" | "comment-reopen",
+): Promise<ParsedCliInput> {
+  const spec = SESSION_AGENT_COMMANDS[action];
+  const command = buildSessionCommand(spec);
+  let parsedTargets: string[] = [];
+  let parsedOptions: SessionCommandOptions<typeof action> = {};
+
+  command.action((targets: string[], options: SessionCommandOptions<typeof action>) => {
+    parsedTargets = targets;
+    parsedOptions = options;
+  });
+
+  if (hasSessionHelpFlag(tokens)) {
+    return sessionCommandHelpText(command, spec);
+  }
+
+  await parseStandaloneCommand(command, tokens);
+  const expectedTargetCount = parsedOptions.repo ? 1 : 2;
+  if (parsedTargets.length !== expectedTargetCount) {
+    throw new Error(
+      parsedOptions.repo
+        ? "Specify exactly one comment id with --repo <path>."
+        : "Specify a session id and comment id, or pass --repo <path> with one comment id.",
+    );
+  }
+
+  const parsedSessionId = parsedOptions.repo ? undefined : parsedTargets[0];
+  const parsedCommentId = parsedOptions.repo ? parsedTargets[0] : parsedTargets[1];
+  return {
+    kind: "session",
+    action,
     output: resolveJsonOutput(parsedOptions),
     selector: resolveExplicitSessionSelector(parsedSessionId, parsedOptions.repo),
     commentId: parsedCommentId ?? "",
@@ -2039,10 +2088,16 @@ function parseSessionCommentCommand(tokens: string[]): Promise<ParsedCliInput> |
       return parseSessionCommentListCommand(rest);
     case "rm":
       return parseSessionCommentRmCommand(rest);
+    case "resolve":
+      return parseSessionCommentResolveCommand(rest, "comment-resolve");
+    case "reopen":
+      return parseSessionCommentResolveCommand(rest, "comment-reopen");
     case "clear":
       return parseSessionCommentClearCommand(rest);
     default:
-      throw new Error("Supported comment subcommands are add, apply, list, rm, and clear.");
+      throw new Error(
+        "Supported comment subcommands are add, apply, list, rm, resolve, reopen, and clear.",
+      );
   }
 }
 

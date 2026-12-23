@@ -13,6 +13,8 @@ import {
   isReviewNoteWithinClearScope,
   reviewFileKeysWithRetiredContent,
   selectReviewFileByKey,
+  selectReviewThreadRootId,
+  selectThreadedStoredReviewNotes,
 } from "./selectors";
 import {
   applyReviewRevealRequest,
@@ -145,8 +147,53 @@ function reconcileDraftNote(
   };
 }
 
+/**
+ * Keep resolved-thread marks consistent with the notes that now exist.
+ *
+ * A mark survives only while its id is still a thread root: removing or clearing the root
+ * drops it, so a reply promoted to root by its parent's removal does not inherit a verdict
+ * about a different discussion. A note that arrives in a resolved thread reopens it, because
+ * new discussion must never land collapsed out of sight. Edits leave the mark alone.
+ */
+export function reconcileResolvedReviewThreads(
+  previous: ReviewState,
+  next: ReviewState,
+): ReviewState {
+  const marks = next.resolvedThreads;
+  if (
+    !marks ||
+    Object.keys(marks).length === 0 ||
+    (previous.liveNotes === next.liveNotes && previous.userNotes === next.userNotes)
+  ) {
+    return next;
+  }
+
+  const previousIds = new Set(
+    [...previous.liveNotes, ...previous.userNotes].map((entry) => entry.note.id),
+  );
+  const roots = new Set<string>();
+  const reopened = new Set<string>();
+  for (const item of selectThreadedStoredReviewNotes(next)) {
+    if (item.rootId === item.entry.note.id) roots.add(item.rootId);
+    if (!previousIds.has(item.entry.note.id)) reopened.add(item.rootId);
+  }
+
+  const kept = Object.entries(marks).filter(
+    ([rootId]) => roots.has(rootId) && !reopened.has(rootId),
+  );
+  return kept.length === Object.keys(marks).length
+    ? next
+    : { ...next, resolvedThreads: Object.fromEntries(kept) };
+}
+
 /** Apply one named semantic action without renderer or framework dependencies. */
 export function reduceReviewState(state: ReviewState, action: ReviewAction): ReviewState {
+  const next = applyReviewAction(state, action);
+  return next === state ? state : reconcileResolvedReviewThreads(state, next);
+}
+
+/** Apply one action's own transition; `reduceReviewState` then keeps thread marks consistent. */
+function applyReviewAction(state: ReviewState, action: ReviewAction): ReviewState {
   switch (action.type) {
     case "document/reconcile": {
       if (action.document === state.document) {
@@ -346,6 +393,28 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       }
       return { ...state, viewedFiles };
     }
+    case "threads/set-resolved": {
+      const current = state.resolvedThreads?.[action.rootId];
+      if (action.mark ? current !== undefined : current === undefined) {
+        // Resolving keeps the first mark; reopening an open thread changes nothing.
+        return state;
+      }
+      // A mark lives only on a thread root; a reply or a missing note is not resolvable.
+      if (action.mark && selectReviewThreadRootId(state, action.rootId) !== action.rootId) {
+        return state;
+      }
+      const resolvedThreads = { ...state.resolvedThreads };
+      if (action.mark) {
+        resolvedThreads[action.rootId] = action.mark;
+      } else {
+        delete resolvedThreads[action.rootId];
+      }
+      return { ...state, resolvedThreads };
+    }
+    case "threads/set-visibility":
+      return action.visible === (state.showResolvedThreads === true)
+        ? state
+        : { ...state, showResolvedThreads: action.visible };
     case "draft/save-edit": {
       if (!state.draftNote) {
         return state;

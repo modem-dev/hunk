@@ -200,4 +200,38 @@ describe("planReviewFileNotes", () => {
       3,
     );
   });
+
+  test("marks a resolved thread on its top card, folds its replies, and offers Reopen", () => {
+    const root = createTestNote("root", 12);
+    const reply = createTestNote("reply", 12, { parentId: "root" });
+    const other = createTestNote("other", 41);
+    const state = {
+      liveNotes: stored(root, reply, other),
+      userNotes: [],
+      showAgentNotes: true,
+      resolvedThreads: { root: { resolvedAt: "2026-12-14T10:00:00.000Z", resolvedBy: "Ana" } },
+    };
+
+    const collapsed = planReviewFileNotes({ file: FILE, state, sidecar: [] }).flatMap(
+      (group) => group.cards,
+    );
+    expect(collapsed.map((card) => [card.id, card.actions.at(-1), card.resolved?.label])).toEqual([
+      ["root", "reopen", "Resolved by Ana · 1 reply hidden"],
+      ["other", "resolve", undefined],
+    ]);
+    expect(countVisibleNotesByFile(state, []).get(FILE.key)).toBe(2);
+
+    const expanded = planReviewFileNotes({
+      file: FILE,
+      state: { ...state, showResolvedThreads: true },
+      sidecar: [],
+    }).flatMap((group) => group.cards);
+    expect(
+      expanded.map((card) => [card.id, card.actions, card.resolved?.collapsedReplyCount]),
+    ).toEqual([
+      ["root", ["reply", "delete", "reopen"], 0],
+      ["reply", ["reply", "delete"], undefined],
+      ["other", ["reply", "delete", "resolve"], undefined],
+    ]);
+  });
 });

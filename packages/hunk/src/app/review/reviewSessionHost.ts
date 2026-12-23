@@ -122,6 +122,8 @@ interface SharedStateBasis {
   filter: string;
   showAgentNotes: boolean;
   viewedFiles: ReviewState["viewedFiles"];
+  resolvedThreads: ReviewState["resolvedThreads"];
+  showResolvedThreads: ReviewState["showResolvedThreads"];
 }
 
 /** Read the shared-state basis out of one store snapshot. */
@@ -133,6 +135,8 @@ function sharedStateBasisOf(state: ReviewState): SharedStateBasis {
     filter: state.filter,
     showAgentNotes: state.showAgentNotes,
     viewedFiles: state.viewedFiles,
+    resolvedThreads: state.resolvedThreads,
+    showResolvedThreads: state.showResolvedThreads,
   };
 }
 
@@ -144,7 +148,9 @@ function sharedStateBasesEqual(left: SharedStateBasis, right: SharedStateBasis) 
     left.userNotes === right.userNotes &&
     left.filter === right.filter &&
     left.showAgentNotes === right.showAgentNotes &&
-    left.viewedFiles === right.viewedFiles
+    left.viewedFiles === right.viewedFiles &&
+    left.resolvedThreads === right.resolvedThreads &&
+    left.showResolvedThreads === right.showResolvedThreads
   );
 }
 
@@ -502,6 +508,35 @@ export class ReviewSessionHost {
   /** Show or hide the shared agent note layer. */
   setShowAgentNotes(visible: boolean) {
     this.applyIntent({ type: "notes/set-visibility", visible });
+  }
+
+  /**
+   * Resolve or reopen the thread one stored note belongs to.
+   *
+   * The resolver label is left empty here: the reviewer at this surface needs no name for
+   * themselves, and remote callers record theirs at the producer edge.
+   */
+  setThreadResolved(noteId: string, resolved: boolean) {
+    return this.applyIntent(
+      { type: "threads/set-resolved", noteId, resolved },
+      { timestamp: new Date().toISOString() },
+    );
+  }
+
+  /** Resolve or reopen the active note's thread, as the catalogued command declares it. */
+  toggleActiveThreadResolved() {
+    const intent = this.lowerCommand("hunk.review.toggleActiveThreadResolved");
+    if (intent?.type === "threads/set-resolved") {
+      this.setThreadResolved(intent.noteId, intent.resolved);
+    }
+  }
+
+  /** Show or collapse the replies of resolved threads. */
+  toggleResolvedThreads() {
+    const intent = this.lowerCommand("hunk.view.toggleResolvedThreads");
+    if (intent) {
+      this.applyIntent(intent);
+    }
   }
 
   /** Flip the shared agent note layer, as the catalogued command declares that flip. */
@@ -1089,9 +1124,10 @@ export class ReviewSessionHost {
    *
    * Notes come back with their ids, so an agent keeps addressing the comments it placed, and
    * with their saved anchors; a note whose file content changed while Hunk was down is marked
-   * stale. Viewed marks return only for content the reviewer actually looked at. The selection
-   * is restored last and reveals its hunk. Notes the review can no longer carry are left out
-   * whole instead of restoring an arbitrary subset.
+   * stale. Viewed marks return only for content the reviewer actually looked at, and resolved
+   * threads only when their root note came back. The selection is restored last and reveals its
+   * hunk. Notes the review can no longer carry are left out whole instead of restoring an
+   * arbitrary subset.
    */
   restoreResumeState(saved: ReviewResumeState) {
     const state = this.store.getSnapshot();
@@ -1121,6 +1157,20 @@ export class ReviewSessionHost {
           viewed: true,
         });
       }
+    }
+
+    // Marks come back after the notes they name; a mark whose root did not return is dropped.
+    const restored = this.store.getSnapshot();
+    const storedIds = new Set(
+      [...restored.liveNotes, ...restored.userNotes].map((entry) => entry.note.id),
+    );
+    for (const [rootId, mark] of Object.entries(saved.resolvedThreads ?? {})) {
+      if (storedIds.has(rootId)) {
+        this.store.dispatch({ type: "threads/set-resolved", rootId, mark });
+      }
+    }
+    if (saved.showResolvedThreads) {
+      this.store.dispatch({ type: "threads/set-visibility", visible: true });
     }
 
     this.setShowAgentNotes(saved.showAgentNotes);

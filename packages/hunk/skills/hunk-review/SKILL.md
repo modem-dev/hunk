@@ -120,8 +120,10 @@ hunk session reload --session-path /path/to/live-window --source /path/to/other-
 ```bash
 hunk session comment add (<session-id> | --repo <path>) (--reply-to <note-id> | --file <path> (--old-line <n> | --new-line <n>)) --summary <text> [--rationale <text>] [--author <name>] [--markup <stml>] [--focus] [--json]
 hunk session comment apply (<session-id> | --repo <path>) --stdin [--focus] [--json]
-hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--json]
+hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--status <open|resolved>] [--json]
 hunk session comment rm (<session-id> | --repo <path>) <comment-id> [--json]
+hunk session comment resolve (<session-id> | --repo <path>) <comment-id> [--json]
+hunk session comment reopen (<session-id> | --repo <path>) <comment-id> [--json]
 hunk session comment clear (<session-id> | --repo <path>) [--file <path>] [--include-user|--all] --yes [--json]
 ```
 
@@ -139,6 +141,8 @@ printf '%s\n' '{"comments":[{"filePath":"README.md","newLine":103,"summary":"Tig
 - Root `comment add` notes require `--file`, `--summary`, and exactly one of `--old-line` or `--new-line`; replies use `--reply-to <note-id>` with `--summary` and inherit the parent's anchor
 - `comment apply` items require `summary` plus either `replyTo` by itself or `filePath` with exactly one target such as `hunk`, `hunkNumber`, `oldLine`, or `newLine`
 - `comment apply` reads a JSON batch from stdin and validates the full batch before mutating the live session
+- `comment resolve <comment-id>` marks the whole thread resolved without deleting any note; the user sees it collapsed with a resolved label. `comment reopen` undoes that, and any new reply reopens it too. Prefer resolving over `comment rm` when a discussion is settled
+- `comment list --status open` lists only comments in open threads; `--status resolved` only resolved ones
 - `comment list` and `comment clear` accept optional `--file`
 - Quote `--summary` and `--rationale` defensively in the shell
 

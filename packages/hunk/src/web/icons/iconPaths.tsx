@@ -124,6 +124,13 @@ export const ICON_PATHS = {
       <path d="M3 7.5h6a4 4 0 0 1 4 4v1" />
     </>
   ),
+  /** A circular arrow turning back, for undoing a state such as a resolved thread. */
+  undo: (
+    <>
+      <path d="M3 8a5 5 0 1 0 1.5-3.6" />
+      <path d="M3 3v2.6h2.6" />
+    </>
+  ),
   /** A pencil. */
   pencil: <path d="M11 2.8 13.2 5 6 12.2l-3 .8.8-3z" />,
   /** A waste bin. */

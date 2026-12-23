@@ -1510,6 +1510,7 @@ export function App({
         canDeleteActiveNote: activeRemovableNote !== undefined && review.draftNote === null,
         canEditActiveNote: activeEditableNoteId !== undefined && review.draftNote === null,
         canReplyToActiveNote: activeReplyableNoteId !== undefined && review.draftNote === null,
+        canToggleActiveThreadResolved: activeNoteId !== undefined && review.draftNote === null,
         get canSaveDraftNote() {
           // Same-chunk saves can arrive before React commits the new draft.
           return review.draftNote !== null || isDraftFocusPending();
@@ -1532,6 +1533,8 @@ export function App({
         replyToActiveNote: () => {
           if (activeReplyableNoteId) startUserNoteReply(activeReplyableNoteId);
         },
+        toggleActiveThreadResolved: review.toggleActiveThreadResolved,
+        toggleResolvedThreads: review.toggleResolvedThreads,
         moveSelection: review.moveSelection,
         moveNoteCursor: review.moveNoteCursor,
         openAgentSkill,
@@ -1586,9 +1589,16 @@ export function App({
     findAppCommandById(appCommands, "hunk.review.editActiveNote")?.keyLabels[0] ?? "";
   const replyNoteKeyLabel =
     findAppCommandById(appCommands, "hunk.review.replyToActiveNote")?.keyLabels[0] ?? "";
+  const resolveNoteKeyLabel =
+    findAppCommandById(appCommands, "hunk.review.toggleActiveThreadResolved")?.keyLabels[0] ?? "";
   const noteActionKeyLabels = useMemo(
-    () => ({ delete: deleteNoteKeyLabel, edit: editNoteKeyLabel, reply: replyNoteKeyLabel }),
-    [deleteNoteKeyLabel, editNoteKeyLabel, replyNoteKeyLabel],
+    () => ({
+      delete: deleteNoteKeyLabel,
+      edit: editNoteKeyLabel,
+      reply: replyNoteKeyLabel,
+      resolve: resolveNoteKeyLabel,
+    }),
+    [deleteNoteKeyLabel, editNoteKeyLabel, replyNoteKeyLabel, resolveNoteKeyLabel],
   );
   const draftSaveKeyLabel = findAppCommandById(appCommands, "hunk.review.saveNote")?.keyLabels[0];
   useExtensionRuntimeBindings({
@@ -1622,6 +1632,7 @@ export function App({
     layoutMode,
     filesPaneVisible,
     showAgentNotes,
+    showResolvedThreads: review.showResolvedThreads,
     showHelp,
     showHunkHeaders,
     showLineNumbers,
@@ -1953,6 +1964,7 @@ export function App({
             onActivateNote={review.activateNote}
             onEditUserNote={startUserNoteEdit}
             onReplyToNote={startUserNoteReply}
+            onSetThreadResolved={review.setThreadResolved}
             onRemoveLiveNote={review.removeLiveComment}
             onRemoveUserNote={review.removeUserNote}
             onSaveDraftNote={saveDraftNote}

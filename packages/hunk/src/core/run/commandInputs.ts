@@ -342,6 +342,19 @@ export interface SessionCommentListCommandInput {
   selector: SessionSelectorInput;
   filePath?: string;
   type?: SessionCommentListType;
+  status?: SessionCommentListStatus;
+}
+
+/** Which comment threads `hunk session comment list` reports, by resolved state. */
+export type SessionCommentListStatus = "open" | "resolved";
+
+/** Resolve or reopen the thread one comment belongs to. */
+export interface SessionCommentResolveCommandInput {
+  kind: "session";
+  action: "comment-resolve" | "comment-reopen";
+  output: SessionCommandOutput;
+  selector: SessionSelectorInput;
+  commentId: string;
 }
 
 export interface SessionCommentRemoveCommandInput {
@@ -405,6 +418,7 @@ export type SessionCommandInput =
   | SessionCommentApplyCommandInput
   | SessionCommentListCommandInput
   | SessionCommentRemoveCommandInput
+  | SessionCommentResolveCommandInput
   | SessionCommentClearCommandInput
   | SessionHighlightAddCommandInput
   | SessionHighlightClearCommandInput

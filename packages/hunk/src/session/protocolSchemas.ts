@@ -41,6 +41,8 @@ const sessionDaemonActionSchema = z.enum([
   "comment-apply",
   "comment-list",
   "comment-rm",
+  "comment-resolve",
+  "comment-reopen",
   "comment-clear",
   "highlight-add",
   "highlight-clear",
@@ -240,11 +242,22 @@ export const sessionDaemonRequestSchema = z.discriminatedUnion("action", [
     selector: selectorSchema,
     filePath: z.string().optional(),
     type: z.enum(["live", "all", "ai", "agent", "user"]).optional(),
+    status: z.enum(["open", "resolved"]).optional(),
   }),
   z.strictObject({
     action: z.literal("comment-rm"),
     selector: selectorSchema,
     commentId: z.string(),
+  }),
+  z.strictObject({
+    action: z.literal("comment-resolve"),
+    selector: selectorSchema,
+    commentId: z.string().min(1),
+  }),
+  z.strictObject({
+    action: z.literal("comment-reopen"),
+    selector: selectorSchema,
+    commentId: z.string().min(1),
   }),
   z.strictObject({
     action: z.literal("comment-clear"),
@@ -315,6 +328,11 @@ const reviewFileSchema = fileSummarySchema.extend({
   patch: z.string().optional(),
   hunks: z.array(reviewHunkSchema),
 });
+const threadResolutionSchema = z.strictObject({
+  threadId: z.string(),
+  resolvedAt: z.string(),
+  resolvedBy: z.string().optional(),
+});
 const liveCommentSchema = z.strictObject({
   commentId: z.string(),
   parentId: z.string().optional(),
@@ -326,6 +344,7 @@ const liveCommentSchema = z.strictObject({
   rationale: z.string().optional(),
   author: z.string().optional(),
   createdAt: z.string(),
+  resolved: threadResolutionSchema.optional(),
 });
 const reviewNoteSchema = z.strictObject({
   noteId: z.string(),
@@ -341,6 +360,7 @@ const reviewNoteSchema = z.strictObject({
   createdAt: z.string(),
   updatedAt: z.string().optional(),
   editable: z.boolean(),
+  resolved: threadResolutionSchema.optional(),
 });
 const snapshotSchema = z.strictObject({
   updatedAt: z.string(),
@@ -484,6 +504,11 @@ export const hunkCommandResultSchemas = {
   }),
 } as const;
 
+const resolvedCommentThreadSchema = z.strictObject({
+  commentId: z.string(),
+  resolved: z.boolean(),
+});
+
 const daemonResponseSchemas = {
   list: z.strictObject({ sessions: z.array(listedSessionSchema) }),
   get: z.strictObject({ session: listedSessionSchema }),
@@ -503,6 +528,8 @@ const daemonResponseSchemas = {
   "comment-rm": z.strictObject({
     result: hunkCommandResultSchemas.remove_comment,
   }),
+  "comment-resolve": z.strictObject({ result: resolvedCommentThreadSchema }),
+  "comment-reopen": z.strictObject({ result: resolvedCommentThreadSchema }),
   "comment-clear": z.strictObject({
     result: hunkCommandResultSchemas.clear_comments,
   }),
