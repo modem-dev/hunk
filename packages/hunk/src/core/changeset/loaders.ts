@@ -350,6 +350,7 @@ export async function loadAppBootstrap(
               resolvePath(cwd, input.right),
               input.wholeFileLabel,
               sidecar,
+              input.wholeFileDirectory,
             );
       break;
     case "patch":

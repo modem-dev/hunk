@@ -110,6 +110,11 @@ export interface FileCommandInput {
    * `left` and `right` are then both that file.
    */
   wholeFileLabel?: string;
+  /**
+   * With `wholeFileLabel`: the file's directory as resolved when it was opened. A later load
+   * refuses the file once its path leads anywhere else.
+   */
+  wholeFileDirectory?: string;
   /** With `wholeFileLabel`: the line the printed and opened URL points at. */
   wholeFileLine?: number;
   options: CommonOptions;

@@ -4,8 +4,8 @@
  * The terminal document browser owns directories and stays separate. A browser page shows one
  * file, under the same rule as the terminal: a regular file, never through a symlink.
  */
-import { lstat } from "node:fs/promises";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { FileCommandInput, OpenCommandInput } from "../core/run/commandInputs";
 import { HunkUserError } from "../core/run/errors";
 
@@ -39,6 +39,7 @@ export async function resolveOpenWebInput(
     left: path,
     right: path,
     wholeFileLabel: wholeFileLabel(path, cwd),
+    wholeFileDirectory: await realpath(dirname(path)),
     ...(input.line === undefined ? {} : { wholeFileLine: input.line }),
     options: input.options,
   };

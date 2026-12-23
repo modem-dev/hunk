@@ -5,7 +5,7 @@
  * it exactly as it does a diff. Binary and oversized files keep the placeholders other reviews
  * use, and a watched file that grows past the limit becomes one instead of ending the review.
  */
-import { lstat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { inspectLargeUntrackedFile } from "@hunk/vcs/large-file";
 import { escapeUntrackedPatchPath } from "../../lib/patchPath";
@@ -46,6 +46,7 @@ async function buildWholeDiffFile(
   absolutePath: string,
   displayPath: string,
   sidecar: SidecarContext | null,
+  openedDirectory: string | undefined,
 ): Promise<DiffFile> {
   // Every load repeats the launch check, because a watched file can be replaced by a link later. The
   // reads below, and those the page asks for afterwards, do not follow one that appears after it.
@@ -53,10 +54,19 @@ async function buildWholeDiffFile(
   if (!stats?.isFile()) {
     throw new HunkUserError(`Cannot open ${displayPath}: it is missing or not a regular file.`);
   }
+  // A parent directory can be replaced by a link just as well, so the whole path must still lead
+  // where it did when the file was opened.
+  const directory = await realpath(dirname(absolutePath));
+  if (openedDirectory !== undefined && directory !== openedDirectory) {
+    throw new HunkUserError(
+      `Cannot open ${displayPath}: its path now leads to a different directory.`,
+    );
+  }
   const source: FileSourceSpec = {
     kind: "worktree",
-    repoRoot: dirname(absolutePath),
+    repoRoot: directory,
     path: basename(absolutePath),
+    fixedRoot: true,
   };
 
   // Binary goes first: a large image still has a byte preview, which a size placeholder has not.
@@ -103,12 +113,13 @@ export async function loadWholeFileChangeset(
   absolutePath: string,
   displayPath: string,
   sidecar: SidecarContext | null,
+  openedDirectory?: string,
 ): Promise<Changeset> {
   return {
     id: `file:${displayPath}`,
     sourceLabel: "complete file",
     title: displayPath,
     agentSummary: sidecar?.summary,
-    files: [await buildWholeDiffFile(absolutePath, displayPath, sidecar)],
+    files: [await buildWholeDiffFile(absolutePath, displayPath, sidecar, openedDirectory)],
   };
 }

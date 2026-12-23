@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import {
   DEFAULT_SOURCE_BYTES_MAX_BYTES,
   DEFAULT_SOURCE_TEXT_MAX_BYTES,
@@ -28,7 +29,16 @@ export { DEFAULT_SOURCE_BYTES_MAX_BYTES, DEFAULT_SOURCE_TEXT_MAX_BYTES } from "@
 export type FileSourceSpec =
   | { kind: "none" }
   | { kind: "fs"; absolutePath: string }
-  | { kind: "worktree"; repoRoot: string; path: string };
+  | {
+      kind: "worktree";
+      repoRoot: string;
+      path: string;
+      /**
+       * `repoRoot` is already resolved and must stay so: the read yields nothing once a link
+       * replaced any part of it. A checkout's root leaves this out, since it may sit under one.
+       */
+      fixedRoot?: boolean;
+    };
 
 export type FileSourceSide = "old" | "new";
 
@@ -76,6 +86,19 @@ interface ResolvedSpecs {
   new: FileSourceSpec;
 }
 
+/** Return whether a spec's fixed root still leads where it did; true for a spec without one. */
+async function rootStayed(spec: FileSourceSpec) {
+  if (spec.kind !== "worktree" || !spec.fixedRoot) return true;
+  return (await realpath(spec.repoRoot).catch(() => undefined)) === spec.repoRoot;
+}
+
+/** Read one spec between two checks of its root, or resolve null when the root moved. */
+async function readUnderFixedRoot<T>(spec: FileSourceSpec, read: () => Promise<T>) {
+  if (!(await rootStayed(spec))) return null;
+  const result = await read();
+  return (await rootStayed(spec)) ? result : null;
+}
+
 /** Read one present side as text, raising when it exceeds the expanded-context ceiling. */
 async function readFsSpec(
   spec: Exclude<FileSourceSpec, { kind: "none" }>,
@@ -100,7 +123,7 @@ export async function readFileSourceSpec(
     return null;
   }
 
-  return readFsSpec(spec, maxSourceBytes);
+  return readUnderFixedRoot(spec, () => readFsSpec(spec, maxSourceBytes));
 }
 
 /** Build a per-file source fetcher that caches each side's resolved text. */
@@ -129,10 +152,11 @@ async function readFileSourceSpecBytes(spec: FileSourceSpec, maxBytes: number) {
     return null;
   }
 
-  const result =
+  const result = await readUnderFixedRoot(spec, () =>
     spec.kind === "worktree"
-      ? await readWorktreeEntryBytesWithLimit(spec.repoRoot, spec.path, maxBytes)
-      : await readFileBytesWithLimit(spec.absolutePath, maxBytes);
+      ? readWorktreeEntryBytesWithLimit(spec.repoRoot, spec.path, maxBytes)
+      : readFileBytesWithLimit(spec.absolutePath, maxBytes),
+  );
   return result instanceof Uint8Array ? result : null;
 }
 

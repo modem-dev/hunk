@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAppBootstrap } from "./loaders";
@@ -90,6 +98,44 @@ describe("whole-file changesets", () => {
       await expect(load()).rejects.toThrow("not a regular file");
       // The review already open reads its source lazily, so it must not follow the link either.
       expect(await opened.sourceFetcher?.getFullText("new")).not.toContain("SECRET");
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "refuses a file whose parent directory was replaced by a symlink",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "hunk-whole-file-"));
+      directories.push(directory);
+      for (const name of ["docs", "outside"]) mkdirSync(join(directory, name));
+      for (const file of ["notes.txt", "image.bin"]) {
+        writeFileSync(join(directory, "docs", file), file === "notes.txt" ? "shown\n" : "\0a");
+        writeFileSync(
+          join(directory, "outside", file),
+          file === "notes.txt" ? "SECRET\n" : "\0SECRET",
+        );
+      }
+      const load = async (file: string) => {
+        const path = join(directory, "docs", file);
+        const { changeset } = await loadAppBootstrap({
+          kind: "diff",
+          left: path,
+          right: path,
+          wholeFileLabel: file,
+          wholeFileDirectory: openedDirectory,
+          options: {},
+        });
+        return changeset.files[0]!;
+      };
+      const openedDirectory = realpathSync(join(directory, "docs"));
+      const text = await load("notes.txt");
+      const binary = await load("image.bin");
+      renameSync(join(directory, "docs"), join(directory, "moved"));
+      symlinkSync(join(directory, "outside"), join(directory, "docs"));
+
+      await expect(load("notes.txt")).rejects.toThrow("different directory");
+      // The page reads both of these after the load, for previews and rendered Markdown.
+      expect(await text.sourceFetcher?.getFullText("new")).toBeNull();
+      expect(await binary.byteFetcher?.getBytes("new")).toBeNull();
     },
   );
 
