@@ -623,7 +623,10 @@ export default function (hunk) {
       await session.type("X");
       const closed = await harness.waitForSnapshot(
         session,
-        (text) => !text.includes("WIDTH PROBE") && /alpha = 1;.*alpha = 2;/.test(text),
+        (text) =>
+          !text.includes("WIDTH PROBE") &&
+          /alpha = 1;.*alpha = 2;/.test(text) &&
+          sidebarDividerColumn(text) > 0,
         5_000,
       );
       expect(sidebarDividerColumn(closed)).toBeGreaterThan(0);

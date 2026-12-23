@@ -1,10 +1,21 @@
 import type { ExtensionVcsHistoryCommit } from "../../extension-api/types";
 
-const DAY_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+let dayFormatter: Intl.DateTimeFormat | undefined;
+
+/**
+ * Return the shared day-heading formatter, built on first use.
+ *
+ * Constructing an `Intl.DateTimeFormat` loads locale data, which costs several milliseconds; the
+ * review surface imports this module on every launch but only history views format a day.
+ */
+function historyDayFormatter() {
+  dayFormatter ??= new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  return dayFormatter;
+}
 
 /** Return a local-calendar key used to keep adjacent commits in the same day group. */
 export function historyDayKey(authoredAt: string) {
@@ -14,7 +25,7 @@ export function historyDayKey(authoredAt: string) {
 
 /** Format one GitHub-style local-calendar heading for a commit day. */
 export function formatHistoryDay(authoredAt: string) {
-  return `Commits on ${DAY_FORMATTER.format(new Date(authoredAt))}`;
+  return `Commits on ${historyDayFormatter().format(new Date(authoredAt))}`;
 }
 
 /** Resolve an offline account-like handle from provider-supplied commit identity. */

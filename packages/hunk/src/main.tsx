@@ -8,10 +8,6 @@ import { startBunChildrenFromProcessEnv } from "./core/process/spawnEnvironment"
 import { writeStdout } from "./core/process/stdout";
 import { prepareStartupPlan } from "./app/startup";
 import { sanitizeTerminalLine, sanitizeTerminalText } from "./lib/terminalText";
-import { serveSessionBrokerDaemon } from "./session/broker/brokerServer";
-import { runSessionCommand } from "./session/agent/commands";
-import { DaemonBuildMismatchError } from "./session/agent/errors";
-import { stringifyJson } from "./session/agent/cliClient";
 
 /**
  * Build a yes/no prompt for commands that must confirm destructive work. A confirmation needs a
@@ -100,6 +96,7 @@ async function main() {
   }
 
   if (startupPlan.kind === "daemon-serve") {
+    const { serveSessionBrokerDaemon } = await import("./session/broker/brokerServer");
     const server = await serveSessionBrokerDaemon();
     await server.stopped;
     return;
@@ -117,6 +114,14 @@ async function main() {
   }
 
   if (startupPlan.kind === "session-command") {
+    // The session wire schemas are built when these modules load, so every other command leaves
+    // them unloaded.
+    const [{ runSessionCommand }, { DaemonBuildMismatchError }, { stringifyJson }] =
+      await Promise.all([
+        import("./session/agent/commands"),
+        import("./session/agent/errors"),
+        import("./session/agent/cliClient"),
+      ]);
     try {
       writeStdout(await runSessionCommand(startupPlan.input));
     } catch (error) {
