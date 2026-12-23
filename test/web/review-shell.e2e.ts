@@ -696,14 +696,30 @@ test("phone widths show refresh progress, shortcuts, and a bar that fits once al
   release();
   await expect(button.locator(".view-busy")).toHaveCount(0);
 
-  // The shortcut starts a refresh with its own row focused; the keyboard stays in the menu.
+  // The shortcut starts a refresh with its own row focused; the keyboard stays in the menu, and
+  // the busy row neither closes it nor asks again.
+  let requests = 0;
+  let releaseSecond!: () => void;
+  const heldSecond = new Promise<void>((resolve) => (releaseSecond = resolve));
+  await page.unroute("**/refresh");
+  await page.route("**/refresh", async (route) => {
+    requests += 1;
+    await heldSecond;
+    await route.continue();
+  });
   await button.click();
   await refresh.focus();
-  const requested = page.waitForRequest("**/refresh");
   await page.keyboard.press("r");
-  await requested;
+  const busy = menu.getByRole("menuitem", { name: "Refreshing…" });
+  await expect(busy).toHaveAttribute("aria-disabled", "true");
+  await expect(busy).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(busy).toBeFocused();
+  releaseSecond();
   await expect(button.locator(".view-busy")).toHaveCount(0);
   await expect(refresh).toBeFocused();
+  expect(requests).toBe(1);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
