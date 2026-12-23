@@ -6,8 +6,7 @@
  * stdin — and each ends by handing text to `changesetFromPatch`. This module owns the I/O
  * (spawning, reading, stat-ing); the model it produces is built next door.
  */
-import { parseDiffFromFile, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
-import { createTwoFilesPatch } from "diff";
+import { processFile, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
 import { resolve as resolvePath } from "node:path";
 import { findSidecarFileContext, loadSidecarContext } from "./sidecar";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
@@ -15,6 +14,7 @@ import { buildDiffFile, type BuildDiffFileOptions, type DiffFileSourceContext } 
 import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
 import { changesetFromPatch } from "./fromPatch";
 import { loadWholeFileChangeset } from "./wholeFile";
+import { createFilePairPatch } from "../patch/filePairPatch";
 
 import { HunkUserError } from "../run/errors";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../run/reviewGap";
@@ -188,21 +188,22 @@ async function loadFileDiffChangeset(
 
   const leftText = await Bun.file(leftPath).text();
   const rightText = await Bun.file(rightPath).text();
-  const oldFile: FileContents = {
-    name: displayPath,
-    contents: leftText,
-    cacheKey: `${leftPath}:left`,
-  };
-  const newFile: FileContents = {
-    name: displayPath,
-    contents: rightText,
-    cacheKey: `${rightPath}:right`,
-  };
+  const oldFile: FileContents = { name: displayPath, contents: leftText };
+  const newFile: FileContents = { name: displayPath, contents: rightText };
 
-  const metadata = parseDiffFromFile(oldFile, newFile, { context: 3 }, true);
-  const patch = createTwoFilesPatch(displayPath, displayPath, leftText, rightText, "", "", {
-    context: 3,
+  // Pierre's own file-pair entry point diffs internally and keeps the patch to itself. Parsing our
+  // patch instead gives the model and the displayed patch text one diff.
+  const patch = createFilePairPatch(displayPath, leftText, rightText, { context: 3 });
+  const metadata = processFile(patch, {
+    cacheKey: JSON.stringify(["file-pair", leftPath, rightPath]),
+    isGitDiff: false,
+    oldFile,
+    newFile,
+    throwOnError: true,
   });
+  if (!metadata) {
+    throw new Error(`Could not parse the generated patch for ${displayPath}.`);
+  }
 
   return {
     id: `pair:${displayPath}`,

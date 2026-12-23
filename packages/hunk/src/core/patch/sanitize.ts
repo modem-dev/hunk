@@ -16,6 +16,10 @@ export { escapeUntrackedPatchPath } from "../../lib/patchPath";
 
 /** Remove terminal escape sequences so Git-colored pager input still parses as plain patch text. */
 export function stripTerminalControl(text: string) {
+  if (!text.includes("\x1b")) {
+    return text;
+  }
+
   return (
     text
       // DCS and OSC sequences terminate on the same line: letting them span
