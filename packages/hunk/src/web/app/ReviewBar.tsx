@@ -102,7 +102,7 @@ export function ReviewBar(props: ReviewBarProps) {
       ) : props.progress.total > 0 ? (
         <span className="bar-all-viewed" data-testid="all-viewed">
           <Icon name="check" size={13} />
-          All files viewed
+          <span className="bar-all-viewed-label">All files viewed</span>
         </span>
       ) : null}
       <span className="bar-spacer" />

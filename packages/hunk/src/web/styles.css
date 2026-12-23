@@ -2989,6 +2989,7 @@ body {
 @media (max-width: 560px) {
   .bar-next-detail,
   .bar-copy-detail,
+  .bar-all-viewed-label,
   .bar-notes-word {
     position: absolute;
     width: 1px;
@@ -3078,8 +3079,21 @@ body {
   }
 }
 
-.menu-narrow-only {
+.menu-narrow-only,
+.view-busy {
   display: none;
+}
+
+.view-icon {
+  display: inline-flex;
+}
+
+/* Keeps the layout rows' shortcuts in one column, whichever row is checked. */
+.menu-row-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
 }
 
 /* Below this the buttons would leave the title a stub, so they move into the View menu. */
@@ -3104,6 +3118,20 @@ body {
 
   .menu-narrow-only {
     display: block;
+  }
+
+  .view-busy {
+    display: inline-flex;
+  }
+
+  .view-button[data-refreshing="true"] .view-icon {
+    display: none;
+  }
+
+  /* The gap is smaller here than these negative margins, so the buttons would overlap. */
+  .bar-next,
+  .bar-notes {
+    margin-inline: 0;
   }
 
   .toolbar .menu {

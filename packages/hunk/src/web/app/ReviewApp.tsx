@@ -945,6 +945,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       ? webModChordLabel(paletteCommand.modKey)
       : undefined;
   const viewMenuHints = {
+    layout: {
+      auto: keyHint("hunk.view.layoutAuto"),
+      split: keyHint("hunk.view.layoutSplit"),
+      unified: keyHint("hunk.view.layoutUnified"),
+    },
+    refresh: keyHint("hunk.app.refresh"),
+    commands: commandsHint,
     wrap: keyHint("hunk.view.toggleLineWrap"),
     lineNumbers: keyHint("hunk.view.toggleLineNumbers"),
     agentNotes: keyHint("hunk.view.toggleAgentNotes"),
