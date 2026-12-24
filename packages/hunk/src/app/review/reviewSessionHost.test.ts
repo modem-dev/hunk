@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { SourceTextTooLargeError } from "../../core/changeset/fileSource";
 import type { DiffFile } from "../../core/changeset/model";
-import { MAX_REVIEW_NOTES } from "../../core/review/noteSize";
+import { MAX_REVIEW_NOTE_BYTES, MAX_REVIEW_NOTES } from "../../core/review/noteSize";
 import { STML_REFERENCE_WIDTH } from "../../core/stml/layout";
 import {
   createTestDeferred,
@@ -179,6 +179,25 @@ describe("ReviewSessionHost live comments", () => {
       host.addLiveComment({ replyTo: "mcp:last", summary: "reply" }, "mcp:reply"),
     ).toThrow(expect.objectContaining({ code: "too-many-notes" }));
     expect(host.getSnapshot().liveNotes).toHaveLength(MAX_REVIEW_NOTES);
+  });
+
+  test("refuses a live comment larger than one note may be, and the batch holding it", () => {
+    const host = createTestHost([createTestNumberedFile()]);
+    const half = "x".repeat(MAX_REVIEW_NOTE_BYTES / 2);
+    const comment = { filePath: "alpha.ts", hunkIndex: 0, summary: half };
+
+    // Each field is within the bound; the note they add up to is not.
+    const oversized = { ...comment, rationale: half };
+    expect(() => host.addLiveComment(oversized, "mcp:over")).toThrow(
+      expect.objectContaining({ code: "note-too-large" }),
+    );
+    expect(() => host.addLiveCommentBatch([comment, oversized], "over")).toThrow(
+      expect.objectContaining({ code: "note-too-large" }),
+    );
+    expect(host.getSnapshot().liveNotes).toEqual([]);
+
+    host.addLiveComment(comment, "mcp:fits");
+    expect(host.getSnapshot().liveNotes).toHaveLength(1);
   });
 
   test("refuses markup unless STML is enabled, and reports the caller's measurement", () => {
