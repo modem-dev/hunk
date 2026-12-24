@@ -385,7 +385,7 @@ describe("handleSessionApiRequest", () => {
     });
   });
 
-  test("dispatches reload, comment-add, comment-rm, and comment-clear commands", async () => {
+  test("dispatches reload, comment-add, comment-edit, comment-rm, and comment-clear commands", async () => {
     const { state, calls } = createFakeState();
     const requests: SessionDaemonRequest[] = [
       {
@@ -403,6 +403,12 @@ describe("handleSessionApiRequest", () => {
         reveal: false,
       } as SessionDaemonRequest,
       {
+        action: "comment-edit",
+        selector: { sessionId: "s-1" },
+        commentId: "c-1",
+        rationale: "",
+      } as SessionDaemonRequest,
+      {
         action: "comment-rm",
         selector: { sessionId: "s-1" },
         commentId: "c-1",
@@ -413,7 +419,7 @@ describe("handleSessionApiRequest", () => {
       const response = await handleSessionApiRequest(state, apiRequest(body));
       expect(response.status).toBe(200);
     }
-    expect(calls.filter((c) => c.method === "dispatchCommand")).toHaveLength(4);
+    expect(calls.filter((c) => c.method === "dispatchCommand")).toHaveLength(5);
   });
 
   test("forwards reply targets through single and batched comment dispatch", async () => {

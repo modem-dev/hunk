@@ -60,6 +60,16 @@ A reply inherits the parent note's file and line:
 hunk session comment add --repo . --reply-to user:123 --summary "Addressed in the latest revision"
 ```
 
+## Edit an agent comment
+
+`comment edit` rewords a comment in place. It changes only the fields you pass and keeps the comment's id, creation time, position, and replies:
+
+```bash
+hunk session comment edit --repo . <comment-id> --summary "Tighten this sentence"
+```
+
+It accepts `--summary`, `--rationale`, `--author`, and `--markup`. An empty value clears any of them except `--summary`. To move a comment to another line, remove it and add a new one.
+
 ## Hand your notes to the agent
 
 Your notes are a way to ask the agent questions in context:

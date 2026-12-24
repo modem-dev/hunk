@@ -56,6 +56,7 @@ import type {
   ReviewFile,
   ReviewLineAddress,
   ReviewLineRange,
+  ReviewNote,
   ReviewNoteTarget,
   ReviewRangeTarget,
   ReviewSide,
@@ -726,6 +727,50 @@ export function requireReviewNoteCapacity(
   }
 }
 
+/** The note text an in-place edit may replace; anchor, identity, and thread position never change. */
+export type ReviewNoteContentChange = Partial<
+  Pick<ReviewNote, "summary" | "rationale" | "markup" | "author">
+>;
+
+/**
+ * Build the stored note one in-place edit leaves behind, or refuse the edit.
+ *
+ * Every edit path calls this — a saved edit draft, a direct reviewer edit, and an agent's
+ * `comment edit` (`ReviewSessionHost`) — so all of them keep the note's id, creation time, anchor,
+ * and parent, stamp `updatedAt`, and answer to the same size bounds. Fields absent from `change`
+ * keep their value; a present `undefined` clears one.
+ */
+export function editStoredReviewNote(
+  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  current: ReviewStoredNote,
+  change: ReviewNoteContentChange,
+  timestamp: string | undefined,
+): ReviewStoredNote {
+  if (change.summary !== undefined && isBlankReviewNoteBody(change.summary)) {
+    throw new ReviewIntentPlanningError(
+      "blank-note",
+      "An edited review note cannot be blank; delete it instead.",
+    );
+  }
+  const note: ReviewStoredNote = {
+    ...current,
+    note: {
+      ...current.note,
+      ...change,
+      summary: change.summary?.trim() ?? current.note.summary,
+      updatedAt: requireFact(timestamp, "timestamp"),
+    },
+  };
+  if (!reviewNoteWithinSizeLimit(note.note)) {
+    throw new ReviewIntentPlanningError(
+      "note-too-large",
+      "The review note exceeds the shared note size limit.",
+    );
+  }
+  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  return note;
+}
+
 /** Plan persistence of an active create/reply draft as one user note. */
 function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): ReviewIntentPlan {
   const draft = state.draftNote;
@@ -824,21 +869,7 @@ function planUserNoteUpdate(
       "An edited review note cannot be blank; cancel or delete it instead.",
     );
   }
-  const note: ReviewStoredNote = {
-    ...current,
-    note: {
-      ...current.note,
-      summary: draft.body.trim(),
-      updatedAt: requireFact(facts.timestamp, "timestamp"),
-    },
-  };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
-  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  const note = editStoredReviewNote(state, current, { summary: draft.body }, facts.timestamp);
   return {
     actions: [{ type: "draft/save-edit", note }],
     outcome: { type: "notes/updated", note },
@@ -954,27 +985,7 @@ function planDirectUserNoteEdit(
       `Review note ${intent.noteId} is not editable.`,
     );
   }
-  if (isBlankReviewNoteBody(intent.body)) {
-    throw new ReviewIntentPlanningError(
-      "blank-note",
-      "An edited review note cannot be blank; delete it instead.",
-    );
-  }
-  const note: ReviewStoredNote = {
-    ...current,
-    note: {
-      ...current.note,
-      summary: intent.body.trim(),
-      updatedAt: requireFact(facts.timestamp, "timestamp"),
-    },
-  };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
-  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  const note = editStoredReviewNote(state, current, { summary: intent.body }, facts.timestamp);
   return {
     actions: [{ type: "notes/replace-user", note }],
     outcome: { type: "notes/updated", note },

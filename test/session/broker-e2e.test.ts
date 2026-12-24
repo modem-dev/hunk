@@ -361,6 +361,20 @@ describe("session broker end-to-end", () => {
       );
       expect(transcript).toContain("CLI autostart note");
       expect(transcript).toContain("Injected after the Hunk");
+
+      const { commentId } = (JSON.parse(comment.stdout) as { result: { commentId: string } })
+        .result;
+      const edit = runSessionCli(
+        ["comment", "edit", targetSession.sessionId, commentId, "--summary", "Reworded in place"],
+        port,
+      );
+      expect(edit.stderr).toBe("");
+      expect(edit.proc.exitCode).toBe(0);
+      expect(
+        await waitForTranscript(fixture, "edited CLI comment", (current) =>
+          current.includes("Reworded in place"),
+        ),
+      ).toContain("Reworded in place");
       expect(await quitHunkSession(hunkProc, fixture)).toBe(0);
     } finally {
       await cleanupHunkSession(hunkProc);

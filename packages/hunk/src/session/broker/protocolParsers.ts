@@ -13,7 +13,7 @@ import type {
   HunkSessionState,
 } from "../types";
 import { HUNK_SESSION_DAEMON_VERSION } from "../protocol";
-import { cliInputSchema, hunkCommandResultSchemas } from "../protocolSchemas";
+import { cliInputSchema, hasCommentChange, hunkCommandResultSchemas } from "../protocolSchemas";
 
 const selectorFields = {
   sessionId: z.string().min(1).max(128).optional(),
@@ -99,6 +99,17 @@ const commandInputs = {
     nextInput: cliInputSchema,
     sourcePath: optionalString,
   }),
+  edit_comment: z
+    .strictObject({
+      ...selectorFields,
+      commentId: z.string().min(1).max(128),
+      summary: optionalString,
+      // Unlike a new comment's fields these may be empty, which clears the stored value.
+      rationale: z.string().max(4096).optional(),
+      markup: z.string().max(4096).optional(),
+      author: z.string().max(4096).optional(),
+    })
+    .refine(hasCommentChange, { message: "A comment edit must change at least one field." }),
   remove_comment: z.strictObject({
     ...selectorFields,
     commentId: z.string().min(1).max(128),
@@ -193,6 +204,7 @@ const results = {
   comment_batch: hunkCommandResultSchemas.comment_batch,
   navigate_to_hunk: hunkCommandResultSchemas.navigate_to_hunk,
   reload_session: hunkCommandResultSchemas.reload_session,
+  edit_comment: hunkCommandResultSchemas.edit_comment,
   remove_comment: hunkCommandResultSchemas.remove_comment,
   clear_comments: hunkCommandResultSchemas.clear_comments,
   read_review_resource: z.union([

@@ -40,6 +40,7 @@ const sessionDaemonActionSchema = z.enum([
   "comment-add",
   "comment-apply",
   "comment-list",
+  "comment-edit",
   "comment-rm",
   "comment-clear",
   "highlight-add",
@@ -170,6 +171,18 @@ function hasValidCommentTarget(input: {
   return input.hunkNumber !== undefined || (input.side !== undefined && input.line !== undefined);
 }
 
+/** Require a comment edit to replace at least one field. */
+export function hasCommentChange(input: {
+  summary?: string;
+  rationale?: string;
+  markup?: string;
+  author?: string;
+}) {
+  return [input.summary, input.rationale, input.markup, input.author].some(
+    (value) => value !== undefined,
+  );
+}
+
 const commentApplyItemSchema = z
   .strictObject({
     filePath: z.string().optional(),
@@ -241,6 +254,17 @@ export const sessionDaemonRequestSchema = z.discriminatedUnion("action", [
     filePath: z.string().optional(),
     type: z.enum(["live", "all", "ai", "agent", "user"]).optional(),
   }),
+  z
+    .strictObject({
+      action: z.literal("comment-edit"),
+      selector: selectorSchema,
+      commentId: z.string(),
+      summary: z.string().optional(),
+      rationale: z.string().optional(),
+      markup: z.string().optional(),
+      author: z.string().optional(),
+    })
+    .refine(hasCommentChange, { message: "A comment edit must change at least one field." }),
   z.strictObject({
     action: z.literal("comment-rm"),
     selector: selectorSchema,
@@ -444,6 +468,12 @@ export const hunkCommandResultSchemas = {
     selectedFilePath: z.string().optional(),
     selectedHunkIndex: nonnegative,
   }),
+  edit_comment: z.strictObject({
+    commentId: z.string(),
+    updatedAt: z.string(),
+    markupWidth: nonnegative.optional(),
+    markupNotes: z.array(z.string()).optional(),
+  }),
   remove_comment: z.strictObject({
     commentId: z.string(),
     removed: z.boolean(),
@@ -499,6 +529,9 @@ const daemonResponseSchemas = {
   }),
   "comment-list": z.strictObject({
     comments: z.array(z.union([liveCommentSchema, reviewNoteSchema])),
+  }),
+  "comment-edit": z.strictObject({
+    result: hunkCommandResultSchemas.edit_comment,
   }),
   "comment-rm": z.strictObject({
     result: hunkCommandResultSchemas.remove_comment,

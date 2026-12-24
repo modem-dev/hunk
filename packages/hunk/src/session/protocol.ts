@@ -3,6 +3,7 @@ import type {
   SessionCommentApplyCommandInput,
   SessionCommentClearCommandInput,
   SessionCommentListCommandInput,
+  SessionCommentEditCommandInput,
   SessionCommentRemoveCommandInput,
   SessionHighlightAddCommandInput,
   SessionHighlightClearCommandInput,
@@ -22,6 +23,7 @@ import type {
   NavigatedSelectionResult,
   OpenedReviewResult,
   ReloadedSessionResult,
+  EditedCommentResult,
   RemovedCommentResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
@@ -39,7 +41,7 @@ export const HUNK_SESSION_API_VERSION = 1;
  * when daemon-forwarded payloads change, even if the supported action names stay stable; the
  * colocated `wire.snapshot.test.ts` fails when a payload changes without a bump.
  */
-const BUILT_SESSION_DAEMON_VERSION = 23;
+const BUILT_SESSION_DAEMON_VERSION = 24;
 
 /**
  * Test-only override so a spawned daemon or window can impersonate another build's revision.
@@ -72,6 +74,7 @@ export type SessionDaemonAction =
   | "comment-add"
   | "comment-apply"
   | "comment-list"
+  | "comment-edit"
   | "comment-rm"
   | "comment-clear"
   | "highlight-add"
@@ -154,6 +157,15 @@ export type SessionDaemonRequest =
       type?: SessionCommentListCommandInput["type"];
     }
   | {
+      action: "comment-edit";
+      selector: SessionCommentEditCommandInput["selector"];
+      commentId: string;
+      summary?: string;
+      rationale?: string;
+      markup?: string;
+      author?: string;
+    }
+  | {
       action: "comment-rm";
       selector: SessionCommentRemoveCommandInput["selector"];
       commentId: string;
@@ -197,6 +209,7 @@ export interface SessionDaemonResponses {
   "comment-add": { result: AppliedCommentResult };
   "comment-apply": { result: AppliedCommentBatchResult };
   "comment-list": { comments: Array<SessionLiveCommentSummary | SessionReviewNoteSummary> };
+  "comment-edit": { result: EditedCommentResult };
   "comment-rm": { result: RemovedCommentResult };
   "comment-clear": { result: ClearedCommentsResult };
   "highlight-add": { result: AppliedHighlightResult };

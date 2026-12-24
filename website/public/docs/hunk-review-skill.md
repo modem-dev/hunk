@@ -121,6 +121,7 @@ hunk session reload --session-path /path/to/live-window --source /path/to/other-
 hunk session comment add (<session-id> | --repo <path>) (--reply-to <note-id> | --file <path> (--old-line <n> | --new-line <n>)) --summary <text> [--rationale <text>] [--author <name>] [--markup <stml>] [--focus] [--json]
 hunk session comment apply (<session-id> | --repo <path>) --stdin [--focus] [--json]
 hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--json]
+hunk session comment edit (<session-id> | --repo <path>) <comment-id> [--summary <text>] [--rationale <text>] [--author <name>] [--markup <stml>] [--json]
 hunk session comment rm (<session-id> | --repo <path>) <comment-id> [--json]
 hunk session comment clear (<session-id> | --repo <path>) [--file <path>] [--include-user|--all] --yes [--json]
 ```
@@ -131,6 +132,7 @@ Examples:
 hunk session comment add --repo . --file README.md --new-line 103 --summary "Tighten this wording"
 hunk session comment add --repo . --reply-to user:123 --summary "Addressed in the latest revision"
 printf '%s\n' '{"comments":[{"filePath":"README.md","newLine":103,"summary":"Tighten this wording"}]}' | hunk session comment apply --repo . --stdin
+hunk session comment edit --repo . comment-1 --summary "Tighten this sentence"
 ```
 
 - Agent notes start hidden: the user sees them only after pressing `a` or setting `agent_notes = true`. `--focus` jumps to the new note (or the first note in a batch) and turns agent notes on, so pass it on the first note you leave in a session, or tell the user to press `a`
@@ -139,6 +141,8 @@ printf '%s\n' '{"comments":[{"filePath":"README.md","newLine":103,"summary":"Tig
 - Root `comment add` notes require `--file`, `--summary`, and exactly one of `--old-line` or `--new-line`; replies use `--reply-to <note-id>` with `--summary` and inherit the parent's anchor
 - `comment apply` items require `summary` plus either `replyTo` by itself or `filePath` with exactly one target such as `hunk`, `hunkNumber`, `oldLine`, or `newLine`
 - `comment apply` reads a JSON batch from stdin and validates the full batch before mutating the live session
+- `comment edit` rewrites an agent comment you already left: it replaces only the fields you pass and keeps the id, creation time, position, and replies. Use it for wording fixes instead of `comment rm` plus `comment add`. An empty `--rationale ""`, `--markup ""`, or `--author ""` clears that field. A comment with markup shows the markup, so change both together. To move a comment to another line, remove it and add a new one
+- `comment edit` refuses notes the user wrote; reply to those instead
 - `comment list` and `comment clear` accept optional `--file`
 - Quote `--summary` and `--rationale` defensively in the shell
 
@@ -232,6 +236,9 @@ Guidelines:
 - **"Pass --stdin to read batch comments from stdin JSON."** -- `comment apply` only reads its batch payload from stdin.
 - **"Specify exactly one navigation target"** -- pick one of `--hunk`, `--old-line`, or `--new-line`.
 - **"Specify exactly one comment target"** -- pass `comment add` one of `--old-line` or `--new-line`.
+- **"Specify at least one comment change"** -- pass `comment edit` the fields to replace; the fields you omit keep their value.
+- **"No live comment matches id ..."** -- take the id from `comment list`. Notes loaded from an `--agent-context` sidecar cannot be edited or removed.
+- **"Cannot edit ..."** -- the user wrote that note. Reply to it with `comment add --reply-to` instead.
 - **"Specify exactly one highlight target"** -- pass `highlight add` one of `--old-line` or `--new-line`.
 - **"Highlight --end must be greater than --start"** -- offsets are `[start, end)` UTF-16 code units into the line text; end is exclusive.
 - **"Specify either --next-comment or --prev-comment, not both."** -- choose one comment-navigation direction.

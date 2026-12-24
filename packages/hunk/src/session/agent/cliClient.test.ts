@@ -82,6 +82,9 @@ describe("HTTP Hunk session CLI client", () => {
       "comment-add": { result: comment },
       "comment-apply": { result: { applied: [comment] } },
       "comment-list": { comments: [createTestSessionLiveComment()] },
+      "comment-edit": {
+        result: { commentId: "comment-1", updatedAt: "2026-05-10T00:00:00.000Z" },
+      },
       "comment-rm": {
         result: {
           commentId: "comment-1",
@@ -219,6 +222,17 @@ describe("HTTP Hunk session CLI client", () => {
       }),
     ).toEqual([createTestSessionLiveComment()]);
     expect(
+      await client.editComment({
+        kind: "session",
+        action: "comment-edit",
+        selector,
+        commentId: "comment-1",
+        summary: "Clearer",
+        rationale: "",
+        output: "json",
+      }),
+    ).toMatchObject({ commentId: "comment-1" });
+    expect(
       await client.removeComment({
         kind: "session",
         action: "comment-rm",
@@ -305,6 +319,13 @@ describe("HTTP Hunk session CLI client", () => {
         revealMode: "first",
       },
       { action: "comment-list", selector, filePath: "src/app.ts" },
+      {
+        action: "comment-edit",
+        selector,
+        commentId: "comment-1",
+        summary: "Clearer",
+        rationale: "",
+      },
       { action: "comment-rm", selector, commentId: "comment-1" },
       { action: "comment-clear", selector, filePath: "src/app.ts" },
       {
