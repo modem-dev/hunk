@@ -95,7 +95,7 @@ async function renderController({
   let setSelectedFileId!: (value: string | null) => void;
   let setSize!: (value: { width: number; height: number }) => void;
   const committedFreshOpen: boolean[] = [];
-  const presentedReviewWidths: number[] = [];
+  const presented: Array<{ animating: boolean; reviewWidth: number }> = [];
   let renders = 0;
   const warnings: string[] = [];
   const notifyWarning = (message: string) => warnings.push(message);
@@ -141,7 +141,7 @@ async function renderController({
       pagerMode: false,
       responsiveShowsSidebar,
     });
-    const { layout: presentedLayout } = usePaneSlideAnimation({
+    const { animating, layout: presentedLayout } = usePaneSlideAnimation({
       bodyHeight: size.height,
       bodyWidth: size.width,
       enabled: true,
@@ -151,7 +151,7 @@ async function renderController({
       resizing: false,
     });
     useLayoutEffect(() => {
-      presentedReviewWidths.push(presentedLayout.reviewBounds.width);
+      presented.push({ animating, reviewWidth: presentedLayout.reviewBounds.width });
     });
     useLayoutEffect(() => {
       committedFreshOpen.push(controller.createPaneControls("meta").isOpen("fresh"));
@@ -183,7 +183,7 @@ async function renderController({
   return {
     committedFreshOpen,
     current: () => controller,
-    presentedReviewWidths,
+    presented,
     renderCount: () => renders,
     retire: () => {
       live = false;
@@ -429,6 +429,30 @@ describe("useExtensionPaneController", () => {
     }
   });
 
+  /** Build an open right pane that answers whether it applies. */
+  const guidePane = (available: () => boolean) =>
+    registeredPane("meta", "guide", {
+      placement: "right",
+      defaultOpen: true,
+      width: { preferred: 20, min: 20, max: 20 },
+      available,
+    });
+
+  test("reloading the extensions lays the review out once at its old width", async () => {
+    const harness = await renderController({ extensions: loadResultWith([guidePane(() => true)]) });
+    try {
+      const { width } = harness.current().paneLayout.reviewBounds;
+      harness.presented.length = 0;
+      await act(async () => harness.setExtensions(loadResultWith([guidePane(() => true)])));
+      await harness.settle();
+      expect(new Set(harness.presented.map(({ reviewWidth }) => reviewWidth))).toEqual(
+        new Set([width]),
+      );
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
   describe("with pane motion", () => {
     const originalNodeEnv = process.env.NODE_ENV;
 
@@ -441,21 +465,12 @@ describe("useExtensionPaneController", () => {
       process.env.NODE_ENV = originalNodeEnv;
     });
 
-    /** Build an open right pane that answers whether it applies. */
-    const guidePane = (available: () => boolean) =>
-      registeredPane("meta", "guide", {
-        placement: "right",
-        defaultOpen: true,
-        width: { preferred: 20, min: 20, max: 20 },
-        available,
-      });
-
     /** Apply one change, wait out any slide, and return each review width it presented. */
     const widthsPresentedBy = async (
       harness: Awaited<ReturnType<typeof renderController>>,
       change: () => void,
     ) => {
-      harness.presentedReviewWidths.length = 0;
+      harness.presented.length = 0;
       await act(async () => change());
       const slideEnd = performance.now() + PANE_SLIDE_DURATION_MS + 60;
       while (performance.now() < slideEnd) {
@@ -464,7 +479,7 @@ describe("useExtensionPaneController", () => {
           await harness.setup.renderOnce();
         });
       }
-      return [...new Set(harness.presentedReviewWidths)];
+      return [...new Set(harness.presented.map(({ reviewWidth }) => reviewWidth))];
     };
 
     test.each([
@@ -494,7 +509,7 @@ describe("useExtensionPaneController", () => {
       }
     });
 
-    test("reloading the extensions keeps an available pane in place", async () => {
+    test("reloading the extensions does not slide an available pane", async () => {
       const harness = await renderController({
         extensions: loadResultWith([guidePane(() => true)]),
       });
@@ -504,6 +519,7 @@ describe("useExtensionPaneController", () => {
           harness.setExtensions(loadResultWith([guidePane(() => true)])),
         );
         expect(widths).toEqual([reviewWidth]);
+        expect(harness.presented.some(({ animating }) => animating)).toBeFalse();
       } finally {
         await destroy(harness.setup);
       }
