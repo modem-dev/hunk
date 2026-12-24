@@ -66,6 +66,11 @@ function readSortedDirEntries(dir: string) {
   }
 }
 
+/** Return whether one scanned entry is a directory, following a symlink to its target. */
+function isDirectoryEntry(dir: string, entry: fs.Dirent) {
+  return entry.isDirectory() || (entry.isSymbolicLink() && isDirectory(join(dir, entry.name)));
+}
+
 /**
  * Return the index entry directly inside one folder extension, if it has one.
  *
@@ -225,7 +230,7 @@ function scanExtensionsDir(dir: string): DiscoveredExtensionEntry[] {
   for (const entry of readSortedDirEntries(dir)) {
     const entryPath = join(dir, entry.name);
 
-    if (entry.isDirectory()) {
+    if (isDirectoryEntry(dir, entry)) {
       entries.push(...resolveFolderExtensionEntries(entryPath));
       continue;
     }
@@ -269,7 +274,7 @@ export function directoryContainsExtensionEntries(dir: string) {
   }
 
   return readSortedDirEntries(dir).some((entry) => {
-    if (entry.isDirectory()) {
+    if (isDirectoryEntry(dir, entry)) {
       return (readExtensionManifest(join(dir, entry.name))?.entryPaths?.length ?? 0) > 0;
     }
 
@@ -292,7 +297,7 @@ function scanInstalledExtensionsRoot(root: string): DiscoveredExtensionEntry[] {
   for (const entry of readSortedDirEntries(root)) {
     // Dot-prefixed directories are the installer's own workspace (staging
     // clones, promotion backups) and must never load as extensions.
-    if (!entry.isDirectory() || entry.name.startsWith(".")) {
+    if (entry.name.startsWith(".") || !isDirectoryEntry(root, entry)) {
       continue;
     }
 
