@@ -473,12 +473,18 @@ function rewriteGitDiffHeader(
   return { line, rewriteMode: null };
 }
 
-/** Return the lines before a block's file and hunk headers, so searches skip the hunk body. */
+const GIT_METADATA_LINE_PATTERN =
+  /^(?:diff --git |old mode |new mode |new file mode |deleted file mode |similarity index |dissimilarity index |rename (?:from|to) |copy (?:from|to) |index |Binary files )/;
+
+/**
+ * Return one block's leading Git metadata lines, so searches skip everything after them.
+ *
+ * A file without hunks is followed directly by whatever separates it from the next file, such as
+ * the next commit's message in `git format-patch` output, and that text is not about this file.
+ */
 function gitMetadataLines(blockLines: string[]) {
-  const headerEnd = blockLines.findIndex(
-    (line) => line.startsWith("--- ") || line.startsWith("@@ ") || line === "GIT binary patch",
-  );
-  return headerEnd < 0 ? blockLines : blockLines.slice(0, headerEnd);
+  const metadataEnd = blockLines.findIndex((line) => !GIT_METADATA_LINE_PATTERN.test(line));
+  return metadataEnd < 0 ? blockLines : blockLines.slice(0, metadataEnd);
 }
 
 /**
@@ -496,7 +502,7 @@ function resolveUnscoredRename(blockLines: string[]): SanitizedGitPatchFilePaths
   }
 
   const changesContent =
-    metadataLines.length < blockLines.length ||
+    /^(?:--- |@@ |GIT binary patch)/.test(blockLines[metadataLines.length] ?? "") ||
     metadataLines.some((line) => line.startsWith("index ") || line.startsWith("Binary files "));
 
   return {

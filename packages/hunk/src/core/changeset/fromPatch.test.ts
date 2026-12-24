@@ -128,6 +128,41 @@ describe("changesetFromPatch", () => {
     );
   });
 
+  test("does not rename a file from the next commit message in a format-patch series", () => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/evil.sh b/evil.sh",
+        "old mode 100644",
+        "new mode 100755",
+        "-- ",
+        "2.43.0",
+        "",
+        "From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001",
+        "Subject: [PATCH 2/2] Update docs",
+        "",
+        "rename from evil.sh",
+        "rename to README.md",
+        "---",
+        "diff --git a/docs.md b/docs.md",
+        "index 1111111..2222222 100644",
+        "--- a/docs.md",
+        "+++ b/docs.md",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+      ["evil.sh", undefined],
+      ["docs.md", undefined],
+    ]);
+  });
+
   test("keeps the next plain unified file when a hunk header over-promises its counts", () => {
     const changeset = changesetFromPatch(
       [
