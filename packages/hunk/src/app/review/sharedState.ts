@@ -9,7 +9,11 @@
  * snapshots of one review. Selection is not part of it: every surface keeps its own.
  */
 import type { AppBootstrap } from "../../core/bootstrap";
-import { reviewAnnotationAnchor, reviewNoteSource } from "../../core/review/annotations";
+import {
+  reviewAnnotationAnchor,
+  reviewNoteSource,
+  reviewSidecarNoteIds,
+} from "../../core/review/annotations";
 import { createSidecarProjectionBudget } from "../../core/review/noteSize";
 import {
   selectIsReviewFileViewed,
@@ -132,13 +136,16 @@ export function buildReviewPresentationDefaults(
  *
  * Sidecar annotations past the projected sidecar bounds are omitted and counted, so an
  * oversized sidecar cannot push the snapshot past its size bound; stored notes are already
- * bounded where they are added.
+ * bounded where they are added. Annotations the reviewer dismissed are left out, and the rest
+ * carry the ids `notes/dismiss` addresses.
  */
 function sharedNotes(host: ReviewSessionHost): { notes: ReviewSharedNote[]; omitted: number } {
   const files = host.getFiles();
   const fileIndex = indexReviewFiles(host.getDocument(), files);
   const storedByFileId = new Map<string, ReviewSharedNote[]>();
-  for (const { entry } of selectThreadedStoredReviewNotes(host.getSnapshot())) {
+  const state = host.getSnapshot();
+  const dismissed = new Set(state.dismissedNoteIds);
+  for (const { entry } of selectThreadedStoredReviewNotes(state)) {
     const file = fileIndex.fileByKey.get(entry.note.fileKey);
     if (!file || !isRenderableStoredReviewNote(entry)) continue;
     const notes = storedByFileId.get(file.id) ?? [];
@@ -155,10 +162,14 @@ function sharedNotes(host: ReviewSessionHost): { notes: ReviewSharedNote[]; omit
   for (const file of files) {
     const fileKey = fileIndex.keyByFileId.get(file.id);
     if (!fileKey) continue;
-    (file.agent?.annotations ?? []).forEach((annotation, index) => {
+    const annotations = file.agent?.annotations ?? [];
+    const ids = reviewSidecarNoteIds(fileKey, annotations);
+    annotations.forEach((annotation, index) => {
+      const id = ids[index]!;
+      if (dismissed.has(id)) return;
       const source = reviewNoteSource(annotation);
       const note: ReviewNote = definedFields({
-        id: annotation.id ?? `${source}:${fileKey}:${index}`,
+        id,
         source,
         originalSource: annotation.source,
         fileKey,

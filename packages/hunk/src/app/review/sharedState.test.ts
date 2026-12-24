@@ -74,7 +74,7 @@ describe("buildReviewSharedState", () => {
       [betaKey, "beta.ts", undefined],
     ]);
     expect(state.notes.map((entry) => [entry.origin, entry.note.id, entry.note.fileKey])).toEqual([
-      ["sidecar", `ai:${alphaKey}:0`, alphaKey],
+      ["sidecar", host.getSnapshot().sidecarNotes![0]!.id, alphaKey],
       ["user", "user:1-1", alphaKey],
       ["live", "mcp:1", betaKey],
     ]);

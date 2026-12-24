@@ -9,6 +9,7 @@
 import type {
   ReviewDraftNote,
   ReviewRevealRequest,
+  ReviewSidecarNote,
   ReviewSourceStatus,
   ReviewStoredNote,
 } from "./state";
@@ -16,7 +17,12 @@ import type { ReviewDocument } from "./types";
 
 export type ReviewAction =
   /** Adopt a newly loaded document, retiring state derived from content it replaced. */
-  | { type: "document/reconcile"; document: ReviewDocument }
+  | {
+      type: "document/reconcile";
+      document: ReviewDocument;
+      /** The notes loaded with the new document; omitted by surfaces that track none. */
+      sidecarNotes?: readonly ReviewSidecarNote[];
+    }
   | {
       type: "selection/select";
       fileKey: string;
@@ -33,6 +39,8 @@ export type ReviewAction =
   /** Clear mutable notes for one file, or for the whole review when no file is named. */
   | { type: "notes/clear"; fileKey?: string; includeUser?: boolean }
   | { type: "notes/remove-user"; noteId: string }
+  /** Hide one sidecar note, or show a dismissed one again. */
+  | { type: "notes/set-dismissed"; noteId: string; dismissed: boolean }
   | { type: "draft/start"; draft: ReviewDraftNote }
   | { type: "draft/update"; body: string }
   | { type: "draft/cancel" }

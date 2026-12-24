@@ -75,6 +75,8 @@ describe("review action round trip", () => {
     { type: "notes/remove-user", noteId: "user:1" },
     { type: "notes/remove-live", noteId: "live:1" },
     { type: "notes/clear", fileKey: FILE_KEY, includeUser: true },
+    { type: "notes/dismiss", noteId: "sidecar:0123" },
+    { type: "notes/restore-dismissed" },
     {
       type: "notes/add-user",
       fileKey: FILE_KEY,

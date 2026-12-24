@@ -213,6 +213,7 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         liveNotes,
         userNotes,
         ...(viewedFiles ? { viewedFiles } : {}),
+        ...(action.sidecarNotes ? { sidecarNotes: action.sidecarNotes } : {}),
       };
     }
     case "selection/select": {
@@ -284,9 +285,9 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       ) {
         return state;
       }
-      const activeStillExists = [...liveNotes, ...userNotes].some(
-        (entry) => entry.note.id === state.activeNoteId,
-      );
+      const activeStillExists =
+        [...liveNotes, ...userNotes].some((entry) => entry.note.id === state.activeNoteId) ||
+        state.sidecarNotes?.some((note) => note.id === state.activeNoteId);
       return {
         ...state,
         liveNotes,
@@ -304,6 +305,20 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
             userNotes,
             activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, state.liveNotes, userNotes),
           };
+    }
+    case "notes/set-dismissed": {
+      const current = state.dismissedNoteIds ?? [];
+      if (current.includes(action.noteId) === action.dismissed) {
+        return state;
+      }
+      return {
+        ...state,
+        dismissedNoteIds: action.dismissed
+          ? [...current, action.noteId]
+          : current.filter((noteId) => noteId !== action.noteId),
+        activeNoteId:
+          action.dismissed && state.activeNoteId === action.noteId ? null : state.activeNoteId,
+      };
     }
     case "draft/start":
       return { ...state, draftNote: action.draft };

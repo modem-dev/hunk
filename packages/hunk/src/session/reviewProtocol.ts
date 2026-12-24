@@ -539,6 +539,9 @@ const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>)
     ) &&
     (record.fileKey === undefined || isIdentifier(record.fileKey)) &&
     (record.includeUser === undefined || typeof record.includeUser === "boolean"),
+  "notes/dismiss": (record) =>
+    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId),
+  "notes/restore-dismissed": (record) => hasExactKeys(record, ["type"]),
   "notes/add-user": (record) =>
     hasExactKeys(
       record,

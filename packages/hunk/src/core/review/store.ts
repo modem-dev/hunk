@@ -23,7 +23,7 @@ export interface ReviewStore {
 /** Create one review store for a freshly loaded review document. */
 export function createReviewStore(
   document: ReviewDocument,
-  options: { showAgentNotes?: boolean } = {},
+  options: Parameters<typeof createInitialReviewState>[1] = {},
 ): ReviewStore {
   let snapshot = createInitialReviewState(document, options);
   const listeners = new Set<() => void>();

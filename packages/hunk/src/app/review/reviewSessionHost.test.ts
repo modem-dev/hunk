@@ -529,3 +529,123 @@ describe("ReviewSessionHost selection repair", () => {
     expect(host.getSelection()).toEqual({ fileId: "beta", hunkIndex: 1 });
   });
 });
+
+describe("ReviewSessionHost dismissed sidecar notes", () => {
+  /** Build a reload's worth of fresh files, with the first note worded as given. */
+  function createTestAnnotatedFiles(firstSummary = "First") {
+    return [
+      createTestNumberedFile({
+        agent: {
+          path: "alpha.ts",
+          annotations: [
+            { newRange: [8, 8], summary: firstSummary },
+            { newRange: [9, 9], summary: "Second" },
+          ],
+        },
+      }),
+      createTestTwoHunkFile(),
+    ];
+  }
+
+  /** List the note bodies an agent reads from the session export. */
+  function exportedTestBodies(host: ReviewSessionHost) {
+    return host.getReviewNoteSummaries().map((note) => note.body);
+  }
+
+  test("stay hidden across reloads until their text changes", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    const [first] = host.getSnapshot().sidecarNotes!;
+    const revision = host.getSharedStateRevision();
+
+    host.dismissNote(first!.id);
+
+    expect(exportedTestBodies(host)).toEqual(["Second"]);
+    expect(host.getSharedStateRevision()).toBeGreaterThan(revision);
+
+    host.replaceFiles(createTestAnnotatedFiles());
+    expect(exportedTestBodies(host)).toEqual(["Second"]);
+
+    // The sidecar may be gone for one reload while its writer replaces it.
+    host.replaceFiles([createTestNumberedFile(), createTestTwoHunkFile()]);
+    host.replaceFiles(createTestAnnotatedFiles());
+    expect(exportedTestBodies(host)).toEqual(["Second"]);
+
+    host.replaceFiles(createTestAnnotatedFiles("First, reworded"));
+    expect(exportedTestBodies(host)).toEqual(["First, reworded", "Second"]);
+  });
+
+  test("keep the ids session exports gave the notes after them", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    const before = host.getReviewNoteSummaries()[1]!.noteId;
+
+    host.dismissNote(host.getSnapshot().sidecarNotes![0]!.id);
+
+    expect(host.getReviewNoteSummaries()[0]!.noteId).toBe(before);
+  });
+
+  test("leave annotated-hunk navigation once a hunk has no other note", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    const [first, second] = host.getSnapshot().sidecarNotes!;
+    host.selectHunk("beta", 0);
+
+    host.dismissNote(first!.id);
+    expect(host.moveSelection("annotated-hunk", -1)).toMatchObject({ hunkIndex: 0 });
+
+    host.selectHunk("beta", 0);
+    host.dismissNote(second!.id);
+    expect(host.moveSelection("annotated-hunk", -1)).toBeUndefined();
+  });
+
+  test("come back one at a time, latest first, with focus", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    host.setShowAgentNotes(true);
+    const [first, second] = host.getSnapshot().sidecarNotes!;
+    host.dismissNote(first!.id);
+    host.dismissNote(second!.id);
+    host.selectHunk("beta", 1);
+
+    host.restoreDismissedNote();
+    expect(exportedTestBodies(host)).toEqual(["Second"]);
+    expect(host.getSnapshot().activeNoteId).toBe(second!.id);
+    expect(host.getSelection()).toEqual({ fileId: "alpha", hunkIndex: 0 });
+
+    host.restoreDismissedNote();
+    expect(exportedTestBodies(host)).toEqual(["First", "Second"]);
+
+    const settled = host.getSnapshot();
+    host.restoreDismissedNote();
+    expect(host.getSnapshot()).toBe(settled);
+  });
+
+  test("restoring skips a dismissed note the review no longer carries", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    const [first, second] = host.getSnapshot().sidecarNotes!;
+    host.dismissNote(second!.id);
+    host.dismissNote(first!.id);
+    host.replaceFiles(createTestAnnotatedFiles("First, reworded"));
+
+    host.restoreDismissedNote();
+
+    expect(exportedTestBodies(host)).toEqual(["First, reworded", "Second"]);
+  });
+
+  test("accept only notes the review was loaded with", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    host.addLiveComment({ filePath: "alpha.ts", hunkIndex: 0, summary: "Live" }, "mcp:1");
+
+    expect(() => host.dismissNote("mcp:1")).toThrow("No agent-context note matches id mcp:1.");
+  });
+
+  test("clearing live comments keeps focus on a sidecar note", () => {
+    const host = createTestHost(createTestAnnotatedFiles());
+    host.setShowAgentNotes(true);
+    host.addLiveComment({ filePath: "alpha.ts", hunkIndex: 0, summary: "Live" }, "mcp:1");
+    host.moveSelection("note", 1);
+    const focused = host.getSnapshot().activeNoteId;
+    expect(focused).toBe(host.getSnapshot().sidecarNotes![0]!.id);
+
+    host.clearLiveComments();
+
+    expect(host.getSnapshot().activeNoteId).toBe(focused);
+  });
+});

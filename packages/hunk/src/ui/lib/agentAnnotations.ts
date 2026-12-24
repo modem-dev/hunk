@@ -31,6 +31,8 @@ export interface VisibleAgentNote {
   actionKeyLabels?: { delete: string; edit: string; reply: string };
   /** Make this semantic card the keyboard action target when its card is clicked. */
   onActivate?: () => void;
+  /** Identity of a sidecar card, which has no thread but can be focused and dismissed. */
+  sidecarNoteId?: string;
   /** Shared semantic relationship metadata; static sidecars omit it. */
   thread?: {
     noteId: string;
@@ -44,6 +46,8 @@ export interface VisibleAgentNote {
     onEdit?: () => void;
     onReply?: () => void;
     onDelete?: () => void;
+    /** Hide a sidecar card without touching the file it came from. */
+    onDismiss?: () => void;
   };
   draft?: {
     body: string;
@@ -56,6 +60,13 @@ export interface VisibleAgentNote {
     /** Live chord for save, from `hunk.review.saveNote`; omitted when unbound. */
     saveKeyLabel?: string;
   };
+}
+
+/** The semantic note one settled card focuses, or nothing for a draft or decoration. */
+export function visibleNoteFocusId(
+  note: Pick<VisibleAgentNote, "sidecarNoteId" | "source" | "thread">,
+) {
+  return note.source === "draft" ? undefined : (note.thread?.noteId ?? note.sidecarNoteId);
 }
 
 export interface AnnotationAnchor {

@@ -59,6 +59,31 @@ function createTestReviewedHost() {
 }
 
 describe("review resume state", () => {
+  test("keeps dismissed sidecar notes dismissed in a new process", () => {
+    /** Build the review both processes load. */
+    const createTestAnnotatedHost = () =>
+      createTestHost([
+        {
+          ...createTestTwoHunkFile("alpha", "alpha.ts"),
+          agent: {
+            path: "alpha.ts",
+            annotations: [
+              { newRange: [1, 1], summary: "Done" },
+              { newRange: [20, 20], summary: "Open" },
+            ],
+          },
+        },
+      ]);
+    const host = createTestAnnotatedHost();
+    host.dismissNote(host.getSnapshot().sidecarNotes![0]!.id);
+    const saved = throughStateFile(host.captureResumeState());
+    const resumed = createTestAnnotatedHost();
+
+    resumed.restoreResumeState(saved);
+
+    expect(resumed.getReviewNoteSummaries().map((note) => note.body)).toEqual(["Open"]);
+  });
+
   test("restores notes with their ids, the selection, and the note layer in a new process", () => {
     const saved = throughStateFile(createTestReviewedHost().captureResumeState());
     const resumed = createTestHost([

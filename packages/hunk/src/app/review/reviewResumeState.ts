@@ -4,8 +4,8 @@
  *
  * A terminal that restarts Hunk (`hunk resume <id>`) reloads the review from its input, so the
  * diff itself is never saved. What the reviewer and the agent did to it is: the selected hunk,
- * the note-layer toggle, viewed marks, and every live and reviewer note with its identity, so an
- * agent can keep addressing the comments it placed before the restart.
+ * the note-layer toggle, viewed marks, dismissed sidecar notes, and every live and reviewer note
+ * with its identity, so an agent can keep addressing the comments it placed before the restart.
  *
  * Notes keep the anchors they were saved with. A note whose file came back with different content
  * is marked stale, the same verdict a reload gives it; a note whose file is absent stays stored
@@ -38,6 +38,8 @@ export interface ReviewResumeState {
   /** Content identity, when saved, of every file a saved note hangs on. */
   noteFileContentIdentities: Record<string, string>;
   viewedFiles?: Record<string, ReviewViewedFileMark>;
+  /** Sidecar notes the reviewer dismissed, oldest first. */
+  dismissedNoteIds?: readonly string[];
 }
 
 const NOTE_RESOLUTIONS: ReadonlySet<string> = new Set<ReviewNoteResolution>([
@@ -76,6 +78,7 @@ export function captureReviewResumeState(state: ReviewState): ReviewResumeState 
     userNotes: state.userNotes,
     noteFileContentIdentities,
     ...(state.viewedFiles ? { viewedFiles: state.viewedFiles } : {}),
+    ...(state.dismissedNoteIds?.length ? { dismissedNoteIds: state.dismissedNoteIds } : {}),
   };
 }
 
@@ -210,6 +213,9 @@ export function parseReviewResumeState(value: unknown): ReviewResumeState | unde
         ),
       )
     : undefined;
+  const dismissedNoteIds = Array.isArray(value.dismissedNoteIds)
+    ? value.dismissedNoteIds.filter((noteId): noteId is string => typeof noteId === "string")
+    : [];
 
   return {
     ...(isRecord(selection) &&
@@ -233,5 +239,6 @@ export function parseReviewResumeState(value: unknown): ReviewResumeState | unde
       ),
     ),
     ...(viewedFiles && Object.keys(viewedFiles).length > 0 ? { viewedFiles } : {}),
+    ...(dismissedNoteIds.length > 0 ? { dismissedNoteIds } : {}),
   };
 }

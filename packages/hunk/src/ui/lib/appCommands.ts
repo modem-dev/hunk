@@ -125,7 +125,10 @@ export interface BuildAppCommandsOptions {
   alignCurrentLine: (alignment: "top" | "center" | "bottom") => void;
   applyFilePresentationToAllMatching: () => void;
   focusFilter: () => void;
+  /** True while a dismissed note can come back. */
+  canRestoreDismissedNote?: boolean;
   deleteActiveNote?: () => void;
+  restoreDismissedNote?: () => void;
   editActiveNote?: () => void;
   replyToActiveNote?: () => void;
   /** Step shared semantic selection through one scope. */
@@ -243,6 +246,10 @@ function builtinCommandHandlers(
     "hunk.review.deleteActiveNote": {
       isEnabled: () => Boolean(options.canDeleteActiveNote),
       run: () => options.deleteActiveNote?.(),
+    },
+    "hunk.review.restoreDismissedNote": {
+      isEnabled: () => Boolean(options.canRestoreDismissedNote),
+      run: () => options.restoreDismissedNote?.(),
     },
     "hunk.review.previousNote": {
       run: (_key, count, entry) => options.moveNoteCursor((entry.verticalDirection ?? -1) * count),

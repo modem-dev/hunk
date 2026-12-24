@@ -15,7 +15,9 @@
  */
 import { reviewGapOwnerHunkIndex, resolveReviewNoteAnchor } from "./anchors";
 import { reviewHunkRanges, reviewRangesOverlap, type ReviewHunkSpan } from "./geometry";
+import { reviewContentDigest } from "./identity";
 import type { ReviewAnnotationIndex } from "./navigation";
+import type { ReviewSidecarNote, ReviewState } from "./state";
 import type { AgentAnnotation } from "../../extension-api/types";
 import type { DiffFile } from "../changeset/model";
 import type { ReviewNoteSource } from "../run/commandInputs";
@@ -72,6 +74,87 @@ export function reviewAnnotationAnchor(
     ...(preferred ? { preferred } : {}),
     ...(fallbackOwnerHunkIndex !== undefined ? { fallbackOwnerHunkIndex } : {}),
   });
+}
+
+/** Read one annotation field as text; extensions supply annotations without validation. */
+function annotationText(value: unknown) {
+  return value === undefined || value === null ? "" : String(value);
+}
+
+/**
+ * Names every sidecar annotation of one file by what it says.
+ *
+ * Sidecar notes carry an optional id and never enter the note store, so a dismissal needs an
+ * address a reload reproduces. The producer's id places the note when there is one, and its
+ * lines place it otherwise; its text is always part of the name, so a reworded note is a new
+ * note. Notes one file repeats exactly are told apart by order.
+ */
+export function reviewSidecarNoteIds(
+  fileKey: string,
+  annotations: readonly AgentAnnotation[],
+): string[] {
+  const occurrences = new Map<string, number>();
+  return annotations.map((annotation) => {
+    const place = annotation.id
+      ? ["id", annotationText(annotation.id)]
+      : ["lines", annotationText(annotation.oldRange), annotationText(annotation.newRange)];
+    const digest = reviewContentDigest([
+      fileKey,
+      ...place,
+      annotationText(annotation.title),
+      annotationText(annotation.summary),
+      annotationText(annotation.rationale),
+      annotationText(annotation.markup),
+    ]);
+    const occurrence = (occurrences.get(digest) ?? 0) + 1;
+    occurrences.set(digest, occurrence);
+    return occurrence === 1 ? `sidecar:${digest}` : `sidecar:${digest}:${occurrence}`;
+  });
+}
+
+/** Describe every sidecar annotation of a review as the notes its state can address. */
+export function projectReviewSidecarNotes(
+  files: readonly DiffFile[],
+  keyByFileId: ReadonlyMap<string, string>,
+): ReviewSidecarNote[] {
+  return files.flatMap((file) => {
+    const fileKey = keyByFileId.get(file.id);
+    const annotations = file.agent?.annotations;
+    if (!fileKey || !annotations || annotations.length === 0) {
+      return [];
+    }
+    const ids = reviewSidecarNoteIds(fileKey, annotations);
+    return annotations.map((annotation, index) => ({
+      id: ids[index]!,
+      fileKey,
+      source: reviewNoteSource(annotation),
+      anchor: reviewAnnotationAnchor(file.metadata.hunks, annotation),
+    }));
+  });
+}
+
+const NO_DISMISSED_POSITIONS: ReadonlySet<number> = new Set();
+
+/**
+ * Which of one file's sidecar annotations the reviewer dismissed, by position.
+ *
+ * Positions rather than a filtered list, because session exports derive ids for id-less
+ * annotations from their position and a dismissal must not rename the notes after it.
+ */
+export function reviewDismissedAnnotationPositions(
+  state: Pick<ReviewState, "dismissedNoteIds">,
+  fileKey: string | undefined,
+  annotations: readonly AgentAnnotation[] | undefined,
+): ReadonlySet<number> {
+  if (!fileKey || !annotations?.length || !state.dismissedNoteIds?.length) {
+    return NO_DISMISSED_POSITIONS;
+  }
+  const dismissed = new Set(state.dismissedNoteIds);
+  return new Set(
+    reviewSidecarNoteIds(fileKey, annotations).flatMap((id, index) =>
+      dismissed.has(id) ? [index] : [],
+    ),
+  );
 }
 
 /** Mark every intersecting hunk and resolved owner, using any declared surface target. */

@@ -28,6 +28,7 @@ export interface AgentInlineNoteActions {
   onEdit?: () => void;
   onReply?: () => void;
   onDelete?: () => void;
+  onDismiss?: () => void;
 }
 
 interface BorderActionItem {
@@ -420,6 +421,14 @@ export function AgentInlineNote({
               keyLabel: actionKeyLabels?.delete ?? "",
               label: "delete",
               onMouseUp: actions.onDelete,
+            }
+          : null,
+        actions.onDismiss
+          ? {
+              id: "dismiss",
+              keyLabel: actionKeyLabels?.delete ?? "",
+              label: "dismiss",
+              onMouseUp: actions.onDismiss,
             }
           : null,
       ].filter((item): item is BorderActionItem => item !== null)
