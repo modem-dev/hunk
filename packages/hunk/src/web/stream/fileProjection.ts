@@ -19,8 +19,9 @@ import {
   reviewLeadingGap,
   reviewTrailingGap,
   type ReviewGapAddress,
+  type ReviewLoadedSource,
 } from "../../core/review/expansion";
-import { isReviewGapExpanded, selectLoadedReviewSourceText } from "../../core/review/selectors";
+import { isReviewGapExpanded, selectLoadedReviewSource } from "../../core/review/selectors";
 import type { ReviewState } from "../../core/review/state";
 import type { ReviewFile } from "../../core/review/types";
 
@@ -53,8 +54,8 @@ export interface ReviewFileRenderPlan {
 }
 
 /** Every gap one file offers, in render order: before each hunk, then trailing. */
-export function reviewFileGaps(file: ReviewFile, sourceText?: string): ReviewGapAddress[] {
-  const source = reviewGapSourceForFile(file, sourceText);
+export function reviewFileGaps(file: ReviewFile, loaded?: ReviewLoadedSource): ReviewGapAddress[] {
+  const source = reviewGapSourceForFile(file, loaded);
   const gaps = file.hunks.flatMap((_hunk, index) => {
     const gap = reviewLeadingGap(source, index);
     return gap ? [gap] : [];
@@ -174,7 +175,7 @@ export function planReviewFileRender(
 
   const status = state.sourceStatusByFileKey[file.key];
   const expandedIds: string[] = [];
-  const gaps = reviewFileGaps(file, selectLoadedReviewSourceText(state, file.key)).map(
+  const gaps = reviewFileGaps(file, selectLoadedReviewSource(state, file.key)).map(
     (address): ReviewGapView => {
       const gapId = reviewGapId(address.position, address.hunkIndex);
       if (!isReviewGapExpanded(state, file.key, gapId)) {
@@ -192,7 +193,7 @@ export function planReviewFileRender(
   );
 
   const contents =
-    status?.kind === "loaded" ? reviewExpandedGapContents(file, expandedIds, status.text) : [];
+    status?.kind === "loaded" ? reviewExpandedGapContents(file, expandedIds, status) : [];
   const filled = new Set(
     contents.map((content) => reviewGapId(content.address.position, content.address.hunkIndex)),
   );

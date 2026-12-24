@@ -41,7 +41,7 @@ import {
   reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
   selectActiveStoredReviewNote,
-  selectLoadedReviewSourceText,
+  selectLoadedReviewSource,
   selectReviewGapShownLines,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
@@ -670,10 +670,10 @@ function planExpansionToggle(
   intent: Extract<ReviewIntent, { type: "expansion/toggle" }>,
 ): ReviewIntentPlan {
   const file = requireReviewFile(state, intent.fileKey);
-  const sourceText = selectLoadedReviewSourceText(state, file.key);
+  const loaded = selectLoadedReviewSource(state, file.key);
   // Validated against the same addressing every renderer draws and every note-line check
   // accepts, so a gap a surface can offer is exactly a gap this intent can expand (A1).
-  const address = reviewGapAddress(reviewGapSourceForFile(file, sourceText), intent.gapId);
+  const address = reviewGapAddress(reviewGapSourceForFile(file, loaded), intent.gapId);
   if (!address) {
     throw new ReviewIntentPlanningError(
       "gap-not-found",
@@ -687,8 +687,8 @@ function planExpansionToggle(
   const extendable =
     current > 0 &&
     current < address.lineCount &&
-    sourceText !== undefined &&
-    reviewExpandedGapContents(file, [intent.gapId], sourceText).length > 0;
+    loaded !== undefined &&
+    reviewExpandedGapContents(file, [intent.gapId], loaded).length > 0;
   const expanded = current === 0 || extendable;
   const shownLines = expanded && intent.step ? current + intent.step : undefined;
   return {

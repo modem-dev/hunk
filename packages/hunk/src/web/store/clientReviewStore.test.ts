@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { reviewGapSourceForFile, reviewLeadingGap } from "../../core/review/expansion";
+import { projectReviewDocument } from "../../core/review/document";
 import {
   createTestDiffFile,
+  createTestPartialDiffFile,
   createTestSourceFetcher,
 } from "../../../../../test/helpers/diff-helpers";
 import { serveTestWebReview } from "../../../../../test/helpers/web-review-server";
@@ -335,4 +337,42 @@ describe("ClientReviewStore", () => {
       text: "new text",
     });
   });
+
+  // Intent: text that grew after the diff was taken must not show new lines as unchanged; an old
+  // side the session cannot serve leaves the expansion as it was.
+  test.each([true, false])(
+    "checks a VCS file's length (old side readable: %s)",
+    async (readable) => {
+      const before = `${BEFORE.join("\n")}\n`;
+      const grown = `${AFTER.join("\n")}\nappended\n`;
+      const document = projectReviewDocument([
+        createTestPartialDiffFile({ before, after: `${AFTER.join("\n")}\n` }),
+      ]);
+      const fileKey = document.files[0]!.key;
+      const review = new ClientReviewStore({
+        client: {
+          readResource: async (descriptor: { kind: string }) => {
+            if (descriptor.kind === "source") return new TextEncoder().encode(grown);
+            if (!readable) throw new Error("unavailable");
+            return new TextEncoder().encode(before);
+          },
+        } as unknown as ReviewApiClient,
+      });
+      review.adopt(document, {
+        generation: "g1",
+        resources: [
+          { kind: "bytes", side: "new", fileKey },
+          { kind: "source", side: "new", fileKey },
+          { kind: "bytes", side: "old", fileKey },
+        ],
+      } as unknown as ReviewResourceCatalog);
+
+      await review.loadSource(fileKey);
+      expect(review.store.getSnapshot().sourceStatusByFileKey[fileKey]).toEqual({
+        kind: "loaded",
+        text: grown,
+        ...(readable ? { oldLineCount: BEFORE.length } : {}),
+      });
+    },
+  );
 });

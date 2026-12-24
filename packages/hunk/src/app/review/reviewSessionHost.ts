@@ -54,12 +54,17 @@ import {
   type ReviewIntentOutcomeByType,
 } from "../../core/review/intents";
 import { projectReviewDocument } from "../../core/review/document";
-import { reviewExpansionSide } from "../../core/review/expansion";
+import {
+  reviewExpansionSide,
+  reviewLoadedSource,
+  reviewTailNeedsSource,
+} from "../../core/review/expansion";
 import { reviewHunkIndexForLine } from "../../core/review/geometry";
 import type { ReviewAnnotationIndex, ReviewSelectionScope } from "../../core/review/navigation";
 import {
   reviewFileKeysWithRetiredContent,
   selectNormalizedSelection,
+  selectReviewFileByKey,
 } from "../../core/review/selectors";
 import {
   REVIEW_VIEWPORT_ANCHOR_REVEAL,
@@ -1275,10 +1280,18 @@ export class ReviewSessionHost {
       this.store.dispatch({ type: "expansion/set-source-status", fileKey, status });
     };
 
-    void file.sourceFetcher
-      .getFullText(side)
-      .then((text) => {
-        setSettledStatus(text === null ? { kind: "error" } : { kind: "loaded", text });
+    // The old side only checks the source's length, so failing to read it must not fail the
+    // expansion.
+    const reviewFile = selectReviewFileByKey(this.store.getSnapshot(), fileKey);
+    const oldText =
+      reviewFile && reviewTailNeedsSource(reviewFile)
+        ? file.sourceFetcher.getFullText("old").catch(() => null)
+        : undefined;
+    void Promise.all([file.sourceFetcher.getFullText(side), oldText])
+      .then(([text, old]) => {
+        setSettledStatus(
+          text === null ? { kind: "error" } : { kind: "loaded", ...reviewLoadedSource(text, old) },
+        );
       })
       .catch((error: unknown) => {
         if (!isCurrentRequest()) {

@@ -34,7 +34,10 @@ import type {
 
 /** Collect one file's gaps in the order a top-to-bottom renderer meets them. */
 function gapsOf(file: ReviewFile, sourceText: string | undefined): ConformanceGap[] {
-  const source = reviewGapSourceForFile(file, sourceText);
+  const source = reviewGapSourceForFile(
+    file,
+    sourceText === undefined ? undefined : { text: sourceText },
+  );
   const gaps = file.hunks.flatMap((_hunk, index) => {
     const leading = reviewLeadingGap(source, index);
     return leading
@@ -68,7 +71,7 @@ function expandedRowsOf(
   expansion: ConformanceExpansion,
 ): ConformanceExpandedRow[] | undefined {
   const address = reviewGapAddress(
-    reviewGapSourceForFile(file, expansion.sourceText),
+    reviewGapSourceForFile(file, { text: expansion.sourceText }),
     expansion.gapId,
   );
   if (!address) {

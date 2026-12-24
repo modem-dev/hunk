@@ -86,8 +86,10 @@ defaults; viewed files join it in M2b. Selection stays per-surface and is not tr
   the hunk, so a zero-count side no longer hides the gap. A partial patch gains a trailing gap too:
   `ReviewGapSource.fullSource` says whether its source can be read, and the loaded text measures
   the gap. Until then the address is `unmeasured`, with empty ranges, so no consumer can state a
-  count or accept a line in it; `reviewGapLabel` is the one wording for both. The producer checks
-  a claim about such a line against source its own expansion or a resource read loaded. Fixtures
+  count or accept a line in it; `reviewGapLabel` is the one wording for both. A surface loads the
+  old side's length with the source (`ReviewLoadedSource`), so a file that gained or lost lines
+  since its diff stays `unmeasured`. The producer checks a claim about such a line against the gap
+  as measured in source its own expansion or a resource read loaded. Fixtures
   `partial-patch-before-its-source` and `partial-patch-with-loaded-source`.
 - **A3. Per-side hunk range — 4 implementations, one wrong.** `core/liveComments.ts`
   `hunkLineRange`, `core/review/anchors.ts` `reviewHunkRange` (correct), web

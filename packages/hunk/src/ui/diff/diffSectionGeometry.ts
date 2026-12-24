@@ -149,7 +149,7 @@ function expansionCacheKey(
     sourceStatus === undefined
       ? "pending"
       : sourceStatus.kind === "loaded"
-        ? `loaded:${sourceTextFingerprint(sourceStatus.text)}`
+        ? `loaded:${sourceTextFingerprint(sourceStatus.text)}:${sourceStatus.oldLineCount ?? ""}`
         : sourceStatus.kind;
   return `:${sortedKeys}:${statusKey}`;
 }
