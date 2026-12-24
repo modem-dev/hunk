@@ -2964,6 +2964,71 @@ describe("UI components", () => {
     }
   });
 
+  test("DiffPane mounts the rows around the viewport at once while scrolling goes on", async () => {
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "old";`)),
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "new";`)),
+    );
+    const viewportRows = 12;
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    const setup = await testRender(
+      <DiffPane
+        {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+        scrollRef={scrollRef}
+      />,
+      { width: 80, height: viewportRows + 2 },
+    );
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(20);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    /** Scroll like a held key or the wheel does, and count the rows mounted once the last show. */
+    const mountedRowsAfterScroll = async (...tops: number[]) => {
+      frames.length = 0;
+      await act(async () => {
+        for (const top of tops) {
+          scrollRef.current!.scrollTo(top);
+          await Bun.sleep(25);
+        }
+      });
+      await drawFrames(3);
+      return frames.find(({ text }) => text.includes(`v${tops.at(-1)! + 2} = "new"`))!.mountedRows;
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames(6);
+      expect(await mountedRowsAfterScroll(60)).toBeLessThanOrEqual(viewportRows + 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(180, 300)).toBeGreaterThan(viewportRows * 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(120)).toBeLessThanOrEqual(viewportRows + 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("DiffPane scrollToNote positions the inline note near the viewport top instead of the hunk top", async () => {
     const theme = resolveTheme("github-dark-default", null);
 

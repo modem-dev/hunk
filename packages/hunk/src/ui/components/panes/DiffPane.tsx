@@ -900,6 +900,11 @@ export function DiffPane({
   // paint, a jump, and a page of scrolling never wait for rows the reviewer cannot see.
   const [overscanAnchor, setOverscanAnchor] = useState<OverscanAnchor | null>(null);
   const isFirstPaint = overscanAnchor === null;
+  // Set from the second step of a burst until scrolling pauses. A held key moves the scroll box
+  // ahead of the rows planned for it, so waiting a frame to mount the overscan would show blanks.
+  const [scrollContinues, setScrollContinues] = useState(false);
+  const scrollPauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const plannedScrollTopRef = useRef<number | null>(null);
   // Changes identity when every mounted row has to be laid out again without moving the review. Rows
   // out of sight are let go then, and mounted again like after a jump.
   const rowStyle = useMemo(
@@ -1045,6 +1050,9 @@ export function DiffPane({
       if (rapidScrollOverscanTimeoutRef.current) {
         clearTimeout(rapidScrollOverscanTimeoutRef.current);
       }
+      if (scrollPauseTimeoutRef.current) {
+        clearTimeout(scrollPauseTimeoutRef.current);
+      }
     };
   }, []);
 
@@ -1092,6 +1100,17 @@ export function DiffPane({
         edgeJumpTopRef.current = null;
         if (!wrapLines || rapidOverscanRows > nextHeight * 3) {
           activateRapidScrollOverscan(rapidOverscanRows);
+        }
+        // A jump is planned before the scroll box reports it, so this is scrolling, not a jump.
+        if (nextTop !== plannedScrollTopRef.current) {
+          if (scrollPauseTimeoutRef.current) {
+            clearTimeout(scrollPauseTimeoutRef.current);
+            setScrollContinues(true);
+          }
+          scrollPauseTimeoutRef.current = setTimeout(() => {
+            scrollPauseTimeoutRef.current = null;
+            setScrollContinues(false);
+          }, RAPID_SCROLL_OVERSCAN_IDLE_MS);
         }
         prevScrollTopRef.current = nextTop;
       }
@@ -1872,21 +1891,26 @@ export function DiffPane({
     renderViewportHeight * (wrapLines ? 3 : 2),
     rapidScrollOverscanRows,
   );
-  const overscanMounted =
+  const overscanSettled =
     overscanAnchor?.rowStyle === rowStyle &&
     overscanAnchor.theme === theme &&
     overscanAnchor.scrollTop === renderScrollTop &&
     overscanAnchor.viewportHeight === renderViewportHeight &&
     overscanAnchor.overscanRows === overscanTerminalRows;
+  const overscanMounted = overscanSettled || scrollContinues;
 
   const overscanStyle = overscanAnchor?.rowStyle ?? rowStyle;
   // A theme only recolors, so rows out of sight stay mounted and keep the last one until the visible
   // rows have been drawn.
-  const overscanKeepsTheme = overscanAnchor !== null && overscanAnchor.theme !== theme;
+  const overscanKeepsTheme =
+    !scrollContinues && overscanAnchor !== null && overscanAnchor.theme !== theme;
 
-  // Mount the overscan once the frame showing this viewport has been drawn.
+  // Mount the overscan once the frame showing this viewport has been drawn. During a burst it is
+  // mounted already, and settles around the place where scrolling pauses.
+  const awaitsOverscan = !overscanSettled && (!scrollContinues || isFirstPaint);
   useLayoutEffect(() => {
-    if (overscanMounted) return;
+    plannedScrollTopRef.current = renderScrollTop;
+    if (!awaitsOverscan) return;
 
     const mountOverscan = () =>
       setOverscanAnchor({
@@ -1902,7 +1926,7 @@ export function DiffPane({
       renderer.off(CliRenderEvents.FRAME, mountOverscan);
     };
   }, [
-    overscanMounted,
+    awaitsOverscan,
     overscanTerminalRows,
     renderScrollTop,
     renderViewportHeight,
