@@ -39,6 +39,7 @@ import type {
   SessionReview,
   SessionReviewFile,
 } from "../types";
+import { SESSION_ACTION_DISPATCH_TIMEOUT_MS } from "../actionTimeouts";
 import { hunkSessionProtocolParsers } from "./protocolParsers";
 import { parseSessionRegistration, parseSessionSnapshot } from "./wire";
 import { reportSessionWireRejection } from "./wireDiagnostics";
@@ -895,7 +896,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
         },
       },
       timeoutMessage: "Timed out reading a review resource from the session.",
-      timeoutMs: 30_000,
+      timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS.review,
     });
   }
 
