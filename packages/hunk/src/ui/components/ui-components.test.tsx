@@ -1,5 +1,10 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { MouseButton, type ScrollBoxRenderable } from "@opentui/core";
+import {
+  CliRenderEvents,
+  MouseButton,
+  type Renderable,
+  type ScrollBoxRenderable,
+} from "@opentui/core";
 import { MouseButtons } from "@opentui/core/testing";
 import { useKeyboard } from "@opentui/react";
 import { testRender } from "@opentui/react/test-utils";
@@ -364,6 +369,19 @@ function createEmptyDiffFile(type: "change" | "rename-pure" | "new" | "deleted")
     } as never,
     agent: null,
   };
+}
+
+/** Count the renderables below one node that match, whether or not they are on screen. */
+function countTestRenderables(
+  node: Renderable,
+  matches: (renderable: Renderable) => boolean,
+): number {
+  return node
+    .getChildren()
+    .reduce(
+      (total, child) => total + (matches(child) ? 1 : 0) + countTestRenderables(child, matches),
+      0,
+    );
 }
 
 async function captureFrame(node: ReactNode, width = 120, height = 24) {
@@ -2787,6 +2805,69 @@ describe("UI components", () => {
       await act(async () => {
         setup.renderer.destroy();
       });
+    }
+  });
+
+  test("DiffPane draws a jump's destination before it mounts the rows around it", async () => {
+    const lineAt = (index: number, version: string) => `const v${index} = "${version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "old"))),
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "new"))),
+    );
+    const viewportRows = 12;
+    let jumpToEnd!: () => void;
+
+    /** Let the test ask the pane for its last row the way the G key does. */
+    function JumpingDiffPane() {
+      const [request, setRequest] = useState<{ id: number; edge: "top" | "bottom" } | undefined>();
+      jumpToEnd = () => setRequest({ id: 1, edge: "bottom" });
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+          scrollEdgeRequest={request}
+        />
+      );
+    }
+
+    const setup = await testRender(<JumpingDiffPane />, { width: 80, height: viewportRows + 2 });
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async () => {
+      for (let frame = 0; frame < 6; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames();
+      const firstDrawn = frames.find(({ text }) => text.includes("v0 = "))!;
+      expect(firstDrawn.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      frames.length = 0;
+      await act(async () => jumpToEnd());
+      await drawFrames();
+      const arrived = frames.find(({ text }) => text.includes("v599 = "))!;
+      expect(arrived).toBe(frames[0]!);
+      expect(arrived.text.match(/v\d+ = "new"/g)?.length).toBeGreaterThanOrEqual(viewportRows - 3);
+      expect(arrived.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
     }
   });
 

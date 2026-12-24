@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { TEST_SECTION_IDENTITIES } from "../../../../../test/helpers/file-section-helpers";
 import type { DiffSectionGeometry } from "./diffSectionGeometry";
 import type { PlannedReviewRow } from "./reviewRenderPlan";
-import { resolveVisiblePlannedRowWindow, resolveVisibleRowIndexWindow } from "./rowWindowing";
+import {
+  planMountedRows,
+  resolveVisiblePlannedRowWindow,
+  resolveVisibleRowIndexWindow,
+} from "./rowWindowing";
 
 /** Build one minimal planned row for row-window slicing tests. */
 function createTestPlannedRow(key: string): PlannedReviewRow {
@@ -197,5 +201,47 @@ describe("resolveVisiblePlannedRowWindow", () => {
       "row:30003",
       "row:30004",
     ]);
+  });
+});
+
+describe("planMountedRows", () => {
+  /** Plan a 20-row viewport over a 1,000-row body with 40 rows of overscan. */
+  const planRows = (
+    viewportTop: number,
+    mounted?: { top: number; height: number },
+    overscanMounted = false,
+  ) =>
+    planMountedRows({
+      bodyHeight: 1_000,
+      mounted,
+      overscanMounted,
+      overscanRows: 40,
+      viewportHeight: 20,
+      viewportTop,
+    });
+
+  test("mounts only the visible rows until the overscan is due", () => {
+    expect(planRows(500)).toEqual({ top: 500, bottom: 520 });
+    expect(planRows(500, undefined, true)).toEqual({ top: 460, bottom: 560 });
+  });
+
+  test("keeps the mounted slice as it is while it covers the viewport", () => {
+    expect(planRows(515, { top: 460, height: 100 })).toEqual({ top: 460, bottom: 560 });
+  });
+
+  test("grows toward the viewport and lets go of rows beyond the overscan", () => {
+    expect(planRows(550, { top: 460, height: 100 })).toEqual({ top: 510, bottom: 570 });
+    expect(planRows(445, { top: 460, height: 100 })).toEqual({ top: 445, bottom: 505 });
+  });
+
+  test("starts over when a jump leaves the mounted slice behind", () => {
+    expect(planRows(900, { top: 460, height: 100 })).toEqual({ top: 900, bottom: 920 });
+    expect(planRows(0, { top: 460, height: 100 })).toEqual({ top: 0, bottom: 20 });
+  });
+
+  test("clamps to the file body", () => {
+    expect(planRows(-15)).toEqual({ top: 0, bottom: 5 });
+    expect(planRows(990, undefined, true)).toEqual({ top: 950, bottom: 1_000 });
+    expect(planRows(-300)).toEqual({ top: 0, bottom: 0 });
   });
 });
