@@ -1,4 +1,5 @@
 import { HUNK_EXTENSION_USER_ERROR_NAME, HunkExtensionUserError } from "../../extension-api/types";
+import { sanitizeTerminalText } from "../../lib/terminalText";
 
 /**
  * A failure Hunk raises because of how it was invoked, not because of a bug.
@@ -69,14 +70,18 @@ export function toUserFacingError(error: unknown): unknown {
   return error;
 }
 
-/** Format CLI and startup failures without exposing Bun internal stack frames for expected errors. */
+/**
+ * Format CLI and startup failures without exposing Bun internal stack frames for expected errors.
+ *
+ * Messages can quote repository config, refs, and paths, so terminal controls are removed.
+ */
 export function formatCliError(error: unknown) {
   if (isUserFacingError(error)) {
-    const lines = [`hunk: ${error.message}`];
+    const lines = [`hunk: ${sanitizeTerminalText(error.message)}`];
     const suggestions = readSuggestions(error.suggestions);
 
     if (suggestions.length > 0) {
-      lines.push("", ...suggestions);
+      lines.push("", ...suggestions.map((suggestion) => sanitizeTerminalText(suggestion)));
     }
 
     return `${lines.join("\n")}\n`;
@@ -84,11 +89,11 @@ export function formatCliError(error: unknown) {
 
   if (error instanceof Error) {
     if (process.env.HUNK_DEBUG === "1" && error.stack) {
-      return `${error.stack}\n`;
+      return `${sanitizeTerminalText(error.stack)}\n`;
     }
 
-    return `hunk: ${error.message}\n`;
+    return `hunk: ${sanitizeTerminalText(error.message)}\n`;
   }
 
-  return `hunk: ${String(error)}\n`;
+  return `hunk: ${sanitizeTerminalText(String(error))}\n`;
 }

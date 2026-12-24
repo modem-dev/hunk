@@ -515,7 +515,7 @@ export function formatReviewOutput(review: SessionReview) {
           "Notes:",
           ...review.reviewNotes.map(
             (note) =>
-              `  - ${note.noteId} [${note.source}] ${formatSessionPath(note.filePath)}: ${note.body}`,
+              `  - ${note.noteId} [${note.source}] ${formatSessionPath(note.filePath)}: ${sanitizeTerminalText(note.body)}`,
           ),
         ]
       : []),
@@ -593,8 +593,8 @@ export function formatCommentListOutput(
       [
         `${comment.commentId}  ${formatSessionPath(comment.filePath)}:${comment.line} (${comment.side})`,
         `  hunk: ${comment.hunkIndex + 1}`,
-        `  summary: ${comment.summary}`,
-        ...(comment.author ? [`  author: ${comment.author}`] : []),
+        `  summary: ${sanitizeTerminalText(comment.summary)}`,
+        ...(comment.author ? [`  author: ${sanitizeTerminalText(comment.author)}`] : []),
       ].join("\n"),
     )
     .join("\n\n")}\n`;
@@ -621,8 +621,8 @@ export function formatNoteListOutput(
       [
         `${note.noteId}  ${formatSessionPath(note.filePath)} [${note.source}]`,
         ...(note.hunkIndex !== undefined ? [`  hunk: ${note.hunkIndex + 1}`] : []),
-        `  body: ${note.body}`,
-        ...(note.author ? [`  author: ${note.author}`] : []),
+        `  body: ${sanitizeTerminalText(note.body)}`,
+        ...(note.author ? [`  author: ${sanitizeTerminalText(note.author)}`] : []),
       ].join("\n"),
     )
     .join("\n\n")}\n`;

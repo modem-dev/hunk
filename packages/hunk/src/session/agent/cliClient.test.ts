@@ -656,6 +656,13 @@ describe("Hunk session CLI formatters", () => {
       "comment-3  src/app.ts:20 (new)\n  hunk: 2\n  summary: Check this branch\n  author: pi\n",
     );
 
+    // Comment text comes from other agents, so its terminal controls must not reach the terminal.
+    expect(
+      formatCommentListOutput(selector, [
+        createTestSessionLiveComment({ summary: "S\u001b[31mred\u001b]0;title\u0007" }),
+      ]),
+    ).toContain("  summary: Sred\n");
+
     expect(
       formatRemoveCommentOutput(selector, {
         commentId: "comment-3",
