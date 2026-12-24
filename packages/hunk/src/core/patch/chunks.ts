@@ -48,8 +48,14 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
   let newLinesLeft = 0;
 
   const flush = () => {
+    // Drop only separator lines between files. A blank context line is a lone space, so trimming
+    // whitespace would shorten the last hunk below the counts its header promises.
+    while (current.at(-1) === "") {
+      current.pop();
+    }
+
     if (current.length > 0) {
-      chunks.push(`${current.join("\n").trimEnd()}\n`);
+      chunks.push(`${current.join("\n")}\n`);
       current = [];
     }
   };
