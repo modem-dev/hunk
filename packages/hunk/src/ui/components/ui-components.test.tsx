@@ -2808,7 +2808,7 @@ describe("UI components", () => {
     }
   });
 
-  test("DiffPane draws a jump's destination before it mounts the rows around it", async () => {
+  test("DiffPane draws a jump or a new row style before it mounts the rows around the viewport", async () => {
     const lineAt = (index: number, version: string) => `const v${index} = "${version}";`;
     const file = createTestDiffFile(
       "long-file",
@@ -2818,15 +2818,19 @@ describe("UI components", () => {
     );
     const viewportRows = 12;
     let jumpToEnd!: () => void;
+    let hideLineNumbers!: () => void;
 
-    /** Let the test ask the pane for its last row the way the G key does. */
+    /** Let the test ask the pane for its last row the way the G key does, and restyle its rows. */
     function JumpingDiffPane() {
       const [request, setRequest] = useState<{ id: number; edge: "top" | "bottom" } | undefined>();
+      const [showLineNumbers, setShowLineNumbers] = useState(true);
       jumpToEnd = () => setRequest({ id: 1, edge: "bottom" });
+      hideLineNumbers = () => setShowLineNumbers(false);
       return (
         <DiffPane
           {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
           scrollEdgeRequest={request}
+          showLineNumbers={showLineNumbers}
         />
       );
     }
@@ -2865,6 +2869,16 @@ describe("UI components", () => {
       expect(arrived).toBe(frames[0]!);
       expect(arrived.text.match(/v\d+ = "new"/g)?.length).toBeGreaterThanOrEqual(viewportRows - 3);
       expect(arrived.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      frames.length = 0;
+      await act(async () => hideLineNumbers());
+      await drawFrames();
+      const lastRow = (text: string) => text.split("\n").find((line) => line.includes("v599 = "));
+      expect(lastRow(arrived.text)).toContain("600");
+      expect(lastRow(frames[0]!.text)).toBeDefined();
+      expect(lastRow(frames[0]!.text)).not.toContain("600");
+      expect(frames[0]!.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
       expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
     } finally {
       await act(async () => setup.renderer.destroy());

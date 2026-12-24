@@ -284,9 +284,10 @@ function buildHighlightPrefetchFileIds({
   return next;
 }
 
-/** The viewport that the mounted overscan surrounds, and how far it reaches. */
+/** The viewport that the mounted overscan surrounds, how it is drawn, and how far it reaches. */
 interface OverscanAnchor {
   overscanRows: number;
+  rowStyle: object;
   scrollTop: number;
   viewportHeight: number;
 }
@@ -893,6 +894,12 @@ export function DiffPane({
   // paint, a jump, and a page of scrolling never wait for rows the reviewer cannot see.
   const [overscanAnchor, setOverscanAnchor] = useState<OverscanAnchor | null>(null);
   const isFirstPaint = overscanAnchor === null;
+  // Changes identity when every mounted row has to be laid out again without moving the review. Rows
+  // out of sight are let go then, and mounted again like after a jump.
+  const rowStyle = useMemo(
+    () => ({ diffContentWidth, showHunkHeaders, showLineNumbers }),
+    [diffContentWidth, showHunkHeaders, showLineNumbers],
+  );
 
   /**
    * Scroll to a planned position and plan the rows for it in the same commit.
@@ -1860,9 +1867,12 @@ export function DiffPane({
     rapidScrollOverscanRows,
   );
   const overscanMounted =
-    overscanAnchor?.scrollTop === renderScrollTop &&
+    overscanAnchor?.rowStyle === rowStyle &&
+    overscanAnchor.scrollTop === renderScrollTop &&
     overscanAnchor.viewportHeight === renderViewportHeight &&
     overscanAnchor.overscanRows === overscanTerminalRows;
+
+  const overscanStyle = overscanAnchor?.rowStyle ?? rowStyle;
 
   // Mount the overscan once the frame showing this viewport has been drawn.
   useLayoutEffect(() => {
@@ -1871,6 +1881,7 @@ export function DiffPane({
     const mountOverscan = () =>
       setOverscanAnchor({
         overscanRows: overscanTerminalRows,
+        rowStyle,
         scrollTop: renderScrollTop,
         viewportHeight: renderViewportHeight,
       });
@@ -1879,7 +1890,14 @@ export function DiffPane({
     return () => {
       renderer.off(CliRenderEvents.FRAME, mountOverscan);
     };
-  }, [overscanMounted, overscanTerminalRows, renderScrollTop, renderViewportHeight, renderer]);
+  }, [
+    overscanMounted,
+    overscanTerminalRows,
+    renderScrollTop,
+    renderViewportHeight,
+    renderer,
+    rowStyle,
+  ]);
 
   // Wrapped reviews pre-mount every file their row overscan reaches, so scrolling through short
   // files never outruns the mounted rows. Nowrap follows the viewport with one neighboring file.
@@ -2001,7 +2019,7 @@ export function DiffPane({
       const previousBounds = previous.get(file.id);
       let { top: minTop, bottom: maxBottom } = planMountedRows({
         bodyHeight: geometry.bodyHeight,
-        mounted: previousBounds,
+        mounted: overscanStyle === rowStyle ? previousBounds : undefined,
         overscanMounted,
         overscanRows: overscanTerminalRows,
         viewportHeight: renderViewportHeight,
@@ -2057,10 +2075,12 @@ export function DiffPane({
     isFirstPaint,
     mountedFileIndices,
     overscanMounted,
+    overscanStyle,
     overscanTerminalRows,
     renderScrollTop,
     renderViewportHeight,
     revealNoteId,
+    rowStyle,
     sectionGeometry,
     selectedFileId,
     selectedHunkIndex,
