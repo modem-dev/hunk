@@ -366,7 +366,8 @@ export function openGitHistory(
   let child: ReturnType<typeof spawn>;
   try {
     child = spawn(gitExecutable, buildGitHistoryArgs(input), {
-      cwd: repoRoot,
+      // Pathspecs are relative to where the user ran the command, not to the repository root.
+      cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       windowsHide: true,
