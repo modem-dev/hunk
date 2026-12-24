@@ -123,6 +123,11 @@ import {
   type SidePanelTab,
 } from "../panel/panelPreferences";
 import { SidePanel, type SidePanelTool } from "../panel/SidePanel";
+import {
+  PANE_ELEMENT_IDS,
+  paneOverlayCommandEffect,
+  usePaneOverlay,
+} from "../panel/usePaneOverlay";
 import type { ThemeMenuOption } from "./ThemeMenu";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
@@ -324,9 +329,12 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     });
   }, []);
 
-  const sidebarOpen =
+  // A narrow window shows one pane at a time over the stream, and stores nothing about it.
+  const panes = usePaneOverlay(streamController);
+  const dockedSidebarOpen =
     preferences.sidebarOpen ??
     defaultSidebarOpen(window.innerWidth, columnWidth, presentation?.view.sidebar);
+  const sidebarOpen = panes.narrow ? panes.overlay === "sidebar" : dockedSidebarOpen;
   // The side panel's frame is this browser's; its tools are separate modules (`../panel/`).
   const [panel, setPanel] = useState<SidePanelPreferences>(() => readSidePanelPreferences());
   const updatePanel = useCallback((next: Partial<SidePanelPreferences>, store = true) => {
@@ -336,11 +344,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       return merged;
     });
   }, []);
-  const panelOpen = resolveSidePanelOpen(panel);
-  const streamWidth = Math.max(
-    0,
-    mainWidth - (sidebarOpen ? preferences.sidebarWidth : 0) - (panelOpen ? panel.width : 0),
-  );
+  const panelOpen = panes.narrow ? panes.overlay === "panel" : resolveSidePanelOpen(panel);
+  const streamWidth = panes.narrow
+    ? mainWidth
+    : Math.max(
+        0,
+        mainWidth - (sidebarOpen ? preferences.sidebarWidth : 0) - (panelOpen ? panel.width : 0),
+      );
   // The minimap hides when the stream is too narrow to spare it the room.
   // The reader may turn the minimap off (`hunk.web.toggleMinimap`); the choice is per browser.
   const [minimapEnabled, setMinimapEnabled] = useState(() => readMinimapEnabled());
@@ -574,6 +584,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       thread: { fileKey: string; hunkIndex: number },
       entry: { note: { id: string }; stored: boolean },
     ) => {
+      panes.close("stream");
       setRevealPoint({ fileKey: thread.fileKey, noteId: entry.note.id });
       session.review.apply({
         type: "selection/select",
@@ -583,7 +594,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         ...(entry.stored ? { activeNoteId: entry.note.id } : {}),
       });
     },
-    [session],
+    [session, panes.close, setRevealPoint],
   );
   // Rich previews read the shown generation's resources through the page's API client.
   const [markdownModes] = useState(() => new MarkdownModeStore());
@@ -693,8 +704,37 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
 
   // What the page does for each catalogued command it implements. Toggles read the current
   // preferences through a ref so the table is built once per session.
-  const viewRef = useRef({ preferences, sidebarOpen, panelOpen });
-  viewRef.current = { preferences, sidebarOpen, panelOpen };
+  const viewRef = useRef({ preferences, sidebarOpen, panelOpen, panes });
+  viewRef.current = { preferences, sidebarOpen, panelOpen, panes };
+  /** Open or close the files sidebar: docked and remembered, or over a narrow window's stream. */
+  const toggleSidebar = useCallback(() => {
+    const view = viewRef.current;
+    if (!view.panes.narrow) updatePreferences({ sidebarOpen: !view.sidebarOpen });
+    else if (view.sidebarOpen) view.panes.close("opener");
+    else view.panes.open("sidebar");
+  }, [updatePreferences]);
+  /** Open the side panel, on one tab when named; a chosen tab is remembered either way. */
+  const openPanel = useCallback(
+    (tab?: SidePanelTab) => {
+      const { panes } = viewRef.current;
+      if (panes.narrow) {
+        if (tab) updatePanel({ tab });
+        panes.open("panel");
+      } else updatePanel({ open: true, ...(tab ? { tab } : {}) });
+    },
+    [updatePanel],
+  );
+  const closePanel = useCallback(() => {
+    const { panes } = viewRef.current;
+    if (panes.narrow) panes.close("opener");
+    else updatePanel({ open: false });
+  }, [updatePanel]);
+  const togglePanel = useCallback(() => {
+    if (viewRef.current.panelOpen) closePanel();
+    else openPanel();
+  }, [closePanel, openPanel]);
+  /** Uncover the stream a jump is about to move. */
+  const uncoverStream = useCallback(() => viewRef.current.panes.close("stream"), []);
   // The session's process exited: the page keeps the review readable but stops writing to it.
   const sessionEnded = connection.kind === "ended";
   // A composer renders only in the diff: show it again for a Markdown file shown rendered, and
@@ -808,8 +848,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.view.layoutSplit": () => updatePreferences({ layout: "split" }),
       "hunk.view.layoutUnified": () => updatePreferences({ layout: "unified" }),
       "hunk.view.layoutAuto": () => updatePreferences({ layout: "auto" }),
-      "hunk.view.toggleFilesPane": () =>
-        updatePreferences({ sidebarOpen: !viewRef.current.sidebarOpen }),
+      "hunk.view.toggleFilesPane": toggleSidebar,
       "hunk.view.toggleLineNumbers": () =>
         updatePreferences({ showLineNumbers: !viewRef.current.preferences.showLineNumbers }),
       "hunk.view.toggleLineWrap": () =>
@@ -831,19 +870,23 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       (command): WebCommand => ({
         ...command,
         run: (invocation) => {
+          const { panes } = viewRef.current;
+          const effect = panes.overlay ? paneOverlayCommandEffect(command.entry) : "keep";
+          if (effect === "ignore") return;
+          if (effect === "close") panes.close("stream");
           stream()?.settle();
           command.run(invocation);
         },
       }),
     );
-  }, [session, updatePreferences]);
+  }, [session, toggleSidebar, updatePreferences]);
   // Page commands with plain chords (`hunk.web.*`, declared in `webLocalCommands.ts`) join the
   // catalogued ones on the keyboard; the palette and help list them from the same declaration.
   const panelHandlers = useMemo(
     (): Partial<Record<WebLocalCommandId, () => void>> => ({
-      "hunk.web.toggleSidePanel": () => updatePanel({ open: !viewRef.current.panelOpen }),
-      "hunk.web.showOverview": () => updatePanel({ open: true, tab: "overview" }),
-      "hunk.web.showNotes": () => updatePanel({ open: true, tab: "notes" }),
+      "hunk.web.toggleSidePanel": togglePanel,
+      "hunk.web.showOverview": () => openPanel("overview"),
+      "hunk.web.showNotes": () => openPanel("notes"),
       "hunk.web.togglePreview": () => {
         // Markdown is the one file kind with a rendered view; the selected file decides.
         const fileKey = session.review.store.getSnapshot().selection.fileKey;
@@ -871,7 +914,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
           return !current;
         }),
     }),
-    [updatePanel],
+    [openPanel, togglePanel],
   );
   const pageCommands = useMemo(
     () => [
@@ -891,6 +934,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     keymap,
     entries,
     setRevealPoint,
+    onJump: uncoverStream,
     copyReviewLink: copyLink,
     chooseSessionTheme: () => choose(SESSION_THEME_OPTION_ID),
     setSidebarMode: (sidebarMode) => updatePreferences({ sidebarMode }),
@@ -1100,7 +1144,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         sidebarOpen={sidebarOpen}
         resolvedLayout={layout}
         keyHint={keyHint}
-        onToggleSidebar={() => updatePreferences({ sidebarOpen: !sidebarOpen })}
+        onToggleSidebar={toggleSidebar}
         filterField={
           <FilterField
             ref={filterRef}
@@ -1152,7 +1196,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         {...(commandsHint ? { commandsHint } : {})}
         panelOpen={panelOpen}
         {...(panelHint ? { panelHint } : {})}
-        onTogglePanel={() => updatePanel({ open: !panelOpen })}
+        onTogglePanel={togglePanel}
       />
       {sessionEnded ? (
         <p className="session-ended-banner" role="status" data-testid="session-ended">
@@ -1164,10 +1208,15 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       ) : null}
       <SessionEndedContext.Provider value={sessionEnded}>
         <PreviewContext.Provider value={previews}>
-          <div className="review-main" ref={mainRef}>
+          <div className="review-main" ref={mainRef} data-overlay={panes.overlay}>
             {sidebarOpen ? (
               <>
-                <nav className="sidebar" aria-label="Files sidebar">
+                <nav
+                  id={PANE_ELEMENT_IDS.sidebar}
+                  className="sidebar"
+                  aria-label="Files sidebar"
+                  {...(panes.narrow ? { tabIndex: -1 } : {})}
+                >
                   <div className="sidebar-header">
                     <span className="sidebar-title">Files</span>
                     <span className="sidebar-count">{formatCount(sidebarEntries.length)}</span>
@@ -1207,16 +1256,19 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                     onToggleViewed={viewedControls.toggle}
                   />
                 </nav>
-                <div
-                  className="sidebar-resizer"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize files sidebar"
-                  onPointerDown={startResize}
-                />
+                {panes.narrow ? null : (
+                  <div
+                    className="sidebar-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize files sidebar"
+                    onPointerDown={startResize}
+                  />
+                )}
               </>
             ) : null}
-            <div className="review-column">
+            {/* The code under an open pane cannot be used, by pointer or keyboard, until it closes. */}
+            <div className="review-column" inert={panes.overlay !== undefined}>
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
@@ -1228,7 +1280,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                       },
                     }
                   : {})}
-                onOpenOverview={() => updatePanel({ open: true, tab: "overview" })}
+                onOpenOverview={() => openPanel("overview")}
                 {...(pageHint("hunk.web.showOverview")
                   ? { overviewHint: pageHint("hunk.web.showOverview") }
                   : {})}
@@ -1279,6 +1331,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                 ) : null}
               </div>
             </div>
+            {panes.overlay ? (
+              <div
+                className="pane-scrim"
+                data-testid="pane-scrim"
+                onClick={() => panes.close("opener")}
+              />
+            ) : null}
             {panelOpen && panelTools.length > 0 ? (
               <SidePanel
                 tools={panelTools}
@@ -1286,7 +1345,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                 width={panel.width}
                 onTab={(tab) => updatePanel({ tab })}
                 onWidth={(width, commit) => updatePanel({ width }, commit)}
-                onClose={() => updatePanel({ open: false })}
+                onClose={closePanel}
+                overlaid={panes.narrow}
                 {...(panelHint ? { closeHint: panelHint } : {})}
               />
             ) : null}

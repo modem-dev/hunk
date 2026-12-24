@@ -8,7 +8,8 @@
  * `./panelPreferences.ts`). Tabs follow the ARIA tabs pattern: arrow keys move between them,
  * and the tool's region is a labelled tab panel. The resizer follows the window-splitter
  * pattern: focusable, with its width bounds, moved by the arrow keys, Home, and End as well as
- * by dragging; a drag the browser cancels ends like one released.
+ * by dragging; a drag the browser cancels ends like one released. In a narrow window the panel
+ * covers the stream (`./usePaneOverlay.ts`) and has no resizer.
  */
 import { Icon } from "../icons/Icon";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
@@ -37,6 +38,8 @@ export interface SidePanelProps {
   onWidth: (width: number, commit: boolean) => void;
   onClose: () => void;
   closeHint?: string;
+  /** Covers the stream in a narrow window, at a width of its own, instead of docking beside it. */
+  overlaid?: boolean;
 }
 
 /** The docked side panel. */
@@ -99,25 +102,28 @@ export function SidePanel(props: SidePanelProps) {
 
   return (
     <>
-      <div
-        className="side-panel-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize side panel"
-        aria-valuenow={props.width}
-        aria-valuemin={SIDE_PANEL_MIN_WIDTH}
-        aria-valuemax={SIDE_PANEL_MAX_WIDTH}
-        aria-controls="side-panel"
-        tabIndex={0}
-        data-testid="side-panel-resizer"
-        onPointerDown={startResize}
-        onKeyDown={onResizeKeyDown}
-      />
+      {props.overlaid ? null : (
+        <div
+          className="side-panel-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize side panel"
+          aria-valuenow={props.width}
+          aria-valuemin={SIDE_PANEL_MIN_WIDTH}
+          aria-valuemax={SIDE_PANEL_MAX_WIDTH}
+          aria-controls="side-panel"
+          tabIndex={0}
+          data-testid="side-panel-resizer"
+          onPointerDown={startResize}
+          onKeyDown={onResizeKeyDown}
+        />
+      )}
       <aside
         id="side-panel"
         className="side-panel"
         aria-label="Review tools"
         data-testid="side-panel"
+        {...(props.overlaid ? { tabIndex: -1 } : {})}
       >
         <div className="side-panel-header">
           <div

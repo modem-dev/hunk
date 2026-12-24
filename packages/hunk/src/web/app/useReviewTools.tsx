@@ -92,6 +92,8 @@ export interface ReviewToolsOptions {
   /** The files the shared filter leaves visible, in review order. */
   entries: readonly ReviewFileIndexEntry[];
   setRevealPoint: (point: ReviewRevealPoint | undefined) => void;
+  /** Told of every deliberate jump to a file, before it lands. */
+  onJump?: () => void;
   copyReviewLink: () => Promise<boolean>;
   chooseSessionTheme: () => void;
   setSidebarMode: (mode: "tree" | "flat") => void;
@@ -291,6 +293,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
   /** A deliberate jump: a new history entry, then the move. */
   const jumpTo = useCallback(
     (address: ReviewAddress) => {
+      latest.current.onJump?.();
       // The entry being left names where the reader was, so Back returns there even when
       // nothing has rewritten it since the page opened.
       // A jump to where the reader already is adds no entry: clicking the same file twice must

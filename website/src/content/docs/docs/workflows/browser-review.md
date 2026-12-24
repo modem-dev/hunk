@@ -66,6 +66,8 @@ In the terminal UI, **File → Open in browser** does the same for the review yo
 - A side panel with **Overview** (totals by role, change kind, and directory, the largest files, and notes per file) and **Notes** (every note as threads by file, with author and text filters). Drag its edge to resize it, or focus the edge and use the arrow keys, Home, and End.
 - A minimap beside the stream that marks changed regions and notes.
 
+In a narrow window, such as a phone or a small embedded frame, the sidebar and the side panel start closed and open over the code. Choosing a file or a note closes them, as do Esc and a tap beside them.
+
 ## Shared with the terminal, and kept per browser
 
 The page and any terminal showing the same review are two views of one session.
