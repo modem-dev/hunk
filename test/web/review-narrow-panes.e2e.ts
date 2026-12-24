@@ -142,6 +142,20 @@ test("Escape, the scrim, and review keys close a pane with focus where it belong
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("side-panel")).toHaveCount(0);
 
+  // Firefox does not clear a search on Escape; there the press closes the panel instead.
+  await page.keyboard.press("N");
+  await search.fill("nothing");
+  await search.evaluate((field: HTMLInputElement) =>
+    field.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      event.preventDefault();
+    }),
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("side-panel")).toHaveCount(0);
+
   // Scrolling keys leave a pane up and the hidden stream still; a command on the review shows it.
   await page.keyboard.press("s");
   const top = await stream.evaluate((element) => element.scrollTop);

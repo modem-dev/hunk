@@ -80,10 +80,12 @@ function focusLeavesWithPane() {
   );
 }
 
-/** Whether Escape in the focused field clears it first, as browsers do for a search field. */
-function escapeClearsField() {
+/** The focused search field with text in it, which Escape clears first in most browsers. */
+function filledSearchField() {
   const active = document.activeElement;
-  return active instanceof HTMLInputElement && active.type === "search" && active.value !== "";
+  return active instanceof HTMLInputElement && active.type === "search" && active.value !== ""
+    ? active
+    : undefined;
 }
 
 /** The narrow window's panes: which one covers the review, and how to open and close it. */
@@ -155,7 +157,16 @@ export function usePaneOverlay(stream: RefObject<ReviewStreamController | null>)
     if (!overlay) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (pageModalOpen() || escapeClearsField()) return;
+      if (pageModalOpen()) return;
+      const search = filledSearchField();
+      if (search) {
+        // Firefox leaves the text alone, so there the same press closes the pane.
+        const text = search.value;
+        setTimeout(() => {
+          if (search.isConnected && search.value === text) close("opener");
+        });
+        return;
+      }
       event.preventDefault();
       close("opener");
     };
