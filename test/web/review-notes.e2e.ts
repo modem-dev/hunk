@@ -10,6 +10,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  chooseTestTheme,
   openTestThemeMenu,
   startTestWebReview,
   waitForTestCondition,
@@ -89,6 +90,41 @@ async function addTestComment(file: string, line: number, summary: string, extra
 function noteCard(page: Page, summary: string) {
   return page.locator(".note-card", { hasText: summary });
 }
+
+test("highlights STML code blocks in the page theme and leaves unknown languages plain", async ({
+  page,
+}) => {
+  const markup = [
+    '<code title="suggestion" lang="ts">\n  const answer: number = 42;\u202e\n  return answer;\n</code>',
+    '<code lang="no-such-language">const plain = 1;</code>',
+    '<code lang="diff">-old\n+new</code>',
+  ].join("");
+  await openTestReview(page, {
+    args: ["--experimental"],
+    context: {
+      "src/app/main.ts": {
+        summary: "Suggests a change.",
+        annotations: [{ newRange: [13, 13], summary: "Suggestion.", markup }],
+      },
+    },
+  });
+
+  const [typescript, unknown, diff] = [0, 1, 2].map((index) =>
+    page.locator(".note-card .stml-code").nth(index),
+  );
+  const keyword = typescript!.locator("span", { hasText: /^const$/ });
+  await expect(keyword).toHaveCSS("color", "rgb(255, 123, 114)");
+  // The text is the block's own, dedented, with hidden characters still marked.
+  await expect(typescript!).toHaveText(/const answer: number = 42;.*\n\s*return answer;/s);
+  await expect(typescript!.locator(".hidden-char")).toHaveCount(1);
+  await expect(unknown!).toHaveText("const plain = 1;");
+  await expect(unknown!.locator("span")).toHaveCount(0);
+  await expect(diff!.locator("span")).toHaveText(["-old", "+new"]);
+
+  await chooseTestTheme(page, "github-light-default");
+  await expect(keyword).toHaveCSS("color", "rgb(207, 34, 46)");
+  await expect(typescript!.locator(".hidden-char")).toHaveCount(1);
+});
 
 test("renders sidecar notes, STML markup, and the session title", async ({ page }) => {
   await openTestReview(page, { args: ["--experimental"], context: MAIN_CONTEXT });

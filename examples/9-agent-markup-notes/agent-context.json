@@ -16,7 +16,7 @@
           "newRange": [10, 11],
           "summary": "Backoff policy could be extracted for reuse and testing.",
           "author": "sonnet",
-          "markup": "<text>The doubling is inline; consider extracting the policy:</text><code>const backoff = (attempt: number) =>\n  100 * 2 ** (attempt - 1);</code><text><dim>Keeps the loop readable and lets tests pin delays.</dim></text>"
+          "markup": "<text>The doubling is inline; consider extracting the policy:</text><code lang=\"ts\">const backoff = (attempt: number) =>\n  100 * 2 ** (attempt - 1);</code><text><dim>Keeps the loop readable and lets tests pin delays.</dim></text>"
         }
       ]
     }

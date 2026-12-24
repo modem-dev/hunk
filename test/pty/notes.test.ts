@@ -220,6 +220,17 @@ exec "$HUNK_TEST_REAL_GIT" "$@"
       });
 
       expect(withMarkup).not.toContain("Highlights the follow-up addition for review.");
+      expect(withMarkup).toContain("return suggested;");
+
+      // The note's code takes the syntax theme's keyword color once highlighting arrives.
+      let keywords = "";
+      for (let attempt = 0; attempt < 200 && !keywords.includes("return"); attempt += 1) {
+        await sleep(50);
+        keywords = await session.text({ immediate: true, only: { foreground: "#ff7b72" } });
+      }
+      expect(keywords).toContain("return");
+      expect(keywords).not.toContain("suggested");
+      expect(await session.text({ immediate: true })).toBe(withMarkup);
     } finally {
       session.close();
     }
