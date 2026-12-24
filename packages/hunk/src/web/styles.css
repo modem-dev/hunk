@@ -42,6 +42,34 @@ body {
   white-space: nowrap;
 }
 
+/* A pane and its resize edge share one landmark, and both stay flex items of the page. */
+.pane-landmark {
+  display: contents;
+}
+
+/* Off screen until the keyboard reaches it, then over the toolbar's corner. */
+.skip-link {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 100;
+  padding: 4px 12px;
+  color: var(--hunk-text);
+  background: var(--hunk-panel);
+  border: 1px solid var(--hunk-border);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .column-probe {
   position: absolute;
   visibility: hidden;
@@ -185,6 +213,7 @@ body {
 }
 
 .review-title {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
@@ -270,7 +299,7 @@ body {
   box-shadow: none;
 }
 
-.toolbar .tool-button:disabled {
+.toolbar .tool-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
 }
 
@@ -350,7 +379,7 @@ body {
   border-color: var(--hunk-accent);
 }
 
-.tool-button:disabled {
+.tool-button:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--hunk-muted);
 }
@@ -637,6 +666,11 @@ body {
   outline-offset: -2px;
 }
 
+/* Threads clip what they hold, so a focused card draws its ring inside too. */
+.note-card:focus-visible {
+  outline-offset: -2px;
+}
+
 .menu:focus-visible {
   outline-offset: -1px;
 }
@@ -800,6 +834,8 @@ body {
 
 .file-name {
   flex: 0 1 auto;
+  margin: 0;
+  font-weight: inherit;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

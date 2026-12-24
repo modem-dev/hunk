@@ -89,6 +89,9 @@ import {
   readWebViewOverrides,
   resolveWebLayout,
   resolveWebViewPreferences,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  sidebarWidthForKey,
   storeWebViewOverrides,
   type WebViewOverrides,
   type WebViewPreferences,
@@ -124,8 +127,15 @@ import {
 } from "../panel/panelPreferences";
 import { SidePanel, type SidePanelTool } from "../panel/SidePanel";
 import type { ThemeMenuOption } from "./ThemeMenu";
+import { AnnouncementRegion, useNavigationAnnouncements } from "../actions/announcer";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
+import {
+  focusReviewStream,
+  ReturnFocusOnUnmount,
+  REVIEW_MAIN_ID,
+  SIDEBAR_TOGGLE_ID,
+} from "./focusReturn";
 import { FilterField, ReviewActions } from "./ReviewControls";
 import { Toolbar } from "./Toolbar";
 import { useReviewInteraction } from "./useReviewInteraction";
@@ -273,6 +283,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     session.review.store.subscribe,
     session.review.store.getSnapshot,
   );
+  useNavigationAnnouncements(session.announcer, review);
   const sharedSnapshot = useSyncExternalStore(session.shared.subscribe, session.shared.getSnapshot);
   const sharedState = sharedSnapshot.body?.state;
   const presentation = sharedState?.presentation;
@@ -1006,6 +1017,14 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     [preferences.sidebarWidth],
   );
 
+  // The window-splitter pattern, as the side panel's edge has it: arrows move, Home and End jump.
+  const onSidebarResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const width = sidebarWidthForKey(event.key, preferences.sidebarWidth);
+    if (width === undefined) return;
+    event.preventDefault();
+    updatePreferences({ sidebarWidth: width });
+  };
+
   if (connection.kind === "ended" && connection.reason === "refused") {
     return (
       <p className="status page-message" data-state="failed" role="alert">
@@ -1079,6 +1098,17 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         } as CSSProperties
       }
     >
+      <a
+        className="skip-link"
+        href={`#${REVIEW_MAIN_ID}`}
+        onClick={(event) => {
+          // The address's fragment is the review link, so the jump must not replace it.
+          event.preventDefault();
+          focusReviewStream();
+        }}
+      >
+        Skip to review
+      </a>
       <Toolbar
         title={presentation?.title || "Hunk review"}
         {...(presentation?.sourceLabel ? { sourceLabel: presentation.sourceLabel } : {})}
@@ -1166,8 +1196,12 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         <PreviewContext.Provider value={previews}>
           <div className="review-main" ref={mainRef}>
             {sidebarOpen ? (
-              <>
-                <nav className="sidebar" aria-label="Files sidebar">
+              <nav className="pane-landmark" aria-label="Files sidebar">
+                <ReturnFocusOnUnmount
+                  within=".sidebar, .sidebar-resizer"
+                  toId={SIDEBAR_TOGGLE_ID}
+                />
+                <div id="files-sidebar" className="sidebar">
                   <div className="sidebar-header">
                     <span className="sidebar-title">Files</span>
                     <span className="sidebar-count">{formatCount(sidebarEntries.length)}</span>
@@ -1206,17 +1240,24 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                     viewedStatuses={viewed.statuses}
                     onToggleViewed={viewedControls.toggle}
                   />
-                </nav>
+                </div>
                 <div
                   className="sidebar-resizer"
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="Resize files sidebar"
+                  aria-valuenow={preferences.sidebarWidth}
+                  aria-valuemin={SIDEBAR_MIN_WIDTH}
+                  aria-valuemax={SIDEBAR_MAX_WIDTH}
+                  aria-controls="files-sidebar"
+                  tabIndex={0}
+                  data-testid="sidebar-resizer"
                   onPointerDown={startResize}
+                  onKeyDown={onSidebarResizeKeyDown}
                 />
-              </>
+              </nav>
             ) : null}
-            <div className="review-column">
+            <main id={REVIEW_MAIN_ID} className="review-column">
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
@@ -1278,7 +1319,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   />
                 ) : null}
               </div>
-            </div>
+            </main>
             {panelOpen && panelTools.length > 0 ? (
               <SidePanel
                 tools={panelTools}
@@ -1315,6 +1356,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         agentNotesHidden={!review.showAgentNotes}
       />
       <ToastRegion toasts={session.toasts} />
+      <AnnouncementRegion announcer={session.announcer} />
       {tools.overlay}
     </div>
   );

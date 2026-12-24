@@ -61,7 +61,7 @@ In the terminal UI, **File → Open in browser** does the same for the review yo
 ## What you see
 
 - A toolbar with the review title, file count, totals, the shared file filter, refresh, copy link, viewed progress and **Hide viewed**, layout (auto, split, unified), wrap, line numbers, and the theme picker.
-- The files sidebar, as a tree or a flat list. Selecting a file jumps to it in the stream.
+- The files sidebar, as a tree or a flat list. Selecting a file jumps to it in the stream. Drag its edge to resize it, or focus the edge and use the arrow keys, Home, and End.
 - One top-to-bottom stream of every visible file, with collapsed unchanged lines you can expand, inline notes, and agent highlights.
 - A side panel with **Overview** (totals by role, change kind, and directory, the largest files, and notes per file) and **Notes** (every note as threads by file, with author and text filters). Drag its edge to resize it, or focus the edge and use the arrow keys, Home, and End.
 - A minimap beside the stream that marks changed regions and notes.
@@ -77,6 +77,8 @@ The page and any terminal showing the same review are two views of one session.
 ## Keys
 
 The page answers to the terminal's command ids and default keys, and to your `[keybindings]` table: `[` and `]` move between hunks, `r` refreshes, `c` adds a note, and so on. Press `?` for the full list as it applies in the page.
+
+The first Tab stop is a **Skip to review** link. Screen readers hear the file and hunk each move lands on, and when a note is saved or deleted.
 
 Chords that use Ctrl, Cmd, Alt, Tab, or a function key stay with the browser and are not bound in the page. The page adds its own commands, under `hunk.web.*` ids in the palette; if your `[keybindings]` give one of their keys to another command, your binding wins and the page command stays in the palette without a key:
 

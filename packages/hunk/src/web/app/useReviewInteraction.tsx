@@ -42,6 +42,7 @@ import { planReviewFileRender } from "../stream/fileProjection";
 import { webNoteLocationLabel } from "../format/noteLocation";
 import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { FilterEditSequence } from "./filterEdits";
+import { focusIsWithin, focusNoteCard, focusReviewStream } from "./focusReturn";
 
 /** How long the filter field waits for typing to pause before it sets the shared filter. */
 export const FILTER_DEBOUNCE_MS = 300;
@@ -65,7 +66,7 @@ export function useReviewInteraction(
   showFileDiff?: (fileKey: string) => void,
   keyHint?: (commandId: WebImplementedCommandId) => string | undefined,
 ) {
-  const { composers, actions, toasts, review } = session;
+  const { composers, actions, toasts, announcer, review } = session;
   // Opening a composer or refreshing after the session ended would write to nothing; say so
   // once, in the same words as a refused send, instead of opening a form that cannot save.
   const endedRef = useRef(sessionEnded);
@@ -160,10 +161,20 @@ export function useReviewInteraction(
     async (noteId: string) => {
       const entry = selectStoredReviewNoteById(review.store.getSnapshot(), noteId);
       if (!entry) return;
+      const card = `.note-card[data-note-id="${CSS.escape(noteId)}"]`;
+      const focused = focusIsWithin(card);
       const outcome = await actions.send(noteRemovalAction(entry.note));
-      if (!outcome.ok) toasts.show(outcome.message);
+      if (!outcome.ok) {
+        toasts.show(outcome.message);
+        return;
+      }
+      announcer.say("Note deleted");
+      // The card may already be gone, which leaves focus on the body.
+      if (focused && (document.activeElement === document.body || focusIsWithin(card))) {
+        focusReviewStream();
+      }
     },
-    [actions, review, toasts],
+    [actions, announcer, review, toasts],
   );
 
   /** Make one note the active one, where `E`, `R`, and `D` act. */
@@ -182,8 +193,14 @@ export function useReviewInteraction(
     [review],
   );
 
+  // The user notes that existed when each composer was sent, to tell which one it wrote.
+  const notesBeforeSave = useRef(new Map<string, ReadonlySet<string>>());
   const save = useCallback(
     async (composer: NoteComposer) => {
+      if (composer.status !== "sending") {
+        const { userNotes } = review.store.getSnapshot();
+        notesBeforeSave.current.set(composer.key, new Set(userNotes.map(({ note }) => note.id)));
+      }
       await saveNoteComposer(
         composer,
         composers,
@@ -193,8 +210,35 @@ export function useReviewInteraction(
             ?.contentIdentity,
       );
     },
-    [actions, composers, session],
+    [actions, composers, review, session],
   );
+
+  // A composer closes when its note lands or the reader cancels it. Its focus goes to the note
+  // it wrote, edited, or replied to, or to the stream when a new note was cancelled.
+  useEffect(() => {
+    let shown = composers.getSnapshot();
+    return composers.subscribe(() => {
+      const next = composers.getSnapshot();
+      const closed = shown.filter(({ key }) => !next.some((composer) => composer.key === key));
+      shown = next;
+      for (const composer of closed) {
+        const saved = composer.awaiting !== undefined;
+        const before = notesBeforeSave.current.get(composer.key);
+        notesBeforeSave.current.delete(composer.key);
+        if (saved) announcer.say("Note saved");
+        if (!focusIsWithin(`[data-composer-key="${CSS.escape(composer.key)}"]`)) continue;
+        focusNoteCard(() =>
+          saved && composer.kind !== "edit"
+            ? review.store
+                .getSnapshot()
+                .userNotes.findLast(
+                  ({ note }) => note.fileKey === composer.fileKey && !before?.has(note.id),
+                )?.note.id
+            : (composer.noteId ?? composer.parentId),
+        );
+      }
+    });
+  }, [announcer, composers, review]);
 
   // Composers render from the store's latest copy, so typing never waits on a prop chain.
   const renderComposer = useCallback(
@@ -280,12 +324,11 @@ export function useReviewInteraction(
 
   /** Flip agent-note visibility for every surface (`a`). */
   const toggleAgentNotes = useCallback(async () => {
-    const outcome = await actions.send({
-      type: "notes/set-visibility",
-      visible: !review.store.getSnapshot().showAgentNotes,
-    });
-    if (!outcome.ok) toasts.show(outcome.message);
-  }, [actions, review, toasts]);
+    const visible = !review.store.getSnapshot().showAgentNotes;
+    const outcome = await actions.send({ type: "notes/set-visibility", visible });
+    if (outcome.ok) announcer.say(visible ? "Agent notes shown" : "Agent notes hidden");
+    else toasts.show(outcome.message);
+  }, [actions, announcer, review, toasts]);
 
   // The filter field: local text, sent once typing pauses, replaced by the shared value when
   // another surface changes it while the field is idle.

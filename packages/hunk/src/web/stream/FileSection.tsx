@@ -42,7 +42,12 @@ import { planReviewFileNotes } from "../notes/noteProjection";
 import type { ReviewNoteInteraction } from "../notes/noteInteraction";
 import { reviewFileChangeGlyph } from "../../core/review/fileLabels";
 import { revealReviewHiddenText, reviewFileHiddenText } from "../../core/review/hiddenText";
-import { webFileHeaderPath, webFileStateChip, webHiddenTextChip } from "../format/fileHeader";
+import {
+  webChangeKindLabel,
+  webFileHeaderPath,
+  webFileStateChip,
+  webHiddenTextChip,
+} from "../format/fileHeader";
 import { RevealedText } from "../format/RevealedText";
 import { formatAddedBadge, formatRemovedBadge } from "../format/lineCounts";
 import { Icon } from "../icons/Icon";
@@ -222,7 +227,7 @@ function FileHeader({
     return (
       <header className="file-header" data-loading="">
         <span className="file-collapse-spacer" aria-hidden="true" />
-        <span className="file-name muted">Loading file…</span>
+        <h2 className="file-name muted">Loading file…</h2>
       </header>
     );
   }
@@ -263,10 +268,15 @@ function FileHeader({
       ) : (
         <span className="file-collapse-spacer" aria-hidden="true" />
       )}
-      <span className="file-glyph" data-role={glyph.role} aria-label={glyph.role}>
+      <span
+        className="file-glyph"
+        data-role={glyph.role}
+        role="img"
+        aria-label={webChangeKindLabel(glyph.role)}
+      >
         {glyph.glyph}
       </span>
-      <span className="file-name" title={revealReviewHiddenText(path.text)}>
+      <h2 className="file-name" title={revealReviewHiddenText(path.text)}>
         <span className="file-path">
           {path.previous !== undefined ? (
             <>
@@ -287,7 +297,7 @@ function FileHeader({
             <RevealedText text={path.basename} />
           </span>
         </span>
-      </span>
+      </h2>
       {chip ? (
         <span className="file-chip" {...(emptyReason ? { "data-empty-reason": emptyReason } : {})}>
           {chip}
