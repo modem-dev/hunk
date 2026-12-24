@@ -73,15 +73,15 @@ describe("extension discovery", () => {
   });
 
   test("follows symlinked folder extensions in every scanned directory", () => {
-    const checkout = createTempDir("hunk-ext-checkout-");
-    writeExtensionFile(checkout, "src", "main.ts");
-    writeExtensionManifest(checkout, JSON.stringify({ hunk: { extensions: ["./src/main.ts"] } }));
     const globalDir = createTempDir("hunk-ext-global-links-");
     const repo = createRepo("hunk-ext-repo-links-");
     const globalLink = join(globalDir, "global-ext");
     const installedLink = join(globalDir, "installed", "installed-ext");
     const repoLink = join(repo, ".hunk", "extensions", "repo-ext");
     for (const link of [globalLink, installedLink, repoLink]) {
+      const checkout = createTempDir("hunk-ext-checkout-");
+      writeExtensionFile(checkout, "src", "main.ts");
+      writeExtensionManifest(checkout, JSON.stringify({ hunk: { extensions: ["./src/main.ts"] } }));
       linkTestDirectory(checkout, link);
     }
 
@@ -97,6 +97,22 @@ describe("extension discovery", () => {
       { path: join(repoLink, "src", "main.ts"), origin: "repo" },
     ]);
     expect(directoryContainsExtensionEntries(globalDir)).toBe(true);
+  });
+
+  test("loads a linked checkout once when a path also names it directly", () => {
+    const checkout = createTempDir("hunk-ext-checkout-");
+    const entry = writeExtensionFile(checkout, "index.ts");
+    const globalDir = createTempDir("hunk-ext-global-links-");
+    linkTestDirectory(checkout, join(globalDir, "linked"));
+
+    const candidates = discoverExtensions({
+      cwd: globalDir,
+      configPaths: [checkout],
+      globalExtensionsDir: globalDir,
+      repoRoot: undefined,
+    });
+
+    expect(candidates.map(({ path }) => path)).toEqual([entry]);
   });
 
   test("ignores broken symlinks in a scanned directory", () => {

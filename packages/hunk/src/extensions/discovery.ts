@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { INSTALLED_EXTENSIONS_DIR_NAME, resolveGlobalExtensionsDir } from "../core/run/paths";
+import {
+  INSTALLED_EXTENSIONS_DIR_NAME,
+  resolveCanonicalPath,
+  resolveGlobalExtensionsDir,
+} from "../core/run/paths";
 import { findProjectRootCandidate } from "../core/process/projectRoot";
 import { deriveExtensionId, type ExtensionCandidate, type ExtensionOrigin } from "./types";
 
@@ -413,11 +417,13 @@ export function discoverExtensions(options: DiscoverExtensionsOptions = {}): Ext
     const sorted = [...group.entries].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
     for (const entry of sorted) {
-      if (seenPaths.has(entry.path)) {
+      // A linked checkout can also be named directly, and one file must load only once.
+      const canonicalPath = resolveCanonicalPath(entry.path);
+      if (seenPaths.has(canonicalPath)) {
         continue;
       }
 
-      seenPaths.add(entry.path);
+      seenPaths.add(canonicalPath);
       candidates.push({
         id: entry.id,
         path: entry.path,
