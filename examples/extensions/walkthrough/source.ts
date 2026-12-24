@@ -40,11 +40,24 @@ export async function findReviewRoot(
   }
 }
 
-/** Resolves one user path to a root-relative path that stays inside the root and follows no link. */
+/** Reports whether a `relative()` result leaves the directory it was measured from. */
+function leavesBase(path: string) {
+  return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+/**
+ * Resolves one user path to a root-relative path that stays inside the root and follows no link.
+ *
+ * The root is a real path, but the working directory may be spelled through a link or a Windows
+ * short name. Paths below it are rebased onto its real path so only links beyond it are refused.
+ */
 async function resolveInsideRoot(root: string, cwd: string, path: string) {
-  const absolute = resolve(cwd, path);
+  const requested = resolve(cwd, path);
+  const fromCwd = relative(cwd, requested);
+  const absolute =
+    isAbsolute(path) && leavesBase(fromCwd) ? requested : resolve(await realpath(cwd), fromCwd);
   const inside = relative(root, absolute);
-  if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+  if (leavesBase(inside)) {
     throw new HunkExtensionUserError(`${path} is outside ${root}.`, {
       suggestions: ["Run hunk walk from the repository that holds the file."],
     });
