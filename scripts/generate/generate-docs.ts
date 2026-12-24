@@ -627,7 +627,7 @@ The deprecated \`[${CONFIG_REFERENCE_CUSTOM_THEME.legacySyntaxTable}]\` table re
 
 ### Built-in theme ids
 
-\`custom_theme.base\` accepts these ids and defaults to \`${CONFIG_REFERENCE_CUSTOM_THEME.defaultBase}\`. \`theme\` also accepts these ids, plus \`terminal\` and \`auto\`:
+\`custom_theme.base\` accepts these ids and \`terminal\`, and defaults to \`${CONFIG_REFERENCE_CUSTOM_THEME.defaultBase}\`. \`theme\` also accepts these ids, plus \`terminal\` and \`auto\`:
 
 ${BUILT_IN_THEME_IDS.map((id) => `- \`${id}\``).join("\n")}
 

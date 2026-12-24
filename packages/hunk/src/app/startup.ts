@@ -569,7 +569,13 @@ export async function prepareStartupPlan(
     try {
       if (deps.terminalThemeMode)
         bootstrap.initialization.theme.initialThemeMode = deps.terminalThemeMode;
-      else if (interactive && themeFollowsTerminal(bootstrap.launchOptions.theme)) {
+      else if (
+        interactive &&
+        themeFollowsTerminal(
+          bootstrap.launchOptions.theme,
+          bootstrap.initialization.theme.customThemes,
+        )
+      ) {
         const terminalColors = await detectTerminalColorsImpl({
           input: process.stdin,
           output: stdout,
@@ -758,7 +764,7 @@ export async function prepareStartupPlan(
   if (
     !headlessWeb &&
     !initialThemeMode &&
-    themeFollowsTerminal(cliInput.options.theme) &&
+    themeFollowsTerminal(cliInput.options.theme, configured.customThemes) &&
     stdoutIsTTY
   ) {
     const themeInput = controllingTerminal?.stdin ?? (stdinIsTTY ? process.stdin : null);

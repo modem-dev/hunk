@@ -56,4 +56,21 @@ label = "Paper Trail"
 
 Every `[themes.<id>]` table accepts exactly the keys `[custom_theme]` accepts, and each theme appears in the theme picker. Ids are lowercase words separated by `-` or `_`; ids already taken by a built-in theme, by `auto`, or by `[custom_theme]` are skipped with a startup notice. A repository config can refine a user theme with the same id field by field.
 
+## Override some terminal colors
+
+Set `base = "terminal"` to replace a few colors and let the rest keep following the terminal. This helps when the terminal's red and green make weak diff backgrounds:
+
+```toml
+theme = "my-terminal"
+
+[themes.my-terminal]
+base = "terminal"
+addedBg = "#cfeccf"
+addedContentBg = "#a9dca9"
+removedBg = "#f8d0d0"
+removedContentBg = "#f0aaaa"
+```
+
+Colors you set are fixed: they stay the same when the terminal switches between light and dark, so choose values that suit the backgrounds you use. The text on them still follows the terminal.
+
 See the [config reference](/docs/reference/config/#named-themes) for the full rules.
