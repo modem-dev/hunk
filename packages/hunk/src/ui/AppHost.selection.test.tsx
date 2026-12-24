@@ -62,6 +62,31 @@ function createWideCharSelectionBootstrap(): AppBootstrap {
   });
 }
 
+const LONG_CODE_LINES = [
+  "const first = 1;",
+  "x",
+  `  const third = [${"'item', ".repeat(20)}'last'];`,
+];
+
+/** Build an unwrapped code-only diff with one line shorter and one line wider than the viewport. */
+function createLongLineSelectionBootstrap(
+  initialMode: "split" | "unified" = "unified",
+): AppBootstrap {
+  return createTestVcsAppBootstrap({
+    changesetId: "changeset:copy-selection-long-lines",
+    files: [
+      createTestDiffFile({
+        id: "long",
+        path: "long.ts",
+        before: "",
+        after: lines(...LONG_CODE_LINES),
+      }),
+    ],
+    initialMode,
+    initialCopyDecorations: false,
+  });
+}
+
 type Harness = Awaited<ReturnType<typeof testRender>>;
 
 /** Settle pending renders so a frame reflects the latest interaction. */
@@ -548,6 +573,72 @@ describe("DiffPane copy selection", () => {
       expect(copied[0]).toContain("item02");
       expect(copied[0]).toContain("item03");
       expect(copied[0]).not.toContain("item04");
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  for (const mode of ["unified", "split"] as const) {
+    for (const scrolled of [false, true]) {
+      test(`keyboard selection copies whole ${mode} lines${scrolled ? " after scrolling right" : ""}`, async () => {
+        const { setup, copied } = await renderSelectionApp(createLongLineSelectionBootstrap(mode));
+
+        try {
+          if (scrolled) {
+            for (let step = 0; step < 6; step += 1) {
+              await act(async () => setup.mockInput.pressArrow("right"));
+              await flush(setup);
+            }
+            await waitForFrame(setup, (frame) => !frame.includes("const first"), "scrolled code");
+          }
+
+          await act(async () => {
+            await setup.mockInput.pressKey("v");
+            await setup.mockInput.pressKey("j");
+            await setup.mockInput.pressKey("j");
+          });
+          await flush(setup);
+          await copyCommittedSelection(setup);
+
+          expect(copied).toEqual([LONG_CODE_LINES.join("\n")]);
+        } finally {
+          await act(async () => setup.renderer.destroy());
+        }
+      });
+    }
+  }
+
+  test("mouse selections after scrolling right keep hidden code and exact endpoints", async () => {
+    const { setup, copied } = await renderSelectionApp(createLongLineSelectionBootstrap());
+
+    try {
+      for (let step = 0; step < 6; step += 1) {
+        await act(async () => setup.mockInput.pressArrow("right"));
+        await flush(setup);
+      }
+      const frame = await waitForFrame(
+        setup,
+        (current) => !current.includes("const first"),
+        "scrolled code",
+      );
+      const first = locateText(frame, "first")!;
+      const third = locateText(frame, "third")!;
+
+      await act(async () => {
+        await setup.mockMouse.drag(first.x, first.y, third.x + 4, third.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+      await copyCommittedSelection(setup);
+      expect(copied.pop()).toBe("first = 1;\nx\n  const third");
+
+      await act(async () => {
+        for (let click = 0; click < 3; click += 1) {
+          await setup.mockMouse.click(third.x + 1, third.y, MouseButtons.LEFT);
+        }
+      });
+      await flush(setup);
+      await copyCommittedSelection(setup);
+      expect(copied.pop()).toBe(LONG_CODE_LINES[2]);
     } finally {
       await act(async () => setup.renderer.destroy());
     }
