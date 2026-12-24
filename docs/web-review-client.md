@@ -257,7 +257,8 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   vocabulary. Pierre's own expansion is never used, and `collapsedContextThreshold: 0` keeps
   every gap the model addresses collapsed. A folded-in gap leaves no separator, so the page
   overlays its own collapse control on the gap's first line, and the file header offers "Hide
-  expanded lines" for all of them.
+  expanded lines" for all of them. A separator also names what the next hunk is in, from the
+  `hunkContext` on that hunk (`reviewGapHunkContext`), since the page draws no `@@` rows.
 - **Windowing.** Every file is a section whose body height is reserved from the plan's row
   count (split or unified, minus folded gap lines) until mounted. Sections mount Pierre within
   1.5 viewports of the visible area and unmount beyond it, keeping their last measured height. A layout or wrap change drops every
