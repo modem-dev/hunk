@@ -7,7 +7,7 @@
 
 Hunk is an interactive terminal diff viewer for reviewing code changes, built on [OpenTUI](https://github.com/anomalyco/opentui) and [Pierre diffs](https://www.npmjs.com/package/@pierre/diffs).
 
-**[hunk.dev](https://hunk.dev)** · [Documentation](https://hunk.dev/docs/)
+**[hunk.dev](https://hunk.dev)** · [Documentation](https://hunk.dev/docs/) · Made by [Modem](https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_top)
 
 [![CI status](https://img.shields.io/github/actions/workflow/status/modem-dev/hunk/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/modem-dev/hunk/actions/workflows/ci.yml?branch=main)
 [![Latest release](https://img.shields.io/github/v/release/modem-dev/hunk?style=for-the-badge)](https://github.com/modem-dev/hunk/releases)
@@ -308,15 +308,15 @@ Each example includes the exact command to run from the repository root.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution guidelines.
 
-## Sponsor
+## Made by Modem
 
-Sponsored by [Modem](https://modem.dev?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer).
+Hunk is built and maintained by [Modem](https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer). Modem collects customer feedback from Slack, Discord, support tickets, and GitHub, and helps software teams find, fix, and follow up on what customers report.
 
-<a href="https://modem.dev?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer">
+<a href="https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://modem.dev/images/logo/svg/modem-combined-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://modem.dev/images/logo/svg/modem-combined-black.svg">
-    <img src="https://modem.dev/images/logo/svg/modem-combined-black.svg" alt="Modem" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="https://modem.ai/images/logo/svg/modem-combined-white.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://modem.ai/images/logo/svg/modem-combined-black.svg">
+    <img src="https://modem.ai/images/logo/svg/modem-combined-black.svg" alt="Modem" width="220">
   </picture>
 </a>
 
