@@ -328,10 +328,10 @@ describe("loadAppBootstrap", () => {
       const file =
         typeof path === "number" ? originalBunFile(path, options) : originalBunFile(path, options);
       if (String(path) === right) {
-        file.text = async () => {
+        file.arrayBuffer = async () => {
           // Change the byte size as well as content: filesystems can retain an identical mtime here.
           writeFileSync(right, "export const value = 300;\n");
-          return "export const value = 300;\n";
+          return new TextEncoder().encode("export const value = 300;\n").buffer;
         };
       }
       return file;
@@ -393,6 +393,33 @@ describe("loadAppBootstrap", () => {
 
     expect(bootstrap.changeset.files).toHaveLength(1);
     expect(bootstrap.reloadContext.initialWatchSignature).toBeUndefined();
+  });
+
+  test("shows file-pair changes that UTF-8 decoding would hide", async () => {
+    const dir = createTempDir("hunk-diff-encoding-");
+    const mark = [0xef, 0xbb, 0xbf];
+    const ascii = [...Buffer.from("same\n")];
+    const compare = async (left: number[], right: number[]) => {
+      writeFileSync(join(dir, "left.txt"), Uint8Array.from(left));
+      writeFileSync(join(dir, "right.txt"), Uint8Array.from(right));
+      const { changeset } = await loadAppBootstrap(
+        { kind: "diff", left: "left.txt", right: "right.txt", options: {} },
+        { cwd: dir },
+      );
+      return changeset.files[0]!;
+    };
+
+    // Latin-1 é and è are different bytes that are both invalid UTF-8.
+    const latin1 = await compare([...ascii, 0xe9, 0x0a], [...ascii, 0xe8, 0x0a]);
+    expect(latin1.stats).toEqual({ additions: 1, deletions: 1 });
+    expect(latin1.metadata.additionLines).toEqual(["same\n", "\ufffd\n"]);
+
+    const addedMark = await compare(ascii, [...mark, ...ascii]);
+    expect(addedMark.stats).toEqual({ additions: 1, deletions: 1 });
+
+    const sharedMark = await compare([...mark, ...ascii], [...mark, ...ascii, 0x78, 0x0a]);
+    expect(sharedMark.stats).toEqual({ additions: 1, deletions: 0 });
+    expect(sharedMark.metadata.additionLines).toEqual(["same\n", "x\n"]);
   });
 
   test("loads file-pair diffs and agent context", async () => {
