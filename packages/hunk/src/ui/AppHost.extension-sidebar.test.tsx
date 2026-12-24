@@ -239,6 +239,74 @@ describe("extension sidebar views", () => {
     });
   });
 
+  test("a pane with available stays active until it is rejected or closed", async () => {
+    const repo = createTestRepo("hunk-ext-active-pane-");
+    // Untracked files follow the two tracked ones, so `]` visits accepted, accepted, rejected.
+    writeFileSync(join(repo, "gamma.txt"), "one\n");
+    const extPath = join(createTempDir("hunk-ext-active-pane-ext-"), "ext.ts");
+    writeFileSync(
+      extPath,
+      `import { createElement } from "react";\n` +
+        `const pathOf = ({ files, selectedFileId }) => files.find((file) => file.id === selectedFileId)?.path;\n` +
+        `export default function (hunk) {\n` +
+        `  hunk.registerPane({\n` +
+        `    id: "active",\n` +
+        `    placement: "right",\n` +
+        `    width: { preferred: 24, min: 12 },\n` +
+        `    defaultOpen: true,\n` +
+        `    available: (context) => pathOf(context) !== "gamma.txt",\n` +
+        `    component: (props) => createElement("text", {}, "ACTIVE " + pathOf(props)),\n` +
+        `  });\n` +
+        `  hunk.registerCommand({ id: "toggle-active", title: "Toggle", key: "X" }, (ctx) => {\n` +
+        `    ctx.panes.toggle("active");\n` +
+        `  });\n` +
+        `}\n`,
+    );
+
+    await withAppHost(await launchWithExtension(repo, extPath), async (setup) => {
+      const paneText = (path: string) => `ACTIVE ${path}`;
+      /** Find the pane's text on screen, or null while the pane is hidden. */
+      const locatePane = () => {
+        const rows = setup.captureCharFrame().split("\n");
+        const y = rows.findIndex((row) => row.includes("ACTIVE "));
+        return y < 0 ? null : { x: rows[y]!.indexOf("ACTIVE "), y, row: rows[y]! };
+      };
+      /** Read the divider glyph immediately left of the pane. */
+      const dividerGlyph = () => {
+        const pane = locatePane();
+        return pane?.row[pane.x - 1];
+      };
+      const showsPane = (path: string) => locatePane()?.row.includes(paneText(path)) ?? false;
+      const press = (key: string) => act(async () => setup.mockInput.typeText(key));
+      const activate = async () => {
+        const pane = locatePane()!;
+        await act(async () => setup.mockMouse.click(pane.x + 5, pane.y));
+        await flushUntil(setup, () => dividerGlyph() === "┃", "the pressed pane to become active");
+      };
+
+      await flushUntil(setup, () => showsPane("alpha.txt"), "the pane beside the first file");
+      expect(dividerGlyph()).toBe("│");
+      await activate();
+
+      await press("]");
+      await flushUntil(setup, () => showsPane("beta.txt"), "the pane to follow the selection");
+      expect(dividerGlyph()).toBe("┃");
+
+      await press("]");
+      await flushUntil(setup, () => locatePane() === null, "the rejected pane to step aside");
+      await press("[");
+      await flushUntil(setup, () => showsPane("beta.txt"), "the pane to return");
+      expect(dividerGlyph()).toBe("│");
+
+      await activate();
+      await press("X");
+      await flushUntil(setup, () => locatePane() === null, "the pane to close");
+      await press("X");
+      await flushUntil(setup, () => showsPane("beta.txt"), "the pane to reopen");
+      expect(dividerGlyph()).toBe("│");
+    });
+  });
+
   test("injects the user's resolved command bindings into a sidebar view", async () => {
     const repo = createTestRepo("hunk-ext-sidebar-keybindings-");
     const extPath = join(createTempDir("hunk-ext-sidebar-keybindings-ext-"), "ext.ts");

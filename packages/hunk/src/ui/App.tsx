@@ -700,7 +700,7 @@ export function App({
     [paneLayout.panes],
   );
   const { activePaneKey, activatePane, activateReview, paneSurfaceRef, reviewSurfaceRef } =
-    useActivePaneController({ paneAvailabilityRound, renderer, visiblePaneKeys });
+    useActivePaneController({ paneLayoutSettled, renderer, visiblePaneKeys });
 
   useEffect(() => {
     if (resizingPaneKey === null) {

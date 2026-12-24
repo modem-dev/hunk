@@ -63,13 +63,7 @@ interface PaneResizeState {
   minSize: number;
 }
 
-/** One round of asking the panes whether they are available. Every round is a new object. */
-export interface PaneAvailabilityRound {
-  /** Panes whose standing rests on their answer to this round. */
-  askedPaneKeys: readonly string[];
-}
-
-interface AvailabilityRequest extends PaneAvailabilityRound {
+interface AvailabilityRequest {
   panes: readonly SessionPane[];
   context: Omit<ExtensionPaneAvailabilityContext, "placement" | "currentLine">;
   currentLine: ExtensionCurrentLinePaint | null;
@@ -96,7 +90,8 @@ export interface ExtensionPaneController {
   endPaneResize: (event?: TuiMouseEvent) => void;
   filesPaneVisible: boolean;
   onCurrentLinePaintChange: (update: ExtensionCurrentLinePaintUpdate) => void;
-  paneAvailabilityRound: PaneAvailabilityRound;
+  /** Identifies one round of asking the panes whether they are available; each is a new object. */
+  paneAvailabilityRound: object;
   paneLayout: ExtensionPaneLayoutPlan;
   paneLayoutSettled: boolean;
   reportPaneRenderFailure: (pane: SessionPane) => void;
@@ -402,16 +397,6 @@ export function useExtensionPaneController({
   );
   const availabilityRequest = useMemo<AvailabilityRequest>(
     () => ({
-      askedPaneKeys: candidatePanes
-        .filter(
-          ({ registered }) =>
-            registered.pane.available &&
-            !(
-              currentLinePaintPending &&
-              retainedCurrentLinePaneRegistrationsRef.current.has(registered)
-            ),
-        )
-        .map(({ key }) => key),
       panes: candidatePanes,
       context: availabilityContext,
       currentLine: currentLinePaint,
