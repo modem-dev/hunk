@@ -163,6 +163,37 @@ describe("history pathspecs", () => {
   });
 });
 
+describe("history launch directory", () => {
+  test("reads a branch that shares its name with a local file, and outlives that directory", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "hunk-history-directory-"));
+    const configHome = mkdtempSync(join(tmpdir(), "hunk-history-config-"));
+
+    try {
+      Bun.spawnSync(["git", "init", "--quiet"], { cwd: repo });
+      mkdirSync(join(repo, "nested"));
+      commitTestFiles(repo, "first", ["topic", "nested/topic"]);
+      Bun.spawnSync(["git", "branch", "topic"], { cwd: repo });
+
+      const bootstrap = await loadHistoryBootstrap({
+        input: { ...input, vcs: "git", revision: "topic" },
+        cwd: join(repo, "nested"),
+        env: { ...process.env, XDG_CONFIG_HOME: configHome },
+        baseVcsCatalog: getBundledVcsCatalog(),
+      });
+      rmSync(join(repo, "nested"), { recursive: true, force: true });
+      const source = await bootstrap.reopenSource();
+      const page = await source.read({ limit: 10 });
+      await bootstrap.close();
+      await bootstrap.extensionSession.shutdown();
+
+      expect(page.commits.map((commit) => commit.subject)).toEqual(["first"]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(configHome, { recursive: true, force: true });
+    }
+  });
+});
+
 /** Exercise cursor lifetime through both public bootstrap workflows, without a terminal. */
 async function createTestCursorBootstrap(origin: "history" | "status") {
   const cwd = mkdtempSync(join(tmpdir(), "hunk-cursor-lifetime-"));
