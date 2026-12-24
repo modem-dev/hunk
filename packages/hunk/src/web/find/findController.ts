@@ -107,10 +107,10 @@ export class FindController {
     this.typingTimer = setTimeout(() => this.search(), FIND_DEBOUNCE_MS);
   }
 
-  /** Move to the next or previous match; text not searched yet is searched instead. */
+  /** Move to the next or previous match; text not searched yet is searched that way. */
   step(direction: ReviewSearchDirection) {
     if (this.typed !== undefined && this.typed !== this.session.query) {
-      this.search();
+      this.search(direction);
       return;
     }
     this.session.step(direction, this.options.position());
@@ -141,12 +141,12 @@ export class FindController {
   }
 
   /** Search for the typed text from where the reader is. */
-  private search() {
+  private search(direction: ReviewSearchDirection = "forward") {
     clearTimeout(this.typingTimer);
     const text = this.typed;
     this.typed = undefined;
     if (text === undefined || text === this.session.query) return;
-    this.session.setQuery(text, this.options.position());
+    this.session.setQuery(text, this.options.position(), direction);
     this.run();
   }
 

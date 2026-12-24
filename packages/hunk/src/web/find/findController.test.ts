@@ -47,6 +47,15 @@ describe("FindController", () => {
     expect(controller.getSnapshot().status).toEqual({ index: 1, total: 1, counted: true });
   });
 
+  test("Shift+Enter before typing pauses goes backward", () => {
+    const { controller, moves } = createTestController();
+    controller.open();
+    controller.type("foo");
+    controller.step("backward");
+    expect(moves).toHaveLength(1);
+    expect(controller.getSnapshot().status).toEqual({ index: 3, total: 3, counted: true });
+  });
+
   test("steps when the typed text ends where it began", () => {
     const { controller, moves } = createTestController();
     controller.open();

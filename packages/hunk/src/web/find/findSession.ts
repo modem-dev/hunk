@@ -109,10 +109,11 @@ export class FindSession {
   }
 
   /**
-   * Search for new text. With `from`, move to the first match at or after it; without, only
-   * count and mark, leaving the reader where they are. A blank query ends the search.
+   * Search for new text. With `from`, move to the first match at or after it, or going backward
+   * the last one before it; without, only count and mark, leaving the reader where they are. A
+   * blank query ends the search.
    */
-  setQuery(query: string, from?: FindPosition) {
+  setQuery(query: string, from?: FindPosition, direction: ReviewSearchDirection = "forward") {
     this.rawQuery = query;
     const compiled = compileReviewSearch(query, "literal");
     this.locate = compiled.ok ? compiled.locate : undefined;
@@ -120,7 +121,7 @@ export class FindSession {
     this.targets.clear();
     this.marks.clear();
     this.currentMatch = undefined;
-    this.request = this.locate && from ? { direction: "forward", from } : undefined;
+    this.request = this.locate && from ? { direction, from } : undefined;
     this.queueUncounted(from?.fileKey);
   }
 

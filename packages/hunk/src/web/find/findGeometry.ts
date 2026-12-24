@@ -14,7 +14,7 @@ import type { FindMatch, FindPosition } from "./findSession";
 
 type Layout = "split" | "unified";
 
-/** Room kept beside a match when code scrolls sideways to it, in CSS pixels. */
+/** Most room kept beside a match when code scrolls sideways to it, in CSS pixels. */
 const SIDEWAYS_MARGIN_PX = 48;
 
 /** The section one file is drawn in. */
@@ -96,6 +96,24 @@ export function isMatchOnScreen(stream: HTMLElement, match: FindMatch, layout: L
 }
 
 /**
+ * How far code must scroll sideways to show one match in a column; zero when it already shows.
+ *
+ * The match keeps some room on both sides. A tight column gives up that room before it cuts the
+ * match, and a match wider than the column shows its start.
+ */
+export function sidewaysScrollFor(
+  match: { left: number; right: number },
+  column: { left: number; right: number },
+) {
+  if (match.left >= column.left && match.right <= column.right) return 0;
+  const spare = column.right - column.left - (match.right - match.left);
+  const margin = Math.max(0, Math.min(SIDEWAYS_MARGIN_PX, spare / 2));
+  const toStart = match.left - margin - column.left;
+  if (match.left < column.left) return toStart;
+  return Math.min(match.right + margin - column.right, toStart);
+}
+
+/**
  * Scroll one file's code sideways so a match on a long line shows, if its column hides it.
  *
  * Returns false while the match's line has not drawn, so the caller can try again.
@@ -106,12 +124,10 @@ export function showMatchSideways(stream: HTMLElement, match: FindMatch, layout:
   const span = visibleCodeSpan(line);
   const [start, end] = match.target.line.matchRange;
   const rect = drawnCharactersRect(line, start, end);
-  if (!span || !rect || (rect.left >= span.left && rect.right <= span.right)) return true;
+  const distance = span && rect ? sidewaysScrollFor(rect, span) : 0;
+  if (!span || distance === 0) return true;
 
-  // A match wider than the column shows its start.
-  const past = rect.right + SIDEWAYS_MARGIN_PX - span.right;
-  const short = rect.left - SIDEWAYS_MARGIN_PX - span.left;
-  const left = span.code.scrollLeft + (rect.left < span.left ? short : Math.min(past, short));
+  const left = span.code.scrollLeft + distance;
   // Both sides of a split scroll together, as the page's own sideways scrolling does.
   const columns = span.code.parentElement?.querySelectorAll<HTMLElement>("[data-code]") ?? [];
   for (const column of Array.from(columns)) column.scrollLeft = left;
