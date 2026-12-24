@@ -261,6 +261,7 @@ export function App({
     reviewVerticalStops,
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
+    reviewProducer,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
   });
