@@ -118,10 +118,11 @@ describe("PTY current line", () => {
       const clickedRow = lineIndexOf(beforeClick, "export const line05 = 5;") - 1;
       expect(clickedRow).toBeGreaterThan(0);
 
+      // The pane follows the click in a frame of its own, so wait for the line it should show.
+      const lensShows = (line: string) => (text: string) =>
+        (text.split("Current line").at(-1) ?? "").includes(line);
       await dragMouse(session, 30, clickedRow, 31, clickedRow);
-      const clicked = await session.text({ immediate: true });
-      const clickedLens = clicked.split("Current line").at(-1) ?? "";
-      expect(clickedLens).toContain("export const line05 = 5;");
+      const clicked = await harness.waitForSnapshot(session, lensShows("export const line05 = 5;"));
       expect(clicked).not.toContain("Copied selection to clipboard");
 
       // The old-side cursor steps to the same row's new side before advancing to line 6.
@@ -137,9 +138,7 @@ describe("PTY current line", () => {
       expect(scrolledRow).toBeGreaterThan(0);
 
       await dragMouse(session, 30, scrolledRow, 30, scrolledRow);
-      const scrolledClick = await session.text({ immediate: true });
-      const scrolledLens = scrolledClick.split("Current line").at(-1) ?? "";
-      expect(scrolledLens).toContain("export const line12 = 12;");
+      await harness.waitForSnapshot(session, lensShows("export const line12 = 12;"));
     } finally {
       session.close();
     }
