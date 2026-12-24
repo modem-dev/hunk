@@ -168,7 +168,7 @@ See [Review with an agent](https://hunk.dev/docs/agents/review-with-an-agent/) f
 | Runtime view toggles                 | ✅                                        | ✅                                        | ❌                                                  | ❌                                           | ❌                                                         | ❌                                              |
 | Syntax highlighting                  | ✅                                        | ✅                                        | ✅                                                  | ✅                                           | ❌                                                         | ❌                                              |
 | Structural diffing                   | ❌                                        | ❌                                        | ✅                                                  | ❌                                           | ❌                                                         | ❌                                              |
-| Pager-compatible mode                | ✅                                        | ❌                                        | ✅                                                  | ✅                                           | ✅                                                         | ✅                                              |
+| Pager-compatible mode                | ✅                                        | ❌                                        | ❌                                                  | ✅                                           | ✅                                                         | ❌                                              |
 
 ## Advanced
 
