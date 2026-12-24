@@ -20,7 +20,7 @@ import type {
   ExtensionReviewSelection,
 } from "../../../../extension-api/types";
 import type { ExtensionFactory } from "../../../types";
-import type { SearchTarget } from "./search";
+import type { ReviewSearchTarget } from "../../../../core/review/search";
 import {
   createSearchSession,
   formatOutcomeSpans,
@@ -49,7 +49,7 @@ function positionOf(selection: ExtensionReviewSelection): SearchPosition {
  * `revealLine` itself degrades to the containing hunk when the review draws no row for the
  * line, so the fallback here is only for a match the patch never numbered at all.
  */
-function performNavigation(navigation: ExtensionReviewNavigation, target: SearchTarget) {
+function performNavigation(navigation: ExtensionReviewNavigation, target: ReviewSearchTarget) {
   if (target.line.lineNumber === null) {
     navigation.selectHunk(target.fileId, target.hunkIndex);
     return;

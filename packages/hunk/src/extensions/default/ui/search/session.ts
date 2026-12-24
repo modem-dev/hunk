@@ -7,7 +7,8 @@
  * and a reload keeps the query while orphaning the old current target, whose file object and
  * hunk indexes no longer exist. A layout change re-sorts the targets into the new on-screen order
  * and keeps the current target by identity. Kept out of `index.ts` so a unit test can drive a
- * fresh query, a repeat in either direction, and a corpus change without a host.
+ * fresh query, a repeat in either direction, and a corpus change without a host. Matching and
+ * order come from `core/review/search.ts`, which the browser page's find bar shares.
  */
 import type {
   ExtensionDiffFile,
@@ -15,17 +16,17 @@ import type {
   ExtensionStatusSpan,
 } from "../../../../extension-api/types";
 import {
-  collectFileMatchMarks,
-  compileQuery,
-  findTargets,
-  lineOrderKey,
-  parsePatchLines,
-  stepToTarget,
-  type SearchDirection,
-  type SearchLayout,
-  type SearchMode,
-  type SearchTarget,
-} from "./search";
+  collectReviewSearchMarks,
+  compileReviewSearch,
+  findReviewSearchTargets,
+  reviewSearchLineOrderKey,
+  parseReviewPatchLines,
+  stepToReviewSearchTarget,
+  type ReviewSearchDirection,
+  type ReviewSearchMode,
+  type ReviewSearchTarget,
+} from "../../../../core/review/search";
+import type { ReviewRowLayout } from "../../../../core/review/geometry";
 
 /** Where the review is pointing, as the search compares positions. */
 export interface SearchPosition {
@@ -37,13 +38,13 @@ export interface SearchPosition {
 
 /** What a search or repeat asks the host to do. */
 export type SearchOutcome =
-  | { kind: "moved"; target: SearchTarget; index: number; total: number; wrapped: boolean }
+  | { kind: "moved"; target: ReviewSearchTarget; index: number; total: number; wrapped: boolean }
   | { kind: "no-matches"; query: string }
   | { kind: "no-query" }
   | { kind: "invalid-query"; query: string; error: string };
 
 export interface SearchSessionOptions {
-  mode: SearchMode;
+  mode: ReviewSearchMode;
 }
 
 export interface SearchSession {
@@ -59,14 +60,14 @@ export interface SearchSession {
     query: string,
     files: readonly ExtensionDiffFile[],
     position: SearchPosition,
-    layout: SearchLayout,
+    layout: ReviewRowLayout,
   ): SearchOutcome;
   /** Repeat the active query over `files`, like `n` / `N`. */
   repeat(
-    direction: SearchDirection,
+    direction: ReviewSearchDirection,
     files: readonly ExtensionDiffFile[],
     position: SearchPosition,
-    layout: SearchLayout,
+    layout: ReviewRowLayout,
   ): SearchOutcome;
   /** Forget the query so the diff paints no marks and repeats report no query. */
   clear(): void;
@@ -83,22 +84,22 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
   // The last corpus targets were built from; a different array identity means
   // the visible files changed (reload, filter) and the targets are stale.
   let corpus: readonly ExtensionDiffFile[] | null = null;
-  let layout: SearchLayout = "unified";
+  let layout: ReviewRowLayout = "unified";
   let query: string | null = null;
-  let targets: SearchTarget[] = [];
+  let targets: ReviewSearchTarget[] = [];
   // The target the review last jumped to — what marksFor paints as "current".
-  let current: SearchTarget | null = null;
+  let current: ReviewSearchTarget | null = null;
 
   function rebuildTargets(files: readonly ExtensionDiffFile[]) {
-    const compiled = query === null ? null : compileQuery(query, options.mode);
-    targets = compiled?.ok ? findTargets(files, compiled.locate, layout) : [];
+    const compiled = query === null ? null : compileReviewSearch(query, options.mode);
+    targets = compiled?.ok ? findReviewSearchTargets(files, compiled.locate, layout) : [];
   }
 
   /**
    * Rebuild targets when the corpus or layout changed. A new corpus orphans the current target;
    * a new layout only re-sorts, so the current target is found again by identity.
    */
-  function adopt(files: readonly ExtensionDiffFile[], nextLayout: SearchLayout) {
+  function adopt(files: readonly ExtensionDiffFile[], nextLayout: ReviewRowLayout) {
     const corpusChanged = files !== corpus;
     if (!corpusChanged && nextLayout === layout) {
       return;
@@ -152,20 +153,20 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
     const line =
       currentLine === null || typeof patch !== "string"
         ? undefined
-        : parsePatchLines(patch).find(
+        : parseReviewPatchLines(patch).find(
             (candidate) =>
               candidate.hunkIndex === hunkIndex &&
               candidate.side === currentLine.side &&
               candidate.lineNumber === currentLine.line,
           );
     const prefix = line
-      ? [fileIndex, hunkIndex, ...lineOrderKey(line, layout)]
+      ? [fileIndex, hunkIndex, ...reviewSearchLineOrderKey(line, layout)]
       : [fileIndex, hunkIndex];
     return inclusive ? [...prefix, -1] : prefix;
   }
 
   function move(
-    direction: SearchDirection,
+    direction: ReviewSearchDirection,
     files: readonly ExtensionDiffFile[],
     position: SearchPosition,
     inclusive = false,
@@ -178,7 +179,11 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
       return { kind: "no-matches", query };
     }
 
-    const step = stepToTarget(targets, fromPrefix(files, position, inclusive), direction);
+    const step = stepToReviewSearchTarget(
+      targets,
+      fromPrefix(files, position, inclusive),
+      direction,
+    );
     const target = step === null ? undefined : targets[step.index];
     if (step === null || !target) {
       return { kind: "no-matches", query };
@@ -202,7 +207,7 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
       return targets.length;
     },
     search(raw, files, position, nextLayout) {
-      const compiled = compileQuery(raw, options.mode);
+      const compiled = compileReviewSearch(raw, options.mode);
       if (!compiled.ok) {
         // A bad query never clobbers a working one: the previous search stays
         // repeatable with `n`.
@@ -230,12 +235,12 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
         return null;
       }
 
-      const compiled = compileQuery(query, options.mode);
+      const compiled = compileReviewSearch(query, options.mode);
       if (!compiled.ok) {
         return null;
       }
 
-      return collectFileMatchMarks(
+      return collectReviewSearchMarks(
         file,
         compiled.locate,
         current === null
@@ -285,7 +290,7 @@ function truncate(text: string, max: number) {
 }
 
 /** Whether two targets are the same match occurrence, whatever order they sort in. */
-function sameOccurrence(a: SearchTarget, b: SearchTarget) {
+function sameOccurrence(a: ReviewSearchTarget, b: ReviewSearchTarget) {
   return (
     a.fileId === b.fileId &&
     a.hunkIndex === b.hunkIndex &&
