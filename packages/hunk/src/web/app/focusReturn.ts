@@ -37,8 +37,9 @@ export function focusIsWithin(selector: string) {
  *
  * Pierre redraws the card as the composer beside it closes, so focus follows the card for a
  * moment. The reader pressing a key, clicking, or focusing anything else ends that at once.
+ * `onNote` hears which note it is as soon as that is known, so the note keys can act on it.
  */
-export function focusNoteCard(noteId: () => string | undefined) {
+export function focusNoteCard(noteId: () => string | undefined, onNote: (noteId: string) => void) {
   focusReviewStream();
   const deadline = performance.now() + NOTE_CARD_WAIT_MS;
   const abort = new AbortController();
@@ -46,6 +47,7 @@ export function focusNoteCard(noteId: () => string | undefined) {
   window.addEventListener("keydown", stop, { capture: true, signal: abort.signal });
   window.addEventListener("pointerdown", stop, { capture: true, signal: abort.signal });
 
+  let told = false;
   const follow = () => {
     if (abort.signal.aborted) return;
     const active = document.activeElement;
@@ -57,6 +59,8 @@ export function focusNoteCard(noteId: () => string | undefined) {
       (active.matches(".note-card") && (active as HTMLElement).dataset.noteId === id);
     if (!ours || performance.now() > deadline) return stop();
     if (id !== undefined) {
+      if (!told) onNote(id);
+      told = true;
       const card = document.querySelector<HTMLElement>(
         `article.note-card[data-note-id="${CSS.escape(id)}"]`,
       );

@@ -159,6 +159,21 @@ test("returns focus and speaks as notes are cancelled, saved, edited, and delete
   await expect(stream(page)).toBeFocused();
 });
 
+// Intent: focus and the active note move together, so `D` right after a save deletes that note and
+// not the one that was active before it.
+test("points the note keys at the note just saved", async ({ page }) => {
+  await saveTestNote(page, "Older note.");
+  const older = page.locator("article.note-card", { hasText: "Older note." });
+  await expect(older).toBeFocused();
+  await saveTestNote(page, "Newer note.");
+  const newer = page.locator("article.note-card", { hasText: "Newer note." });
+  await expect(newer).toBeFocused();
+
+  await page.keyboard.press("D");
+  await expect(newer).toHaveCount(0);
+  await expect(older).toHaveCount(1);
+});
+
 test("keeps focus in the composer when the session refuses a save", async ({ page }) => {
   await stream(page).focus();
   await page.keyboard.press("c");

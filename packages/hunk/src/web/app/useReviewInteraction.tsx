@@ -227,18 +227,21 @@ export function useReviewInteraction(
         notesBeforeSave.current.delete(composer.key);
         if (saved) announcer.say("Note saved");
         if (!focusIsWithin(`[data-composer-key="${CSS.escape(composer.key)}"]`)) continue;
-        focusNoteCard(() =>
-          saved && composer.kind !== "edit"
-            ? review.store
-                .getSnapshot()
-                .userNotes.findLast(
-                  ({ note }) => note.fileKey === composer.fileKey && !before?.has(note.id),
-                )?.note.id
-            : (composer.noteId ?? composer.parentId),
+        // The note with focus is the active one, so `E`, `R`, and `D` act on what the reader sees.
+        focusNoteCard(
+          () =>
+            saved && composer.kind !== "edit"
+              ? review.store
+                  .getSnapshot()
+                  .userNotes.findLast(
+                    ({ note }) => note.fileKey === composer.fileKey && !before?.has(note.id),
+                  )?.note.id
+              : (composer.noteId ?? composer.parentId),
+          (noteId) => selectNote(composer.fileKey, noteId),
         );
       }
     });
-  }, [announcer, composers, review]);
+  }, [announcer, composers, review, selectNote]);
 
   // Composers render from the store's latest copy, so typing never waits on a prop chain.
   const renderComposer = useCallback(
