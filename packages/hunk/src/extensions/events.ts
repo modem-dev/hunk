@@ -462,14 +462,15 @@ function runExtensionEventHandlers<Event extends ExtensionEventName>(
 /**
  * Copy and freeze the outer level of a bus payload, keeping its type.
  *
- * Arrays and plain objects become frozen copies. A `Map`, `Date`, function, or class instance has
- * state that a copy of its own properties would lose, so listeners receive the sender's value.
+ * Plain arrays and objects become frozen copies, including fields added to an array. A `Map`,
+ * `Date`, function, or class instance has state that a copy of its own properties would lose, so
+ * listeners receive the sender's value.
  */
 function toBusPayload(payload: unknown) {
-  if (Array.isArray(payload)) return Object.freeze([...payload]);
   if (payload === null || typeof payload !== "object") return payload;
 
   const prototype = Object.getPrototypeOf(payload);
+  if (prototype === Array.prototype) return Object.freeze(Object.assign([], payload));
 
   return prototype === Object.prototype || prototype === null
     ? Object.freeze({ ...payload })
