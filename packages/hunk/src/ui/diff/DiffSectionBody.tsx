@@ -5,6 +5,7 @@
  * for a normal review, beside `FileView` for the alternate file views.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReviewExpandedGaps } from "../../core/review/expansion";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
@@ -31,7 +32,7 @@ import { useHighlightedDiff } from "./useHighlightedDiff";
 import { useHighlightedSource } from "./useHighlightedSource";
 
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
-const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
+const EMPTY_EXPANDED_GAP_KEYS: ReviewExpandedGaps = new Map();
 const ADD_NOTE_IDLE_HIDE_DELAY_MS = 2000;
 
 export interface ActiveAddNoteAffordance {
@@ -92,7 +93,7 @@ export function DiffSectionBody({
   copySelectedSide?: "left" | "right";
   /** The current line within this file, when the review-stream cursor rests in it. */
   cursorHighlight?: CursorHighlight;
-  expandedGapKeys?: ReadonlySet<string>;
+  expandedGapKeys?: ReviewExpandedGaps;
   /** Validated extension marks for this file, in source coordinates. */
   extensionLineHighlights?: readonly ValidatedLineHighlight[];
   file: DiffFile | undefined;
@@ -101,7 +102,7 @@ export function DiffSectionBody({
   onActiveAddNoteAffordanceChange?: (affordance: ActiveAddNoteAffordance | null) => void;
   onStartUserNoteAtHunk?: (hunkIndex: number, target?: UserNoteLineTarget) => void;
   onRowPlanChange?: (rowPlan: DiffSectionRowPlan, highlighted: boolean) => void;
-  onToggleGap?: (gapKey: string) => void;
+  onToggleGap?: (gapKey: string, whole: boolean) => void;
   showLineNumbers?: boolean;
   showHunkHeaders?: boolean;
   sourceStatus?: FileSourceStatus | undefined;
@@ -258,7 +259,10 @@ export function DiffSectionBody({
 
   // Stable wrappers around the unstable upstream handlers. Presence/absence still mirrors the
   // incoming props so rows keep hiding affordances when the handlers are not provided.
-  const stableToggleGap = useCallback((gapKey: string) => onToggleGapRef.current?.(gapKey), []);
+  const stableToggleGap = useCallback(
+    (gapKey: string, whole: boolean) => onToggleGapRef.current?.(gapKey, whole),
+    [],
+  );
   const gapToggleHandler = fileHasSourceFetcher && onToggleGap ? stableToggleGap : undefined;
   const stableStartUserNoteAtHunk = useCallback(
     (hunkIndex: number, target?: UserNoteLineTarget) =>

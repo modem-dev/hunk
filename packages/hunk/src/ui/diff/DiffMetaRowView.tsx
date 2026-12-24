@@ -1,4 +1,5 @@
 /** Renders collapsed gaps and hunk headers without introducing code-row geometry policy. */
+import type { MouseEvent as TuiMouseEvent } from "@opentui/core";
 import type { UserNoteLineTarget } from "../../core/liveComments";
 import { reviewGapId } from "../../core/review/expansion";
 import type { AppTheme } from "../themes";
@@ -17,7 +18,8 @@ export interface DiffMetaRowViewProps {
   showAddNoteBadge?: boolean;
   onHoverRow?: (rowKey: string) => void;
   onStartUserNoteAtHunk?: (hunkIndex: number, target?: UserNoteLineTarget) => void;
-  onToggleGap?: (gapKey: string) => void;
+  /** `whole` is a shifted click, which opens or closes the gap without stepping. */
+  onToggleGap?: (gapKey: string, whole: boolean) => void;
 }
 
 /** Build the rendered label text for one collapsed gap row. */
@@ -66,7 +68,8 @@ export function DiffMetaRowView({
   const label = fitText(labelText, Math.max(0, width - 1 - badgeWidth));
   const handleCollapsedClick =
     row.type === "collapsed" && onToggleGap
-      ? () => onToggleGap(reviewGapId(row.position, row.hunkIndex))
+      ? (event: TuiMouseEvent) =>
+          onToggleGap(reviewGapId(row.position, row.hunkIndex), event.modifiers.shift)
       : undefined;
 
   if (badges.length === 0) {

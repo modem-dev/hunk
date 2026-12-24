@@ -177,6 +177,7 @@ function TerminalReviewHarness({
   publishLineCursors = true,
   reviewVerticalStops,
   stmlEnabled,
+  expandStep,
   onController,
   onFirstController,
   onSetFiles,
@@ -188,6 +189,7 @@ function TerminalReviewHarness({
   publishLineCursors?: boolean;
   reviewVerticalStops?: ReviewVerticalStop[];
   stmlEnabled?: boolean;
+  expandStep?: number;
   onController: (controller: TerminalReview) => void;
   /** Receive the first render's controller, before any cursors were published. */
   onFirstController?: (controller: TerminalReview) => void;
@@ -217,6 +219,7 @@ function TerminalReviewHarness({
     reviewVerticalStops: noteVerticalStops ?? lineOnlyVerticalStops,
     noteGeometry,
     stmlEnabled,
+    expandStep,
     presentationScope,
   });
   // Capture during render, as a memoized consumer's closure would: the effects
@@ -275,6 +278,7 @@ async function renderTerminalReview(
     publishLineCursors,
     reviewVerticalStops,
     stmlEnabled,
+    expandStep,
     onFirstController,
     presentationScope,
   }: {
@@ -283,6 +287,7 @@ async function renderTerminalReview(
     publishLineCursors?: boolean;
     reviewVerticalStops?: ReviewVerticalStop[];
     stmlEnabled?: boolean;
+    expandStep?: number;
     onFirstController?: (controller: TerminalReview) => void;
     presentationScope?: ExtensionReviewPresentationScope | null;
   } = {},
@@ -296,6 +301,7 @@ async function renderTerminalReview(
       publishLineCursors={publishLineCursors}
       reviewVerticalStops={reviewVerticalStops}
       stmlEnabled={stmlEnabled}
+      expandStep={expandStep}
       presentationScope={presentationScope}
       onFirstController={onFirstController}
       onController={(nextController) => {
@@ -1617,6 +1623,51 @@ describe("useTerminalReview", () => {
     }
   });
 
+  // Intent: each step marks the first line it revealed, and collapsing returns to where the
+  // reviewer stood before the first step rather than to a line the collapse removed.
+  test("stepping through a gap moves the current line and collapsing restores it", async () => {
+    const source = Array.from({ length: 50 }, (_, index) => `line ${index + 1}`)
+      .with(9, "line 10 changed")
+      .with(39, "line 40 changed");
+    const { controllerRef, setup } = await renderTerminalReview(
+      [createTwoGapFile(createTestSourceFetcher(() => lines(...source)))],
+      { expandStep: 4 },
+    );
+    const toggle = async (whole = false) => {
+      await act(async () => expectValue(controllerRef.current).toggleSelectedHunkGap(whole));
+      await flush(setup);
+      return expectValue(expectValue(controllerRef.current).lineCursor);
+    };
+
+    try {
+      await flush(setup);
+      // Start below the hunk's first line, which is where a lost restore point would fall back to.
+      await act(async () => expectValue(controllerRef.current).moveLineCursor(2));
+      await flush(setup);
+      const start = expectValue(expectValue(controllerRef.current).lineCursor);
+      expect(start.target.line).toBe(9);
+
+      // The hunk's context starts at line 7, so the gap is lines 1 through 6.
+      expect(await toggle()).toMatchObject({
+        expandedGapKey: "before:0",
+        target: { side: "new", line: 3 },
+      });
+      expect(await toggle()).toMatchObject({
+        expandedGapKey: "before:0",
+        target: { side: "new", line: 1 },
+      });
+      expect((await toggle()).stableKey).toBe(start.stableKey);
+
+      expect(await toggle()).toMatchObject({ target: { side: "new", line: 3 } });
+      expect(await toggle(true)).toMatchObject({ target: { side: "new", line: 1 } });
+      expect((await toggle(true)).stableKey).toBe(start.stableKey);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
   test("the latest gap expansion receives the current line when one source load reveals two gaps", async () => {
     const deferred = createTestDeferred<string | null>();
     const sourceFetcher = createTestSourceFetcher(() => deferred.promise);
@@ -1779,9 +1830,9 @@ describe("useTerminalReview", () => {
         expectValue(controllerRef.current).toggleSelectedHunkGap();
       });
       await flush(setup);
-      expect([...(expectValue(controllerRef.current).expandedGapsByFileId["alpha"] ?? [])]).toEqual(
-        ["before:1"],
-      );
+      expect([
+        ...(expectValue(controllerRef.current).expandedGapsByFileId["alpha"]?.keys() ?? []),
+      ]).toEqual(["before:1"]);
     } finally {
       await act(async () => {
         setup.renderer.destroy();

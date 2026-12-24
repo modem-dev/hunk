@@ -25,6 +25,7 @@ import {
   MIN_REVIEW_GAP,
   validateReviewGap,
 } from "./reviewGap";
+import { DEFAULT_EXPAND_STEP, MAX_EXPAND_STEP, MIN_EXPAND_STEP } from "./expandStep";
 import { DEFAULT_SCROLL_OFF, MAX_SCROLL_OFF, MIN_SCROLL_OFF, validateScrollOff } from "./scrollOff";
 import { DEFAULT_TAB_WIDTH, validateTabWidth } from "./tabWidth";
 import { DEFAULT_WHEEL_SCROLL_LINES, validateWheelScrollLines } from "./wheelScrollLines";
@@ -358,6 +359,26 @@ function normalizeReviewGap(value: unknown, key: "file_gap" | "hunk_gap") {
   return validateReviewGap(value, key);
 }
 
+/** Accept a bounded integer gap-expansion step from TOML configuration. */
+function normalizeExpandStep(value: unknown) {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < MIN_EXPAND_STEP ||
+    value > MAX_EXPAND_STEP
+  ) {
+    throw new Error(
+      `Expected expand_step to be an integer from ${MIN_EXPAND_STEP} to ${MAX_EXPAND_STEP}.`,
+    );
+  }
+
+  return value;
+}
+
 /** Accept a bounded integer scrolloff margin from TOML configuration. */
 function normalizeScrollOff(value: unknown) {
   if (value === undefined) {
@@ -502,6 +523,15 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     accepted: `${MIN_REVIEW_GAP} through ${MAX_REVIEW_GAP}`,
     runtimeDefault: DEFAULT_HUNK_GAP,
     description: "Blank rows before each hunk after the first in a file.",
+  },
+  {
+    key: "expand_step",
+    property: "expandStep",
+    type: "integer",
+    accepted: `${MIN_EXPAND_STEP} through ${MAX_EXPAND_STEP}`,
+    runtimeDefault: DEFAULT_EXPAND_STEP,
+    description:
+      "Unchanged lines each expansion of a collapsed gap reveals in the terminal, starting next to the hunk. `0` reveals the whole gap at once.",
   },
   {
     key: "scroll_off",
@@ -1143,6 +1173,8 @@ function normalizeConfigReferenceValue(property: keyof CommonOptions, value: unk
       return normalizeReviewGap(value, "file_gap");
     case "hunkGap":
       return normalizeReviewGap(value, "hunk_gap");
+    case "expandStep":
+      return normalizeExpandStep(value);
     case "scrollOff":
       return normalizeScrollOff(value);
     case "wheelScrollLines":
@@ -1214,6 +1246,7 @@ function mergeOptions(base: CommonOptions, overrides: CommonOptions): CommonOpti
     tabWidth: overrides.tabWidth ?? base.tabWidth,
     fileGap: overrides.fileGap ?? base.fileGap,
     hunkGap: overrides.hunkGap ?? base.hunkGap,
+    expandStep: overrides.expandStep ?? base.expandStep,
     scrollOff: overrides.scrollOff ?? base.scrollOff,
     wheelScrollLines: overrides.wheelScrollLines ?? base.wheelScrollLines,
     wrapLines: overrides.wrapLines ?? base.wrapLines,
@@ -1547,6 +1580,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     tabWidth: resolvedOptions.tabWidth ?? DEFAULT_TAB_WIDTH,
     fileGap: resolvedOptions.fileGap ?? DEFAULT_FILE_GAP,
     hunkGap: resolvedOptions.hunkGap ?? DEFAULT_HUNK_GAP,
+    expandStep: resolvedOptions.expandStep ?? DEFAULT_EXPAND_STEP,
     scrollOff: resolvedOptions.scrollOff ?? DEFAULT_SCROLL_OFF,
     wheelScrollLines: resolvedOptions.wheelScrollLines ?? DEFAULT_WHEEL_SCROLL_LINES,
     wrapLines: resolvedOptions.wrapLines ?? DEFAULT_VIEW_PREFERENCES.wrapLines,

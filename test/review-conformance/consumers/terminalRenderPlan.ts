@@ -38,7 +38,7 @@ function planRows(file: DiffFile, expandedGapId?: string, sourceText?: string) {
     layout: "split",
     showHunkHeaders: true,
     theme: THEME,
-    ...(expandedGapId ? { expandedKeys: new Set([expandedGapId]) } : {}),
+    ...(expandedGapId ? { expandedKeys: new Map([[expandedGapId, Infinity]]) } : {}),
     ...(sourceText !== undefined
       ? { sourceStatus: { kind: "loaded" as const, text: sourceText } }
       : {}),

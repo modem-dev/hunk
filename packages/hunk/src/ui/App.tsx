@@ -263,6 +263,7 @@ export function App({
     presentationScope: presentationScope.scope,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
+    expandStep: bootstrap.initialExpandStep,
   });
   const initialNavigationApplied = useRef(false);
   useEffect(() => {

@@ -14,6 +14,7 @@ import {
   type RefObject,
 } from "react";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../../../core/run/reviewGap";
+import type { ReviewExpandedGaps } from "../../../core/review/expansion";
 import { DEFAULT_SCROLL_OFF } from "../../../core/run/scrollOff";
 import { DEFAULT_TAB_WIDTH } from "../../../core/run/tabWidth";
 import { REVIEW_EMPTY_MESSAGE } from "../../../core/review/emptyState";
@@ -282,8 +283,8 @@ function buildHighlightPrefetchFileIds({
   return next;
 }
 
-const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
-const EMPTY_EXPANDED_GAPS_BY_FILE_ID: Record<string, ReadonlySet<string>> = {};
+const EMPTY_EXPANDED_GAP_KEYS: ReviewExpandedGaps = new Map();
+const EMPTY_EXPANDED_GAPS_BY_FILE_ID: Record<string, ReviewExpandedGaps> = {};
 const EMPTY_FILE_VIEWS: ReadonlyMap<string, ResolvedFileViewLayout> = new Map();
 const EMPTY_LINE_HIGHLIGHTS: ReadonlyMap<string, readonly ValidatedLineHighlight[]> = new Map();
 const EMPTY_SOURCE_STATUS_BY_FILE_ID: Record<string, FileSourceStatus> = {};
@@ -385,7 +386,7 @@ export function DiffPane({
 }: {
   codeHorizontalOffset?: number;
   diffContentWidth: number;
-  expandedGapsByFileId?: Record<string, ReadonlySet<string>>;
+  expandedGapsByFileId?: Record<string, ReviewExpandedGaps>;
   /** Validated alternate layouts, keyed by file id; raw Pierre remains the fallback. */
   fileViews?: ReadonlyMap<string, ResolvedFileViewLayout>;
   files: DiffFile[];
@@ -474,7 +475,7 @@ export function DiffPane({
   onFileViewRowFailure?: (failure: FileViewRowFailure) => void;
   onScrollCodeHorizontally?: (delta: number) => void;
   onSelectFile: (fileId: string) => void;
-  onToggleGap?: (fileId: string, gapKey: string) => void;
+  onToggleGap?: (fileId: string, gapKey: string, whole: boolean) => void;
   onLineCursorsChange?: (cursors: LineCursorList) => void;
   onReviewVerticalStopsChange?: (stops: ReviewVerticalStops) => void;
   currentLinePaintRequested?: boolean;
@@ -2783,7 +2784,7 @@ export function DiffPane({
                             : undefined
                         }
                         onSelect={selectFileCallback(file.id)}
-                        onToggleGap={(gapKey) => onToggleGap(file.id, gapKey)}
+                        onToggleGap={(gapKey, whole) => onToggleGap(file.id, gapKey, whole)}
                       />
                     );
                   })}

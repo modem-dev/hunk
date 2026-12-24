@@ -12,6 +12,7 @@ import {
   reviewGapSourceForFile,
   reviewLeadingGap,
   reviewTrailingGap,
+  type ReviewExpandedGaps,
 } from "./expansion";
 import { reviewCanonicalHunkLine } from "./geometry";
 import type { ReviewNavigationFile } from "./navigation";
@@ -613,9 +614,19 @@ export function isReviewGapExpanded(
   fileKey: string,
   gapId: string,
 ) {
-  return state.expandedGaps.some(
-    (gap) => gap.fileKey === fileKey && gap.gapId === gapId && gap.expanded,
+  return selectReviewGapShownLines(state, fileKey, gapId) > 0;
+}
+
+/** Count the lines one gap shows: none while collapsed, `Infinity` for the whole gap. */
+export function selectReviewGapShownLines(
+  state: Pick<ReviewState, "expandedGaps">,
+  fileKey: string,
+  gapId: string,
+) {
+  const gap = state.expandedGaps.find(
+    (candidate) => candidate.fileKey === fileKey && candidate.gapId === gapId,
   );
+  return gap?.expanded ? (gap.shownLines ?? Infinity) : 0;
 }
 
 /** Read one file's full source text, when an expansion has loaded it. */
@@ -665,15 +676,15 @@ export function selectReviewGapForSelection(
     : undefined;
 }
 
-/** Select the expanded gap ids of every file that currently has any. */
-export function selectExpandedGapIdsByFileKey(
+/** Select the open gaps of every file that has had any, and how far each is open. */
+export function selectExpandedGapsByFileKey(
   state: Pick<ReviewState, "expandedGaps">,
-): Record<string, ReadonlySet<string>> {
-  const result: Record<string, Set<string>> = {};
+): Record<string, ReviewExpandedGaps> {
+  const result: Record<string, Map<string, number>> = {};
   for (const gap of state.expandedGaps) {
-    const gaps = (result[gap.fileKey] ??= new Set());
+    const gaps = (result[gap.fileKey] ??= new Map());
     if (gap.expanded) {
-      gaps.add(gap.gapId);
+      gaps.set(gap.gapId, gap.shownLines ?? Infinity);
     } else {
       gaps.delete(gap.gapId);
     }

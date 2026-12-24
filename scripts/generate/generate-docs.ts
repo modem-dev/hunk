@@ -339,6 +339,7 @@ export const CONFIG_REFERENCE_GROUPS = {
     "tab_width",
     "file_gap",
     "hunk_gap",
+    "expand_step",
     "wrap_lines",
     "hunk_headers",
     "menu_bar",

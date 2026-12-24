@@ -1,4 +1,9 @@
-import { reviewGapId, reviewGapLabel } from "../../core/review/expansion";
+import {
+  reviewGapId,
+  reviewGapLabel,
+  reviewGapReveal,
+  type ReviewExpandedGaps,
+} from "../../core/review/expansion";
 import { normalizedReviewSourceLines } from "../../core/review/geometry";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { sanitizeTerminalLine, sanitizeTerminalSpans } from "../../lib/terminalText";
@@ -21,7 +26,7 @@ export type FileSourceStatus =
 
 export interface ExpandCollapsedRowsOptions {
   layout: ExpansionLayout;
-  expandedKeys: ReadonlySet<string>;
+  expandedKeys: ReviewExpandedGaps;
   sourceStatus: FileSourceStatus | undefined;
   tabWidth?: number;
   /** Optional syntax-aware span resolver for a zero-based source line. */
@@ -103,6 +108,9 @@ function buildUnifiedContextRow(
  * still loading or failed, only the row label changes so the user sees the
  * state of the request. Every row whose gap is open carries `expanded`, so its
  * chevron matches what a click does (collapse), whatever the load state.
+ *
+ * A gap open only part of the way keeps a collapsed row for the lines still
+ * hidden, on the far side of the shown lines from the hunk they grew out of.
  */
 export function expandCollapsedRows(
   rows: DiffRow[],
@@ -132,7 +140,8 @@ export function expandCollapsedRows(
     }
 
     const key = reviewGapId(row.position, row.hunkIndex);
-    if (!expandedKeys.has(key)) {
+    const shownLines = expandedKeys.get(key);
+    if (shownLines === undefined) {
       result.push(row);
       continue;
     }
@@ -172,13 +181,21 @@ export function expandCollapsedRows(
       continue;
     }
 
-    result.push({
-      ...row,
-      text: `Hide ${label}`,
-      expanded: true,
-    });
+    const { shownOffset, shownCount, hidden } = reviewGapReveal({ ...row, lineCount }, shownLines);
+    const statusRow: DiffRow = hidden
+      ? {
+          ...row,
+          text: reviewGapLabel(hidden),
+          oldRange: [...hidden.oldRange],
+          newRange: [...hidden.newRange],
+        }
+      : { ...row, text: `Hide ${label}`, expanded: true };
+    const statusRowFollows = hidden !== undefined && row.position === "trailing";
+    if (!statusRowFollows) {
+      result.push(statusRow);
+    }
 
-    for (let offset = 0; offset < lineCount; offset += 1) {
+    for (let offset = shownOffset; offset < shownOffset + shownCount; offset += 1) {
       const oldLineNumber = row.oldRange[0] + offset;
       const newLineNumber = row.newRange[0] + offset;
       const sourceLineNumber = (side === "old" ? oldLineNumber : newLineNumber) - 1;
@@ -212,6 +229,10 @@ export function expandCollapsedRows(
               spans,
             ),
       );
+    }
+
+    if (statusRowFollows) {
+      result.push(statusRow);
     }
   }
 

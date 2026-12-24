@@ -2,7 +2,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
-import { reviewTrailingGap } from "../../core/review/expansion";
+import { reviewTrailingGap, type ReviewExpandedGaps } from "../../core/review/expansion";
 import type { ReviewHunkSpan } from "../../core/review/geometry";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
@@ -27,7 +27,7 @@ import type { PlannedFileViewRow } from "../fileViews/renderPlan";
 import type { PlannedReviewRow } from "./reviewRenderPlan";
 import { measurePlannedRenderedRowHeight } from "./codeRowLayout";
 
-const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
+const EMPTY_EXPANDED_GAP_KEYS: ReviewExpandedGaps = new Map();
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
 
 /** Rows a file without hunks fills: one explanatory message and the blank row below it. */
@@ -126,7 +126,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
 /** Stable suffix that captures expansion state for the geometry cache key. */
 function expansionCacheKey(
   file: DiffFile,
-  expandedKeys: ReadonlySet<string>,
+  expandedKeys: ReviewExpandedGaps,
   sourceStatus: FileSourceStatus | undefined,
 ) {
   if (expandedKeys.size === 0) {
@@ -141,7 +141,10 @@ function expansionCacheKey(
     return sourceStatus?.kind === "loaded" ? `:tail:${trailing?.lineCount ?? "none"}` : "";
   }
 
-  const sortedKeys = [...expandedKeys].sort().join(",");
+  const sortedKeys = [...expandedKeys]
+    .map(([gapId, shownLines]) => `${gapId}=${shownLines}`)
+    .sort()
+    .join(",");
   const statusKey =
     sourceStatus === undefined
       ? "pending"
@@ -253,7 +256,7 @@ function snapshotRowPlanInputs(inputs: SectionRowPlanInputs): SectionRowPlanInpu
 
   return {
     ...inputs,
-    expandedKeys: expandedKeys.size === 0 ? EMPTY_EXPANDED_GAP_KEYS : new Set(expandedKeys),
+    expandedKeys: expandedKeys.size === 0 ? EMPTY_EXPANDED_GAP_KEYS : new Map(expandedKeys),
     sourceStatus: sourceStatus ? structuredClone(sourceStatus) : undefined,
     visibleAgentNotes:
       visibleAgentNotes.length === 0
@@ -489,7 +492,7 @@ export function measureDiffSectionGeometry(
   width = 0,
   showLineNumbers = true,
   wrapLines = false,
-  expandedKeys: ReadonlySet<string> = EMPTY_EXPANDED_GAP_KEYS,
+  expandedKeys: ReviewExpandedGaps = EMPTY_EXPANDED_GAP_KEYS,
   sourceStatus: FileSourceStatus | undefined = undefined,
   reserveAddNoteColumn = false,
   tabWidth = DEFAULT_TAB_WIDTH,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseDiffFromFile } from "@pierre/diffs";
 import type { DiffFile } from "../../core/changeset/model";
+import type { ReviewExpandedGaps } from "../../core/review/expansion";
 import { resolveTheme } from "../themes";
 import { buildDiffSectionRowPlan, type BuildDiffSectionRowPlanOptions } from "./diffSectionRowPlan";
 
@@ -42,7 +43,7 @@ describe("presentation scope gap rows (#1235 regression)", () => {
   const plan = (options: {
     layout: "split" | "unified";
     visibleHunkIndexes?: ReadonlySet<number>;
-    expandedKeys?: ReadonlySet<string>;
+    expandedKeys?: ReviewExpandedGaps;
     sourceStatus?: { kind: "loaded"; text: string };
   }) =>
     buildDiffSectionRowPlan({
@@ -89,7 +90,10 @@ describe("presentation scope gap rows (#1235 regression)", () => {
       const expanded = plan({
         layout,
         visibleHunkIndexes: new Set([0, 1]),
-        expandedKeys: new Set(["before:0", "before:1"]),
+        expandedKeys: new Map([
+          ["before:0", Infinity],
+          ["before:1", Infinity],
+        ]),
         sourceStatus: {
           kind: "loaded",
           text: Array.from({ length: 120 }, (_, i) => `line ${i + 1}`).join("\n") + "\n",

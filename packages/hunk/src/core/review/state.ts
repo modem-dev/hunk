@@ -197,6 +197,8 @@ export interface ReviewExpandedGapState {
   fileKey: string;
   gapId: string;
   expanded: boolean;
+  /** Lines shown while the gap is open only part of the way; absent shows the whole gap. */
+  shownLines?: number;
 }
 
 /**

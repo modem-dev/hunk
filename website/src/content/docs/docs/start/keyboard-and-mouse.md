@@ -40,6 +40,7 @@ Hunk navigation stays review-wide: hunk and file shortcuts move through the same
 | `m`             | Toggle hunk metadata                             |
 | `M`             | Toggle menu bar                                  |
 | `z`             | Toggle unchanged context for the selected hunk   |
+| `Z`             | Expand or collapse all of that context at once   |
 | `a`             | Toggle agent notes                               |
 | `i`             | Toggle the image preview on a changed image      |
 | `e`             | Open the selected file in `$EDITOR`              |

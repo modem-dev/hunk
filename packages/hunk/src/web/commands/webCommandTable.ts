@@ -123,6 +123,7 @@ export const WEB_COMMAND_SUPPORT = {
     "Decides what a terminal copy includes; browser copies are native.",
   ),
   "hunk.review.toggleHunkGap": IMPLEMENTED,
+  "hunk.review.toggleWholeHunkGap": IMPLEMENTED,
   "hunk.review.editSelectedFile": hostOnly("Opens $EDITOR on the host."),
   "hunk.review.previousHunk": IMPLEMENTED,
   "hunk.review.nextHunk": IMPLEMENTED,

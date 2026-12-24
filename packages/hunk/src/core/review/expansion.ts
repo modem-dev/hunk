@@ -296,6 +296,50 @@ export function reviewTrailingGap(source: ReviewGapSource): ReviewGapAddress | u
   };
 }
 
+/** How many lines each open gap shows, by gap id; `Infinity` shows the whole gap. */
+export type ReviewExpandedGaps = ReadonlyMap<string, number>;
+
+/** Where the shown and hidden lines of one open gap fall. */
+export interface ReviewGapReveal {
+  /** Offset of the first shown line from the gap's first line. */
+  shownOffset: number;
+  shownCount: number;
+  /** Per-side ranges of the lines still hidden; absent once the whole gap is shown. */
+  hidden?: Pick<ReviewGapAddress, "oldRange" | "newRange" | "lineCount">;
+}
+
+/**
+ * Split one measured gap into the lines an expansion shows and the lines it leaves hidden.
+ *
+ * Lines appear from the edge of the hunk the gap is addressed by: a leading gap grows upwards
+ * from the hunk below it, the trailing gap downwards from the last hunk. The gap's own address
+ * never changes, so a line stays addressable whether or not it is shown yet.
+ */
+export function reviewGapReveal(
+  gap: Pick<ReviewGapAddress, "position" | "oldRange" | "newRange" | "lineCount">,
+  shownLines: number,
+): ReviewGapReveal {
+  const shownCount = Math.min(shownLines, gap.lineCount);
+  const hiddenCount = gap.lineCount - shownCount;
+  const fromEnd = gap.position === "before";
+  const shownOffset = fromEnd ? hiddenCount : 0;
+  if (hiddenCount === 0) {
+    return { shownOffset, shownCount };
+  }
+
+  const hiddenRange = ([start, end]: ReviewLineRange): ReviewLineRange =>
+    fromEnd ? [start, end - shownCount] : [start + shownCount, end];
+  return {
+    shownOffset,
+    shownCount,
+    hidden: {
+      oldRange: hiddenRange(gap.oldRange),
+      newRange: hiddenRange(gap.newRange),
+      lineCount: hiddenCount,
+    },
+  };
+}
+
 /** Resolve one gap id against the current geometry, or undefined when it addresses nothing. */
 export function reviewGapAddress(
   source: ReviewGapSource,

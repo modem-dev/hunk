@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import stringWidth from "string-width";
 import { createPtyHarness, dragMouse, lineIndexOf, rightmostColumnOf, sleep } from "./harness";
@@ -380,6 +380,67 @@ describe("PTY layout", () => {
       );
 
       expect(collapsed).not.toContain("hiddenLine01");
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: a configured step (#802) reveals the lines beside the hunk first, the collapsed row
+  // counts what is left, and a used-up gap collapses back to the original row.
+  test("expand_step reveals a gap a few lines at a time from the hunk's edge", async () => {
+    const before = Array.from({ length: 40 }, (_, i) => `export const line${i + 1} = ${i + 1};\n`);
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: before.join(""),
+        after: before.with(19, "export const line20 = 2000;\n").join(""),
+      },
+    ]);
+    const configHome = harness.createIsolatedConfigHome();
+    mkdirSync(join(configHome, "hunk"), { recursive: true });
+    writeFileSync(join(configHome, "hunk", "config.toml"), "expand_step = 10\n");
+
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split"],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 60,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      await harness.ensureKeyboardIsLive(session);
+      await session.waitForText(/▸ 16 unchanged lines/, { timeout: 15_000 });
+
+      const stepped = await harness.pressAndWaitForSnapshot(session, "z", (text) =>
+        text.includes("▸ 6 unchanged lines"),
+      );
+      expect(stepped).toContain("line7 = 7;");
+      expect(stepped).not.toContain("line6 = 6;");
+      expect(lineIndexOf(stepped, "▸ 6 unchanged")).toBe(lineIndexOf(stepped, "line7 = 7;") - 1);
+
+      const whole = await harness.pressAndWaitForSnapshot(session, "z", (text) =>
+        text.includes("▾ Hide 16 unchanged lines"),
+      );
+      expect(whole).toContain("line1 = 1;");
+
+      const collapsed = await harness.pressAndWaitForSnapshot(session, "z", (text) =>
+        text.includes("▸ 16 unchanged lines"),
+      );
+      expect(collapsed).not.toContain("line15 = 15;");
+
+      // The rest of the file grows downwards, so its row stays below the revealed lines.
+      const trailing = await harness.clickAndWaitForSnapshot(
+        session,
+        /17 unchanged|rest of file/,
+        (text) => text.includes("▸ 7 unchanged lines"),
+      );
+      expect(lineIndexOf(trailing, "▸ 7 unchanged")).toBe(
+        lineIndexOf(trailing, "line33 = 33;") + 1,
+      );
+
+      session.sendKey(["shift", "z"]);
+      await session.waitForText(/▾ Hide 16 unchanged lines/, { timeout: 5_000 });
     } finally {
       session.close();
     }

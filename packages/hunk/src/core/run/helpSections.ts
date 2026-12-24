@@ -77,7 +77,10 @@ export const HELP_SECTIONS: readonly HelpSectionSpec[] = [
         description: "sidebar / theme selector",
       },
       { commandIds: ["hunk.view.toggleAgentNotes"], description: "toggle AI notes" },
-      { commandIds: ["hunk.review.toggleHunkGap"], description: "toggle unchanged context" },
+      {
+        commandIds: ["hunk.review.toggleHunkGap", "hunk.review.toggleWholeHunkGap"],
+        description: "toggle unchanged context / all of it",
+      },
       {
         commandIds: [
           "hunk.view.toggleLineNumbers",

@@ -34,7 +34,7 @@ import {
 } from "../../core/review/navigation";
 import {
   selectActiveStoredReviewNote,
-  selectExpandedGapIdsByFileKey,
+  selectExpandedGapsByFileKey,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
   selectThreadedStoredReviewNotes,
@@ -43,6 +43,7 @@ import {
 import { REVIEW_VIEWPORT_ANCHOR_REVEAL, reviewNoteAnchorLine } from "../../core/review/state";
 import type { ReviewNoteTarget } from "../../core/review/types";
 import type { ReviewStore } from "../../core/review/store";
+import type { ReviewExpandedGaps } from "../../core/review/expansion";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import type { ExtensionReviewPresentationScope } from "../../extension-api/types";
@@ -193,7 +194,7 @@ export interface TerminalReview {
   sharedStateRevision: number;
   /** The store's monotonic revision, reported to anyone ordering this review's publications. */
   stateRevision: number;
-  expandedGapsByFileId: Record<string, ReadonlySet<string>>;
+  expandedGapsByFileId: Record<string, ReviewExpandedGaps>;
   filter: string;
   draftNote: DraftReviewNote | null;
   liveCommentCount: number;
@@ -234,8 +235,8 @@ export interface TerminalReview {
   selectedHunk: DiffFile["metadata"]["hunks"][number] | undefined;
   selectedHunkIndex: number;
   sourceStatusByFileId: Record<string, FileSourceStatus>;
-  toggleGap: (fileId: string, gapKey: string) => void;
-  toggleSelectedHunkGap: () => void;
+  toggleGap: (fileId: string, gapKey: string, whole?: boolean) => void;
+  toggleSelectedHunkGap: (whole?: boolean) => void;
   visibleFiles: DiffFile[];
   /** Hunk indexes retained by the active extension presentation scope, keyed by runtime file id. */
   visibleHunkIndexesByFileId: ReadonlyMap<string, ReadonlySet<number>> | null;
@@ -308,6 +309,7 @@ export function useTerminalReview({
   presentationScope = null,
   sourceLabel = "",
   stmlEnabled = false,
+  expandStep = 0,
 }: {
   files: DiffFile[];
   /** Note-layer visibility the launch configuration resolved for this review. */
@@ -330,6 +332,8 @@ export function useTerminalReview({
   sourceLabel?: string;
   /** Allow STML bodies for live comments in this explicitly opted-in session. */
   stmlEnabled?: boolean;
+  /** Lines one gap activation reveals; zero reveals the whole gap. */
+  expandStep?: number;
   /** Host-owned extension projection applied after the user's canonical file filter. */
   presentationScope?: ExtensionReviewPresentationScope | null;
   /**
@@ -460,13 +464,11 @@ export function useTerminalReview({
   }, [fileByKey, state.draftNote]);
   const expandedGaps = state.expandedGaps;
   const expandedGapsByFileId = useMemo(() => {
-    const result: Record<string, ReadonlySet<string>> = {};
-    for (const [fileKey, gapIds] of Object.entries(
-      selectExpandedGapIdsByFileKey({ expandedGaps }),
-    )) {
+    const result: Record<string, ReviewExpandedGaps> = {};
+    for (const [fileKey, gaps] of Object.entries(selectExpandedGapsByFileKey({ expandedGaps }))) {
       const file = fileByKey.get(fileKey);
       if (file) {
-        result[file.id] = gapIds;
+        result[file.id] = gaps;
       }
     }
     return result;
@@ -1000,7 +1002,11 @@ export function useTerminalReview({
     const restorePoint = lineCursorBeforeExpandRef.current.get(restorePointKey) ?? null;
     const cursorBeforeToggle = lineCursorRef.current;
     if (toggled.expanded) {
-      if (cursorBeforeToggle) {
+      // A further step starts from a revealed row, which collapsing retires; keep the older point.
+      const insideGap =
+        cursorBeforeToggle?.fileId === toggled.fileId &&
+        cursorBeforeToggle.expandedGapKey === toggled.gapId;
+      if (cursorBeforeToggle && !(insideGap && restorePoint)) {
         lineCursorBeforeExpandRef.current.set(restorePointKey, cursorBeforeToggle);
       }
       pendingLineCursorRef.current = {
@@ -1016,16 +1022,17 @@ export function useTerminalReview({
     }
   }, []);
 
-  /** Toggle expansion of one collapsed gap the renderer addressed by file id. */
+  /** Toggle one gap the renderer addressed by file id, by the configured step unless `whole`. */
   const toggleGap = useCallback(
-    (fileId: string, gapKey: string) => recordGapToggle(host.toggleGap(fileId, gapKey)),
-    [host, recordGapToggle],
+    (fileId: string, gapKey: string, whole = false) =>
+      recordGapToggle(host.toggleGap(fileId, gapKey, whole ? 0 : expandStep)),
+    [expandStep, host, recordGapToggle],
   );
 
-  /** Toggle the collapsed gap the catalogued "toggle unchanged context" command reaches. */
+  /** Toggle the gap the catalogued "toggle unchanged context" commands reach. */
   const toggleSelectedHunkGap = useCallback(
-    () => recordGapToggle(host.toggleSelectedHunkGap()),
-    [host, recordGapToggle],
+    (whole = false) => recordGapToggle(host.toggleSelectedHunkGap({ whole, expandStep })),
+    [expandStep, host, recordGapToggle],
   );
 
   /** Resolve one session-daemon navigation request, landing line targets on measured rows. */
