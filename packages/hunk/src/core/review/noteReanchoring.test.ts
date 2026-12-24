@@ -100,6 +100,20 @@ describe("createReviewAnchorTracker", () => {
     expect(followTestLine(previous, next, 2, "new")).toBeUndefined();
   });
 
+  test("does not choose between adjacent copies when only one side has a landmark", () => {
+    const previous = createTestVersion([], ["a", "}", "b"]);
+
+    expect(
+      followTestLine(previous, createTestVersion([], ["a", "}", "}", "b edited"]), 2, "new"),
+    ).toBeUndefined();
+    expect(
+      followTestLine(previous, createTestVersion([], ["a edited", "}", "}", "b"]), 2, "new"),
+    ).toBeUndefined();
+    expect(
+      followTestLine(previous, createTestVersion([], ["x", "a", "}", "b edited"]), 2, "new"),
+    ).toBe(3);
+  });
+
   test("does not take a different unchanged line with the same text for the noted one", () => {
     const base = withTestEdits({ 10: ["return;"], 30: ["return;"] });
     const previous = createTestVersion(base, withTestEdits({ 11: ["edited"] }, base));

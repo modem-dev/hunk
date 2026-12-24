@@ -129,6 +129,28 @@ function createSideTracker(previous: ShownLines, next: ShownLines, sameOldSide: 
     return true;
   };
 
+  /**
+   * Return whether the range's text repeats next to it as often after moving as before.
+   *
+   * With a landmark on one side only, a copy inserted on the other side could be the original:
+   * `a }` becoming `a } }` does not say which bracket is new.
+   */
+  const sameRepeats = (start: number, end: number, offset: number, direction: 1 | -1) => {
+    const length = end - start + 1;
+    const countRepeats = (shown: ShownLines, from: number) => {
+      let copies = 0;
+      for (;;) {
+        const base = from + direction * length * (copies + 1);
+        for (let index = 0; index < length; index += 1) {
+          const line = shown.get(base + index);
+          if (!line || line.text !== previous.get(start + index)?.text) return copies;
+        }
+        copies += 1;
+      }
+    };
+    return countRepeats(previous, start) === countRepeats(next, start + offset);
+  };
+
   return ([start, end]: ReviewLineRange): number | undefined => {
     const offsets = new Set<number>();
 
@@ -136,13 +158,15 @@ function createSideTracker(previous: ShownLines, next: ShownLines, sameOldSide: 
     for (let line = start; previous.has(line); line += 1) {
       const offset = landmarkOffset(line);
       if (offset === undefined) continue;
-      if (unchanged(start, Math.max(end, line), offset)) offsets.add(offset);
+      const settled = line <= end || sameRepeats(start, end, offset, -1);
+      if (settled && unchanged(start, Math.max(end, line), offset)) offsets.add(offset);
       break;
     }
     for (let line = end; previous.has(line); line -= 1) {
       const offset = landmarkOffset(line);
       if (offset === undefined) continue;
-      if (unchanged(Math.min(start, line), end, offset)) offsets.add(offset);
+      const settled = line >= start || sameRepeats(start, end, offset, 1);
+      if (settled && unchanged(Math.min(start, line), end, offset)) offsets.add(offset);
       break;
     }
 
