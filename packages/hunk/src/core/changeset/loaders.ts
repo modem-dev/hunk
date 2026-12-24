@@ -186,13 +186,18 @@ async function readFilePair(leftPath: string, rightPath: string) {
   const leftText = decoder.decode(left);
   const rightText = decoder.decode(right);
   const isLossy = leftText.includes("\ufffd") && rightText.includes("\ufffd");
+  // The compared bytes leave out a shared mark too, so they line up with the shown text.
+  const markLength = !keepMark && hasByteOrderMark(left!) ? 3 : 0;
 
   return {
     leftText,
     rightText,
     // Latin-1 maps every byte to its own character, and a newline byte always decodes to a newline.
     compare: isLossy
-      ? { oldText: left!.toString("latin1"), newText: right!.toString("latin1") }
+      ? {
+          oldText: left!.toString("latin1", markLength),
+          newText: right!.toString("latin1", markLength),
+        }
       : undefined,
   };
 }

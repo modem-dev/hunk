@@ -388,6 +388,14 @@ describe("loadAppBootstrap", () => {
     const sharedMark = await compare([...mark, ...ascii], [...mark, ...ascii, 0x78, 0x0a]);
     expect(sharedMark.stats).toEqual({ additions: 1, deletions: 0 });
     expect(sharedMark.metadata.additionLines).toEqual(["same\n", "x\n"]);
+
+    // A shared mark stays out of the byte comparison too, so inserting a first line is one change.
+    const invalid = [0xe9, 0x0a];
+    const insertedFirst = await compare(
+      [...mark, ...ascii, ...invalid],
+      [...mark, 0x78, 0x0a, ...ascii, ...invalid],
+    );
+    expect(insertedFirst.stats).toEqual({ additions: 1, deletions: 0 });
   });
 
   test("loads file-pair diffs and agent context", async () => {
