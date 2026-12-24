@@ -95,6 +95,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
       const key = JSON.stringify({
         author: annotation.author,
         id: annotation.id,
+        markup: annotation.markup,
         newRange: annotation.newRange,
         oldRange: annotation.oldRange,
         rationale: annotation.rationale,

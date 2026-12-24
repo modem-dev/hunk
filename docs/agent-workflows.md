@@ -117,7 +117,7 @@ hunk session comment edit --repo . <comment-id> --summary "Tighten this sentence
 hunk session comment edit --repo . <comment-id> --rationale ""   # clears the rationale
 ```
 
-It cannot move a comment to another line; remove the comment and add a new one for that.
+It cannot move a comment to another line. Add a new comment there, then remove the old one if it has no replies; a comment with replies cannot be removed.
 
 For comment cleanup and inspection, use:
 

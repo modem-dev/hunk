@@ -68,7 +68,7 @@ hunk session comment add --repo . --reply-to user:123 --summary "Addressed in th
 hunk session comment edit --repo . <comment-id> --summary "Tighten this sentence"
 ```
 
-It accepts `--summary`, `--rationale`, `--author`, and `--markup`. An empty value clears any of them except `--summary`. To move a comment to another line, remove it and add a new one.
+It accepts `--summary`, `--rationale`, `--author`, and `--markup`. An empty value clears any of them except `--summary`. To move a comment to another line, add a new one there, then remove the old one if it has no replies. A comment with replies cannot be removed.
 
 ## Hand your notes to the agent
 
