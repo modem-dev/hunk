@@ -5,6 +5,7 @@ import { testRender } from "@opentui/react/test-utils";
 import { act, useState } from "react";
 import { THEMES } from "../../../core/theme/appTheme";
 import { storedNoteToUserNote } from "../../lib/reviewNoteMapping";
+import { createTestDiffFile } from "../../../../../../test/helpers/diff-helpers";
 import { capturedTestColorToHex } from "../../../../../../test/helpers/test-color-helpers";
 import { resolveTheme } from "../../themes";
 import {
@@ -143,6 +144,54 @@ test.each(["github-dark-default", "github-light-default"])(
     expect(revealed.rows[0]).toContain("╭─ ● ");
     // Everything under the title, including the bottom border's position, is unchanged.
     expect(revealed.rows.slice(1)).toEqual(plain.rows.slice(1));
+  },
+);
+
+test.each([
+  ["threaded", { noteId: "note", depth: 0 }, () => {}, "src/review/a-long-path.ts", 1234],
+  ["unthreaded", undefined, undefined, "a.ts", 42],
+] as const)(
+  "AgentInlineNote keeps the line range of a marked %s note at the minimum card width",
+  async (_kind, thread, onClose, path, line) => {
+    const file = createTestDiffFile({ after: "b\n", before: "a\n", id: "note-file", path });
+
+    /** Capture one card's title row at the narrowest supported card width. */
+    async function captureTestTitle(marks: { active?: boolean; revealed?: boolean }) {
+      const setup = await testRender(
+        <AgentInlineNote
+          annotation={{ newRange: [line, line], summary: "Jump target" }}
+          anchorSide="new"
+          file={file}
+          layout="unified"
+          onClose={onClose}
+          theme={theme}
+          thread={thread}
+          width={28}
+          {...marks}
+        />,
+        { width: 29, height: 6 },
+      );
+      try {
+        await act(async () => {
+          await setup.renderOnce();
+        });
+        return setup.captureCharFrame().split("\n")[0] ?? "";
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    }
+
+    const plain = await captureTestTitle({});
+    expect(plain).toContain(` R${line} `);
+
+    for (const marks of [{ revealed: true }, { active: true }]) {
+      const marked = await captureTestTitle(marks);
+      expect(marked).toContain("╭─ ● ");
+      expect(marked).toContain(` R${line} `);
+      expect(marked.trimEnd()).toHaveLength(plain.trimEnd().length);
+    }
   },
 );
 

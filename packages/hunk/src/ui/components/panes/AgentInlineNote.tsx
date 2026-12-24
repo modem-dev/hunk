@@ -266,9 +266,10 @@ export function AgentInlineNote({
   }, [draft]);
 
   const rangeLabel = annotationRangeLabel(annotation, file);
-  const locationTitle = `${inlineNoteTitle(annotation, noteIndex, noteCount)} - ${rangeLabel}`;
-  const titleText =
-    !draft && thread ? `${threadedInlineNoteTitle(annotation)} · ${rangeLabel}` : locationTitle;
+  const [titleLead, titleLocation] =
+    !draft && thread
+      ? [threadedInlineNoteTitle(annotation), ` · ${rangeLabel}`]
+      : [inlineNoteTitle(annotation, noteIndex, noteCount), ` - ${rangeLabel}`];
   const { boxWidth, boxLeft, contentWidth } = agentNoteBoxLayout({
     anchorSide,
     layout,
@@ -367,9 +368,17 @@ export function AgentInlineNote({
   // Built-in themes derive `noteBorder` from `accent`, so an accent border would mark nothing.
   const savedBorderColor = marked ? theme.noteTitleText : theme.noteBorder;
   const savedTitleBudget = Math.max(0, boxWidth - 4 - closeGapWidth - closeWidth);
+  // The marker takes its cells from the author or path, never from the line range at the end.
+  const titleMarker = marked ? "● " : "";
+  const titleMarkerWidth = measureTextWidth(titleMarker);
   const savedTitleText = (() => {
     if (!thread || !file) {
-      return fitText(` ${titleText} `, savedTitleBudget);
+      const overflowWidth =
+        measureTextWidth(` ${titleMarker}${titleLead}${titleLocation} `) - savedTitleBudget;
+      const leadBudget =
+        measureTextWidth(titleLead) - Math.min(titleMarkerWidth, Math.max(0, overflowWidth));
+      const fittedLead = fitText(titleLead, leadBudget, "…");
+      return fitText(` ${titleMarker}${fittedLead}${titleLocation} `, savedTitleBudget);
     }
 
     const author = threadedInlineNoteTitle(annotation);
@@ -384,7 +393,7 @@ export function AgentInlineNote({
       measureTextWidth(range),
       Math.max(3, Math.floor(contentBudget * 0.4)),
     );
-    const remainingBeforeRange = Math.max(0, contentBudget - rangeBudget);
+    const remainingBeforeRange = Math.max(0, contentBudget - rangeBudget - titleMarkerWidth);
     const pathBudget = Math.min(
       measureTextWidth(path),
       Math.max(6, Math.floor(remainingBeforeRange * 0.55)),
@@ -393,12 +402,9 @@ export function AgentInlineNote({
     const fittedAuthor = fitText(author, authorBudget, "…");
     const fittedPath = fitTrailingText(path, pathBudget);
     const fittedRange = fitText(range, rangeBudget, "…");
-    return ` ${fittedAuthor} · ${fittedPath} ${fittedRange} `;
+    return ` ${titleMarker}${fittedAuthor} · ${fittedPath} ${fittedRange} `;
   })();
-  const displayedSavedTitleText = marked
-    ? fitText(` ● ${savedTitleText.trim()} `, savedTitleBudget)
-    : savedTitleText;
-  const savedTitleWidth = measureTextWidth(displayedSavedTitleText);
+  const savedTitleWidth = measureTextWidth(savedTitleText);
   const savedTopBorderSuffixWidth = Math.max(
     0,
     boxWidth - 3 - savedTitleWidth - closeGapWidth - closeWidth,
@@ -528,7 +534,7 @@ export function AgentInlineNote({
 
   if (draft) {
     const draftVisibleLineCount = draftVisibleRows;
-    const draftTitleText = fitText(` ${titleText} `, Math.max(0, boxWidth - 4));
+    const draftTitleText = fitText(` ${titleLead}${titleLocation} `, Math.max(0, boxWidth - 4));
     const draftTopBorderSuffix = `${"─".repeat(Math.max(0, boxWidth - 3 - draftTitleText.length))}${rangeGuideConnection ? "┬" : "╮"}`;
     const draftActionItems: BorderActionItem[] = [
       {
@@ -845,7 +851,7 @@ export function AgentInlineNote({
                 ╭─
               </span>
               <span fg={theme.noteTitleText} bg={theme.panel}>
-                {displayedSavedTitleText}
+                {savedTitleText}
               </span>
               <span fg={savedBorderColor} bg={theme.panel}>
                 {"─".repeat(savedTopBorderSuffixWidth)}
