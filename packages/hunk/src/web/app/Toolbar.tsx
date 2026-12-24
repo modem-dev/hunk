@@ -150,7 +150,7 @@ export function Toolbar(props: ToolbarProps) {
         {props.filterField}
         <span className="toolbar-separator" aria-hidden="true" />
         <div
-          className="segmented icon-segmented"
+          className="segmented icon-segmented toolbar-layout"
           role="radiogroup"
           aria-label="Layout"
           onKeyDown={onLayoutKeyDown}

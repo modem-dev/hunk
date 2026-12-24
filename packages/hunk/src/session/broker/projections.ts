@@ -1,3 +1,4 @@
+import { findFileByPath } from "../../core/changeset/diffPaths";
 import type {
   HunkSessionRegistration,
   HunkSessionSnapshot,
@@ -15,26 +16,15 @@ export interface HunkSessionEntryLike {
   snapshot: HunkSessionSnapshot;
 }
 
-function findSelectedFile(session: ListedSession) {
+/** Match the live snapshot's file selection by id, then by path. */
+function findSelectedFile<File extends SessionFileSummary>(
+  files: readonly File[],
+  { selectedFileId, selectedFilePath }: HunkSessionSnapshot["state"],
+): File | null {
   return (
-    session.files.find(
-      (file) =>
-        file.id === session.snapshot.state.selectedFileId ||
-        file.path === session.snapshot.state.selectedFilePath ||
-        file.previousPath === session.snapshot.state.selectedFilePath,
-    ) ?? null
-  );
-}
-
-/** Match one review-export file against the live snapshot's current file selection. */
-function findSelectedReviewFile(entry: HunkSessionEntryLike) {
-  return (
-    entry.registration.info.files.find(
-      (file) =>
-        file.id === entry.snapshot.state.selectedFileId ||
-        file.path === entry.snapshot.state.selectedFilePath ||
-        file.previousPath === entry.snapshot.state.selectedFilePath,
-    ) ?? null
+    files.find((file) => file.id === selectedFileId) ??
+    (selectedFilePath === undefined ? undefined : findFileByPath(files, selectedFilePath)) ??
+    null
   );
 }
 
@@ -85,7 +75,7 @@ export function buildListedHunkSession(entry: HunkSessionEntryLike): ListedSessi
 
 /** Project the focused file and hunk for one Hunk session. */
 export function buildSelectedHunkSessionContext(session: ListedSession): SelectedSessionContext {
-  const selectedFile = findSelectedFile(session);
+  const selectedFile = findSelectedFile(session.files, session.snapshot.state);
 
   return {
     sessionId: session.sessionId,
@@ -115,7 +105,7 @@ export function buildHunkSessionReview(
   entry: HunkSessionEntryLike,
   options: { includePatch?: boolean; includeNotes?: boolean } = {},
 ): SessionReview {
-  const selectedFile = findSelectedReviewFile(entry);
+  const selectedFile = findSelectedFile(entry.registration.info.files, entry.snapshot.state);
   const includePatch = options.includePatch ?? false;
 
   return {

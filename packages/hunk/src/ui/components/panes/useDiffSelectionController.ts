@@ -18,7 +18,7 @@ import type { ReviewNoteTarget } from "../../../core/review/types";
 import { resolveSplitPaneWidths } from "../../diff/codeColumns";
 import { isNestedRowMouseAction } from "../../diff/rowMouseActions";
 import { contextLineStableKeySides } from "../../diff/reviewRenderPlan";
-import type { LineCursor, LineCursorBoundsLookup } from "../../lib/lineCursors";
+import type { LineCursor, LineCursorBoundsLookup, LineCursorList } from "../../lib/lineCursors";
 import { setMouseCapture } from "../../lib/mouseCapture";
 import {
   buildCopySelectedRowKeys,
@@ -61,7 +61,7 @@ interface UseDiffSelectionControllerOptions {
   effectiveScrollTop: number;
   height?: number;
   lineCursorBoundsOf: LineCursorBoundsLookup;
-  lineCursors: LineCursor[];
+  lineCursors: LineCursorList;
   onCopyFeedback?: (text: string) => void;
   onCopySelectionText?: (text: string) => void | boolean;
   onStartUserNoteAtHunk?: (fileId: string, hunkIndex: number, target?: ReviewNoteTarget) => void;
@@ -298,20 +298,21 @@ export function useDiffSelectionController({
     (delta: number) => {
       const keyboardSelection = keyboardSelectionRef.current;
       if (!keyboardSelection || !onViewportLineCursorChange) return false;
-      const candidates = lineCursors.flatMap((cursor) => {
-        if (cursor.target.side === keyboardSelection.side) return [cursor];
-        const contextSides = contextLineStableKeySides(cursor.stableKey);
-        return keyboardSelection.side === "old" && contextSides
-          ? [{ ...cursor, target: { side: "old" as const, line: contextSides.oldLine } }]
-          : [];
-      });
-      const currentIndex = candidates.findIndex(
-        (cursor) =>
-          cursor.fileId === keyboardSelection.focus.fileId &&
-          cursor.stableKey === keyboardSelection.focus.stableKey,
+      const candidates = lineCursors.mapFiles((fileCursors) =>
+        fileCursors.flatMap((cursor) => {
+          if (cursor.target.side === keyboardSelection.side) return [cursor];
+          const contextSides = contextLineStableKeySides(cursor.stableKey);
+          return keyboardSelection.side === "old" && contextSides
+            ? [{ ...cursor, target: { side: "old" as const, line: contextSides.oldLine } }]
+            : [];
+        }),
       );
+      const { fileId, stableKey } = keyboardSelection.focus;
+      const currentIndex = candidates
+        .inFile(fileId)
+        .findIndex((cursor) => cursor.stableKey === stableKey);
       if (currentIndex < 0) return false;
-      const next = candidates[Math.min(candidates.length - 1, Math.max(0, currentIndex + delta))];
+      const next = candidates.step(fileId, currentIndex, delta);
       if (!next) return true;
       commitKeyboardSelectionFocus(next);
       onViewportLineCursorChange(next);

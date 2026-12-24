@@ -86,6 +86,27 @@ describe("hunk session projections", () => {
     );
   });
 
+  test("reports the selected file, not a copy made from it", () => {
+    const source = createTestSessionRegistration().info.files[0]!;
+    const copy = {
+      ...source,
+      id: "copy",
+      path: "src/a-copy.ts",
+      previousPath: source.path,
+    };
+    const entry = {
+      registration: createTestSessionRegistration({ info: { files: [copy, source] } }),
+      snapshot: createTestSessionSnapshot({
+        selectedFileId: source.id,
+        selectedFilePath: source.path,
+      }),
+    };
+
+    const context = buildSelectedHunkSessionContext(buildListedHunkSession(entry));
+    expect(context.selectedFile?.path).toBe(source.path);
+    expect(buildHunkSessionReview(entry).selectedFile?.path).toBe(source.path);
+  });
+
   test("buildHunkSessionReview strips patch text by default and includes it on demand", () => {
     const entry = createEntry();
 

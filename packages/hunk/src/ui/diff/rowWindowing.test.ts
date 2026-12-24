@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TEST_SECTION_IDENTITIES } from "../../../../../test/helpers/file-section-helpers";
 import type { DiffSectionGeometry } from "./diffSectionGeometry";
 import type { PlannedReviewRow } from "./reviewRenderPlan";
 import { resolveVisiblePlannedRowWindow, resolveVisibleRowIndexWindow } from "./rowWindowing";
@@ -34,6 +35,7 @@ function createTestSectionGeometry(
   }));
 
   return {
+    ...TEST_SECTION_IDENTITIES,
     bodyHeight,
     hunkAnchorRows: new Map(),
     hunkBounds: new Map(),

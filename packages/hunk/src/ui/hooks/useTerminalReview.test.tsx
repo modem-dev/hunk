@@ -12,8 +12,12 @@ import {
   createTestSourceFetcher,
   lines,
 } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestLineCursorList,
+  createTestReviewVerticalStops,
+} from "../../../../../test/helpers/file-section-helpers";
 import { measureDiffSectionGeometry } from "../diff/diffSectionGeometry";
-import { buildLineCursors, type LineCursor } from "../lib/lineCursors";
+import { buildLineCursors } from "../lib/lineCursors";
 import type { ReviewVerticalStop } from "../lib/reviewVerticalStops";
 import { resolveTheme } from "../themes";
 import { createTestStoredNote } from "../../../../../test/helpers/review-store-helpers";
@@ -191,17 +195,26 @@ function TerminalReviewHarness({
   presentationScope?: ExtensionReviewPresentationScope | null;
 }) {
   const [files, setFiles] = useState(initialFiles);
-  const [lineCursors, setLineCursors] = useState<LineCursor[]>(() =>
-    (reviewVerticalStops ?? []).flatMap((stop) => (stop.kind === "line" ? [stop.cursor] : [])),
+  const [lineCursors, setLineCursors] = useState(() =>
+    createTestLineCursorList(
+      (reviewVerticalStops ?? []).flatMap((stop) => (stop.kind === "line" ? [stop.cursor] : [])),
+    ),
+  );
+  const noteVerticalStops = useMemo(
+    () => reviewVerticalStops && createTestReviewVerticalStops(reviewVerticalStops),
+    [reviewVerticalStops],
   );
   const lineOnlyVerticalStops = useMemo(
-    () => lineCursors.map((cursor) => ({ kind: "line" as const, cursor })),
+    () =>
+      createTestReviewVerticalStops(
+        [...lineCursors].map((cursor) => ({ kind: "line" as const, cursor })),
+      ),
     [lineCursors],
   );
   const controller = useTerminalReview({
     files,
     lineCursors,
-    reviewVerticalStops: reviewVerticalStops ?? lineOnlyVerticalStops,
+    reviewVerticalStops: noteVerticalStops ?? lineOnlyVerticalStops,
     noteGeometry,
     stmlEnabled,
     presentationScope,
@@ -2210,8 +2223,9 @@ describe("useTerminalReview", () => {
         ),
       ],
     );
-    const first = expectValue(cursors[0]);
-    const second = expectValue(cursors[1]);
+    const [firstCursor, secondCursor] = cursors;
+    const first = expectValue(firstCursor);
+    const second = expectValue(secondCursor);
     const reviewVerticalStops: ReviewVerticalStop[] = [
       { kind: "line", cursor: first },
       {
@@ -2292,6 +2306,99 @@ describe("useTerminalReview", () => {
     }
   });
 
+  test("deleting an active reply selects its parent and deleting a root note selects the line directly above it", async () => {
+    const file = createAlphaFile();
+    const cursors = buildLineCursors(
+      [file],
+      [
+        measureDiffSectionGeometry(
+          file,
+          "unified",
+          true,
+          resolveTheme("github-dark-default", null),
+        ),
+      ],
+    );
+    const [firstCursor, secondCursor, thirdCursor] = cursors;
+    const first = expectValue(firstCursor);
+    const second = expectValue(secondCursor);
+    const third = expectValue(thirdCursor);
+    const reviewVerticalStops: ReviewVerticalStop[] = [
+      { kind: "line", cursor: first },
+      { kind: "line", cursor: second },
+      {
+        kind: "note",
+        fileId: file.id,
+        hunkIndex: second.hunkIndex,
+        noteId: "user:root",
+        stableKey: "inline-note:user:root",
+      },
+      {
+        kind: "note",
+        fileId: file.id,
+        hunkIndex: second.hunkIndex,
+        noteId: "user:reply",
+        stableKey: "inline-note:user:reply",
+      },
+      { kind: "line", cursor: third },
+    ];
+    const { controllerRef, setup } = await renderTerminalReview([file], {
+      publishLineCursors: false,
+      reviewVerticalStops,
+    });
+
+    try {
+      await flush(setup);
+      const controller = expectValue(controllerRef.current);
+      const fileKey = expectValue(controller.store.getSnapshot().document.files[0]).key;
+      await act(async () => {
+        controller.store.dispatch({
+          type: "notes/add-user",
+          note: createTestStoredNote({
+            id: "user:root",
+            fileKey,
+            source: "user",
+            line: second.target.line,
+          }),
+        });
+        controller.store.dispatch({
+          type: "notes/add-user",
+          note: createTestStoredNote({
+            id: "user:reply",
+            fileKey,
+            parentId: "user:root",
+            source: "user",
+            line: second.target.line,
+          }),
+        });
+      });
+      await flush(setup);
+
+      await act(async () => expectValue(controllerRef.current).activateNote("user:reply"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe(
+        "user:reply",
+      );
+      expect(expectValue(controllerRef.current).lineCursor).toBeNull();
+
+      await act(async () => expectValue(controllerRef.current).removeUserNote("user:reply"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe("user:root");
+      expect(expectValue(controllerRef.current).lineCursor).toBeNull();
+
+      await act(async () => expectValue(controllerRef.current).removeUserNote("user:root"));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBeNull();
+      expect(expectValue(controllerRef.current).lineCursor).toEqual(second);
+
+      await act(async () => expectValue(controllerRef.current).moveLineCursor(1));
+      await flush(setup);
+      expect(expectValue(controllerRef.current).lineCursor).toEqual(third);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("requests a reveal every time the current line moves", async () => {
     const { controllerRef, setup } = await renderTerminalReview([createTwoHunkFile()]);
 
@@ -2317,21 +2424,23 @@ describe("useTerminalReview", () => {
 
   test("moves several rendered lines with one reveal request", async () => {
     const file = createTwoHunkFile();
-    const expectedCursors = buildLineCursors(
-      [file],
-      [
-        measureDiffSectionGeometry(
-          file,
-          "unified",
-          true,
-          resolveTheme("github-dark-default", null),
-          [],
-          0,
-          true,
-          false,
-        ),
-      ],
-    );
+    const expectedCursors = [
+      ...buildLineCursors(
+        [file],
+        [
+          measureDiffSectionGeometry(
+            file,
+            "unified",
+            true,
+            resolveTheme("github-dark-default", null),
+            [],
+            0,
+            true,
+            false,
+          ),
+        ],
+      ),
+    ];
     const { controllerRef, setup } = await renderTerminalReview([file]);
 
     try {

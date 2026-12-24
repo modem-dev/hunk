@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { compileBytecodeArgs } from "../../scripts/build/compile-bytecode";
 import { productionDefineArgs } from "../../scripts/build/production-define";
 
 const root = mkdtempSync(join(tmpdir(), "hunk-compiled-production-react-"));
@@ -25,6 +26,7 @@ beforeAll(() => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      ...compileBytecodeArgs(),
       ...productionDefineArgs(),
       join(import.meta.dir, "fixtures", "compiled-production-react.tsx"),
       "--outfile",

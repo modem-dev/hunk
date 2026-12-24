@@ -360,13 +360,13 @@ describe("PTY layout", () => {
         timeout: 15_000,
       });
 
-      expect(initial).toContain("▾ 1 unchanged line");
+      expect(initial).toContain("▸ 1 unchanged line");
       expect(initial).not.toContain("hiddenLine01");
 
       const expanded = await harness.pressAndWaitForSnapshot(
         session,
         "z",
-        (text) => text.includes("Hide 1 unchanged line") && text.includes("hiddenLine01"),
+        (text) => text.includes("▾ Hide 1 unchanged line") && text.includes("hiddenLine01"),
         5_000,
       );
 
@@ -375,7 +375,7 @@ describe("PTY layout", () => {
       const collapsed = await harness.pressAndWaitForSnapshot(
         session,
         "z",
-        (text) => text.includes("▾ 1 unchanged line") && !text.includes("hiddenLine01"),
+        (text) => text.includes("▸ 1 unchanged line") && !text.includes("hiddenLine01"),
         5_000,
       );
 
@@ -623,7 +623,10 @@ export default function (hunk) {
       await session.type("X");
       const closed = await harness.waitForSnapshot(
         session,
-        (text) => !text.includes("WIDTH PROBE") && /alpha = 1;.*alpha = 2;/.test(text),
+        (text) =>
+          !text.includes("WIDTH PROBE") &&
+          /alpha = 1;.*alpha = 2;/.test(text) &&
+          sidebarDividerColumn(text) > 0,
         5_000,
       );
       expect(sidebarDividerColumn(closed)).toBeGreaterThan(0);

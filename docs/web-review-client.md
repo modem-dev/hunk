@@ -154,7 +154,8 @@ never by filesystem path, so a traversal attempt has nothing to traverse to.
 Headers:
 
 - Every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`,
-  `x-frame-options: DENY`, `cross-origin-resource-policy: same-origin`. No CORS headers.
+  `x-frame-options: DENY`, `cross-origin-resource-policy: same-origin`. No CORS headers. One
+  exception: see `HUNK_REVIEW_FRAME_ORIGINS` below.
 - Document: the page CSP below, `cache-control: no-store`,
   `cross-origin-opener-policy: same-origin`, and `content-type: text/html; charset=utf-8`.
 - Assets: `cache-control: public, max-age=31536000, immutable` (names carry a content hash),
@@ -183,7 +184,12 @@ connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'; frame-an
 | `img-src blob:`                    | Image previews only: the page reads a file's bytes through the verified resource path, sniffs the type, and shows a `blob:` URL it minted through `<img>`. No remote, `data:`, or same-origin images; blobs are raster types only, never SVG.                                           |
 | `base-uri 'none'`                  | No `<base>` can redirect the absolute asset paths.                                                                                                                                                                                                                                      |
 | `form-action 'none'`               | The page submits no forms.                                                                                                                                                                                                                                                              |
-| `frame-ancestors 'none'`           | The page cannot be framed (with `x-frame-options: DENY` for older engines).                                                                                                                                                                                                             |
+| `frame-ancestors 'none'`           | The page cannot be framed by default (with `x-frame-options: DENY` for older engines).                                                                                                                                                                                                  |
+
+`HUNK_REVIEW_FRAME_ORIGINS` relaxes only the last row, and only for the document: a daemon started
+with it names those loopback origins in `frame-ancestors` and leaves out `x-frame-options`, which
+cannot name an origin. Assets and API responses stay locked. A malformed value locks framing and is
+reported on the daemon's stderr; `--web` and `hunk daemon restart` refuse it before they start one.
 
 Not needed and therefore absent: `'wasm-unsafe-eval'` (the build stubs `shiki/wasm`, see below),
 `worker-src` (highlighting runs on the main thread), any image source but `blob:` (Trees icons

@@ -88,12 +88,17 @@ import {
   lineCursorAt,
   resolveLineCursor,
   type LineCursor,
+  type LineCursorList,
 } from "../lib/lineCursors";
 import {
   EMPTY_REVIEW_VERTICAL_STOPS,
+  findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
   findNextReviewVerticalStop,
+  findReviewNoteStop,
+  retainReviewNoteStops,
   type ReviewVerticalStop,
+  type ReviewVerticalStops,
 } from "../lib/reviewVerticalStops";
 import { agentNoteMarkupWidth } from "../lib/agentNoteGeometry";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
@@ -311,9 +316,9 @@ export function useTerminalReview({
    * Navigable lines in rendered order, published by the pane that measures the review stream.
    * Headless callers get none, which leaves `j` and `k` scrolling the viewport.
    */
-  lineCursors?: LineCursor[];
+  lineCursors?: LineCursorList;
   /** Mixed rendered line and semantic-note stops used by vertical keyboard movement. */
-  reviewVerticalStops?: ReviewVerticalStop[];
+  reviewVerticalStops?: ReviewVerticalStops;
   /**
    * Identity of the review's input as a whole.
    *
@@ -708,16 +713,14 @@ export function useTerminalReview({
     const pending = pendingLineCursorRef.current;
     if (pending?.kind === "reveal") {
       const alreadyStopped = new Set(
-        previousCursors
-          .filter((cursor) => cursor.fileId === pending.fileId)
-          .map((cursor) => cursor.stableKey),
+        previousCursors.inFile(pending.fileId).map((cursor) => cursor.stableKey),
       );
-      const firstRevealed = lineCursors.find(
-        (cursor) =>
-          cursor.fileId === pending.fileId &&
-          cursor.expandedGapKey === pending.gapKey &&
-          !alreadyStopped.has(cursor.stableKey),
-      );
+      const firstRevealed = lineCursors
+        .inFile(pending.fileId)
+        .find(
+          (cursor) =>
+            cursor.expandedGapKey === pending.gapKey && !alreadyStopped.has(cursor.stableKey),
+        );
       if (firstRevealed) {
         pendingLineCursorRef.current = null;
         revealLineCursor(firstRevealed);
@@ -773,21 +776,32 @@ export function useTerminalReview({
     [applyLineCursor, keyByFileId, runIntent],
   );
 
-  // Read stops through a ref so this callback stays stable across reloads. Closures from one
-  // render share its scope, so a callback rebuilt when stops change would retain the render that
-  // rebuilt `resolveCommentRequest` for new files, and through it every earlier review generation.
+  // Keep navigation on the latest measurement, but retain any pruning from a deletion until
+  // DiffPane publishes new stops. Ordinary cursor moves keep the geometry's indexed list.
+  const measuredVerticalStopsRef = useRef(reviewVerticalStops);
   const reviewVerticalStopsRef = useRef(reviewVerticalStops);
-  reviewVerticalStopsRef.current = reviewVerticalStops;
+  if (measuredVerticalStopsRef.current !== reviewVerticalStops) {
+    measuredVerticalStopsRef.current = reviewVerticalStops;
+    reviewVerticalStopsRef.current = reviewVerticalStops;
+  }
+
+  /** Retire deleted note stops before the renderer publishes the next measurement. */
+  const pruneDeletedReviewVerticalStops = useCallback(() => {
+    const { liveNotes, userNotes } = store.getSnapshot();
+    const remainingIds = new Set<string>();
+    for (const { note } of liveNotes) remainingIds.add(note.id);
+    for (const { note } of userNotes) remainingIds.add(note.id);
+    reviewVerticalStopsRef.current = retainReviewNoteStops(
+      reviewVerticalStopsRef.current,
+      (noteId) => remainingIds.has(noteId),
+    );
+  }, [store]);
 
   /** Read the exact rendered stop that currently owns keyboard focus. */
   const currentReviewVerticalStop = useCallback((): ReviewVerticalStop | null => {
     const activeNoteId = selectActiveStoredReviewNote(store.getSnapshot())?.note.id;
     if (activeNoteId) {
-      return (
-        reviewVerticalStopsRef.current.find(
-          (stop) => stop.kind === "note" && stop.noteId === activeNoteId,
-        ) ?? null
-      );
+      return findReviewNoteStop(reviewVerticalStopsRef.current, activeNoteId) ?? null;
     }
     return lineCursorRef.current ? { kind: "line", cursor: lineCursorRef.current } : null;
   }, [store]);
@@ -842,7 +856,7 @@ export function useTerminalReview({
   const moveLineCursor = useCallback(
     (delta: number) => {
       const next = findNextReviewVerticalStop(
-        reviewVerticalStops,
+        reviewVerticalStopsRef.current,
         currentReviewVerticalStop(),
         delta,
       );
@@ -850,16 +864,20 @@ export function useTerminalReview({
       if (next.kind === "line") revealLineCursor(next.cursor);
       else focusReviewNoteStop(next);
     },
-    [currentReviewVerticalStop, focusReviewNoteStop, reviewVerticalStops, revealLineCursor],
+    [currentReviewVerticalStop, focusReviewNoteStop, revealLineCursor],
   );
 
   /** Move only through note cards, using the active presentation's visual order. */
   const moveNoteCursor = useCallback(
     (delta: number) => {
-      const next = findNextReviewNoteStop(reviewVerticalStops, currentReviewVerticalStop(), delta);
+      const next = findNextReviewNoteStop(
+        reviewVerticalStopsRef.current,
+        currentReviewVerticalStop(),
+        delta,
+      );
       if (next) focusReviewNoteStop(next);
     },
-    [currentReviewVerticalStop, focusReviewNoteStop, reviewVerticalStops],
+    [currentReviewVerticalStop, focusReviewNoteStop],
   );
 
   // `revealLine` is handed to surfaces that hold it across commits — a memoized
@@ -904,13 +922,22 @@ export function useTerminalReview({
         reveal: target.reveal,
         ...(target.activeNoteId ? { activeNoteId: target.activeNoteId } : {}),
       });
+      // A step in the same input chunk cannot wait for the reconciliation effect.
+      // A clamped jump still reveals its hunk but must keep a cursor already there.
+      const fileId = fileByKey.get(target.fileKey)?.id;
+      const cursor = lineCursorRef.current;
+      if (target.activeNoteId) {
+        applyLineCursor(null);
+      } else if (cursor?.fileId !== fileId || cursor?.hunkIndex !== target.hunkIndex) {
+        applyLineCursor(firstLineCursorInHunk(lineCursorsRef.current, fileId, target.hunkIndex));
+      }
       return {
         type: "selection/changed" as const,
         fileKey: target.fileKey,
         hunkIndex: target.hunkIndex,
       };
     },
-    [host, projectedNavigation, runIntent, store],
+    [applyLineCursor, fileByKey, host, projectedNavigation, runIntent, store],
   );
 
   /**
@@ -1067,17 +1094,50 @@ export function useTerminalReview({
     [host, measureMarkup],
   );
 
+  /** Prefer the row above the card, falling back to its anchor before layout is ready. */
+  const fallbackLineCursorAboveActiveNote = useCallback(
+    (noteId: string): LineCursor | null => {
+      const active = selectActiveStoredReviewNote(store.getSnapshot());
+      if (active?.note.id !== noteId) return null;
+      const renderedLineAbove = findLineCursorAboveNoteStop(reviewVerticalStopsRef.current, noteId);
+      if (renderedLineAbove) return renderedLineAbove;
+      const fileId = fileByKey.get(active.note.fileKey)?.id;
+      if (!fileId) return null;
+      const anchor = reviewNoteAnchorLine(active.note);
+      return findLineCursorAt(lineCursorsRef.current, fileId, anchor.side, anchor.line);
+    },
+    [fileByKey, store],
+  );
+
+  /** Preserve the current line unless the reducer transferred focus to a surviving parent. */
+  const removeNoteKeepingCursor = useCallback(
+    <T>(noteId: string, remove: () => T): T => {
+      const fallbackCursor = fallbackLineCursorAboveActiveNote(noteId);
+      const removed = remove();
+      pruneDeletedReviewVerticalStops();
+      if (fallbackCursor && !selectActiveStoredReviewNote(store.getSnapshot())) {
+        applyLineCursor(fallbackCursor);
+      }
+      return removed;
+    },
+    [applyLineCursor, fallbackLineCursorAboveActiveNote, pruneDeletedReviewVerticalStops, store],
+  );
+
   /** Remove one daemon-addressable comment, including human notes by stable `user:*` id. */
   const removeLiveComment = useCallback(
-    (commentId: string): RemovedCommentResult => host.removeLiveComment(commentId),
-    [host],
+    (commentId: string): RemovedCommentResult =>
+      removeNoteKeepingCursor(commentId, () => host.removeLiveComment(commentId)),
+    [host, removeNoteKeepingCursor],
   );
 
   /** Clear live comments, optionally including human notes, globally or for one file. */
   const clearLiveComments = useCallback(
-    (filePath?: string, options?: { includeUser?: boolean }): ClearedCommentsResult =>
-      host.clearLiveComments(filePath, options),
-    [host],
+    (filePath?: string, options?: { includeUser?: boolean }): ClearedCommentsResult => {
+      const cleared = host.clearLiveComments(filePath, options);
+      if (cleared.removedCount > 0) pruneDeletedReviewVerticalStops();
+      return cleared;
+    },
+    [host, pruneDeletedReviewVerticalStops],
   );
 
   /** Start a human-authored draft note at the selected or requested hunk. */
@@ -1175,7 +1235,10 @@ export function useTerminalReview({
   }, [applyLineCursor, host]);
 
   /** Remove one in-memory user note by id. */
-  const removeUserNote = useCallback((noteId: string) => host.removeUserNote(noteId), [host]);
+  const removeUserNote = useCallback(
+    (noteId: string) => removeNoteKeepingCursor(noteId, () => host.removeUserNote(noteId)),
+    [host, removeNoteKeepingCursor],
+  );
 
   /** Format current inline notes for daemon snapshots without exposing UI-only objects. */
   const reviewNoteSummaries = useMemo<SessionReviewNoteSummary[]>(

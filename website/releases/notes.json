@@ -1,10 +1,23 @@
 {
+  "0.27": {
+    "summary": "Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.",
+    "tagline": "Open any file in your browser",
+    "links": [
+      { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },
+      { "label": "Browser review", "href": "/docs/workflows/browser-review/" },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" }
+    ]
+  },
   "0.26": {
-    "summary": "Hunk 0.26 opens local and GitHub diffs in a browser with keyboard navigation, threaded notes, and viewed-file progress, and keeps Hunk's diff rendering visible while you stage in LazyGit.",
-    "tagline": "Review in your browser, stage in LazyGit",
+    "summary": "Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.",
+    "tagline": "Review in your browser, resume in your terminal",
     "links": [
       { "label": "Browser review", "href": "/docs/workflows/browser-review/" },
       { "label": "Git pager and difftool", "href": "/docs/workflows/git-pager-and-difftool/" },
+      {
+        "label": "Terminal restart recovery",
+        "href": "/docs/help/compatibility/#coming-back-after-a-terminal-restart"
+      },
       { "label": "CLI reference", "href": "/docs/reference/cli/" }
     ]
   },

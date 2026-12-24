@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createPtyHarness,
@@ -23,6 +23,101 @@ afterEach(() => {
 });
 
 describe("PTY notes", () => {
+  test("a working-tree refresh keeps the draft text and accepts more input", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 35,
+    });
+    try {
+      await session.waitForText(/new content/);
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Keep my draft");
+      await session.waitForText(/Keep my draft/);
+      writeFileSync(join(fixture.dir, "note.txt"), "new content\nwatched addition\n");
+      await session.type(" after reload");
+      await session.waitForText(/Keep my draft after reload/);
+      const saved = await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/);
+      expect(saved).toContain("Keep my draft after reload");
+      await session.waitForText(/watched addition/);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a watch reload already in flight waits for a newly opened draft", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const gate = harness.createIsolatedConfigHome();
+    const arm = join(gate, "arm");
+    const started = join(gate, "started");
+    const release = join(gate, "release");
+    writeFileSync(
+      join(gate, "git"),
+      `#!/bin/sh
+case " $* " in
+*" diff --no-ext-diff "*)
+if [ "\${GIT_OPTIONAL_LOCKS:-}" != 0 ] && [ -f "$HUNK_TEST_WATCH_GATE/arm" ]; then
+  mv "$HUNK_TEST_WATCH_GATE/arm" "$HUNK_TEST_WATCH_GATE/started"
+  for i in $(seq 1 300); do
+    [ -f "$HUNK_TEST_WATCH_GATE/release" ] && break
+    sleep 0.02
+  done
+fi
+;;
+esac
+exec "$HUNK_TEST_REAL_GIT" "$@"
+`,
+      { mode: 0o755 },
+    );
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch", "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 30,
+      env: {
+        PATH: `${gate}:${process.env.PATH}`,
+        HUNK_TEST_REAL_GIT: Bun.which("git") ?? "git",
+        HUNK_TEST_WATCH_GATE: gate,
+      },
+    });
+    try {
+      await session.waitForText(/new content/);
+      writeFileSync(arm, "");
+      writeFileSync(join(fixture.dir, "note.txt"), "new content\nwatched addition\n");
+      const deadline = Date.now() + 5_000;
+      while (!existsSync(started) && Date.now() < deadline) await sleep(20);
+      expect(existsSync(started)).toBe(true);
+
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Keep my draft");
+      await session.waitForText(/Keep my draft/);
+      writeFileSync(release, "");
+      session.resize({ cols: 120, rows: 28 });
+      await sleep(500);
+      const paused = await session.text({ immediate: true });
+      expect(paused).toContain("Draft note");
+      expect(paused).not.toContain("watched addition");
+
+      await session.writeRaw(" before refresh\x13");
+      const refreshed = await harness.waitForSnapshot(
+        session,
+        (text) =>
+          text.includes("Keep my draft before refresh") && text.includes("watched addition"),
+        5_000,
+      );
+      expect(refreshed).toContain("● Your note");
+    } finally {
+      writeFileSync(release, "");
+      session.close();
+    }
+  });
+
   test("agent notes can be revealed and hidden in the live diff UI", async () => {
     const fixture = harness.createAgentFilePair();
     const session = await harness.launchHunk({
@@ -494,6 +589,58 @@ describe("PTY notes", () => {
         5_000,
       );
       expect(deleted).toContain("First keyboard note.");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("deleting a reply selects its parent and an immediate step skips the deleted root", async () => {
+    const fixture = harness.createMultiHunkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+      await session.writeRaw("jjj");
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/, {
+        timeout: 5_000,
+      });
+      await session.type("Root review note.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes("● Your note"),
+        5_000,
+      );
+      await harness.pressAndWaitForText(session, ["shift", "r"], /Reply -/, {
+        timeout: 5_000,
+      });
+      await session.type("Reply to remove.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => lineIndexOf(text, "Reply to remove.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+      await session.writeRaw("D");
+      await harness.waitForSnapshot(
+        session,
+        (text) =>
+          !text.includes("Reply to remove.") &&
+          lineIndexOf(text, "Root review note.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+
+      // Both keys arrive before the pane can remeasure the vanished note card.
+      await session.writeRaw("Dj");
+      await harness.waitForSnapshot(session, (text) => !text.includes("Root review note."), 5_000);
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R4/, {
+        timeout: 5_000,
+      });
     } finally {
       session.close();
     }

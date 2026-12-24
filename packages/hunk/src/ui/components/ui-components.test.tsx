@@ -19,6 +19,7 @@ import { hexColorDistance } from "../lib/color";
 import { RAPID_SCROLL_OVERSCAN_IDLE_MS } from "../lib/adaptiveScrollOverscan";
 import { resolveTheme } from "../themes";
 import { measureDiffSectionGeometry } from "../diff/diffSectionGeometry";
+import * as diffSectionRowPlan from "../diff/diffSectionRowPlan";
 import { buildFileSectionLayouts, buildInStreamFileHeaderHeights } from "../lib/fileSectionLayout";
 import { builtinCommandKeyDefaults, builtinCommandMatchProbes } from "../lib/appCommands";
 import { resolveCommandKeys } from "../lib/keymap";
@@ -37,7 +38,7 @@ const { DiffPane, storedReviewNoteActions } = await import("./panes/DiffPane");
 const { MenuBar } = await import("./chrome/MenuBar");
 const { MenuDropdown } = await import("./chrome/MenuDropdown");
 const { DiffFileHeaderRow } = await import("./panes/DiffFileHeaderRow");
-const { FileDirectoryRow } = await import("./panes/FileListItem");
+const { FileDirectoryRow, FileListItem } = await import("./panes/FileListItem");
 const { DiffSectionBody } = await import("../diff/DiffSectionBody");
 const { measurePlannedRenderedRowHeight, measureRenderedRowHeight } =
   await import("../diff/codeRowLayout");
@@ -87,6 +88,16 @@ function createWindowingFiles(count: number) {
       ),
     ),
   );
+}
+
+/** Build a file whose rename changed no lines, leaving a message in place of diff rows. */
+function createRenameOnlyDiffFile(id: string): DiffFile {
+  const file = createTestDiffFile(id, `${id}.ts`, lines("same"), lines("same"));
+  return {
+    ...file,
+    previousPath: `${id}-before.ts`,
+    metadata: { ...file.metadata, hunks: [], type: "rename-pure", prevName: `${id}-before.ts` },
+  };
 }
 
 function createHighlightPrefetchWindowFiles() {
@@ -467,6 +478,37 @@ describe("UI components", () => {
     expect(plural.slice(0, 32)).toEndWith("12 files");
     expect(singular.slice(32).trim()).toBe("");
     expect(plural.slice(32).trim()).toBe("");
+  });
+
+  test("file rows keep a readable filename when the tree nests deeper than the sidebar is wide", async () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const frame = await captureFrame(
+      <FileListItem
+        entry={{
+          kind: "file",
+          id: "file:deep",
+          name: "deeply-nested-file.ts",
+          depth: 12,
+          changeType: "change",
+          isUntracked: false,
+          agentCommentsText: null,
+          additionsText: "+12",
+          deletionsText: "-3",
+        }}
+        onSelectFile={() => {}}
+        paddingLeft={0}
+        selected={false}
+        statsWidth={6}
+        textWidth={32}
+        theme={theme}
+      />,
+      36,
+      1,
+    );
+
+    const row = frame.split(/\r?\n/)[0]!;
+
+    expect(row).toContain("deeply-n");
   });
 
   test("the bundled sidebar view renders grouped file rows from the public props", async () => {
@@ -1521,6 +1563,144 @@ describe("UI components", () => {
     }
   });
 
+  for (const wrapLines of [false, true]) {
+    test(`DiffPane plans rows only near the viewport with ${wrapLines ? "wrapped" : "unwrapped"} lines`, async () => {
+      const files = createWindowingFiles(80);
+      const theme = resolveTheme("github-dark-default", null);
+      const props = createDiffPaneProps(files, theme, {
+        diffContentWidth: 88,
+        separatorWidth: 84,
+        width: 92,
+        wrapLines,
+      });
+      const buildRowPlan = spyOn(diffSectionRowPlan, "buildDiffSectionRowPlan");
+      const setup = await testRender(<DiffPane {...props} />, {
+        width: 96,
+        height: 12,
+      });
+
+      try {
+        await settleDiffPane(setup);
+        const plannedFileIds = new Set(buildRowPlan.mock.calls.map(([{ file }]) => file?.id));
+
+        expect(setup.captureCharFrame()).toContain("window-1.ts");
+        expect(plannedFileIds.size).toBeGreaterThan(0);
+        expect(plannedFileIds.size).toBeLessThan(25);
+      } finally {
+        buildRowPlan.mockRestore();
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+
+    test(`DiffPane keeps the exact stream height with ${wrapLines ? "wrapped" : "unwrapped"} offscreen files unmounted`, async () => {
+      // A rename-only file draws a message instead of rows, so it is measured on its own path.
+      const files = createWindowingFiles(80).flatMap((file, index) =>
+        index % 8 === 0 ? [createRenameOnlyDiffFile(`renamed-${index}`), file] : [file],
+      );
+      const theme = resolveTheme("github-dark-default", null);
+      const scrollRef = createRef<ScrollBoxRenderable>();
+      const props = createDiffPaneProps(files, theme, {
+        diffContentWidth: 28,
+        scrollRef,
+        separatorWidth: 24,
+        width: 32,
+        wrapLines,
+      });
+      const setup = await testRender(<DiffPane {...props} />, {
+        width: 36,
+        height: 12,
+      });
+
+      try {
+        await settleDiffPane(setup);
+        const initialHeight = scrollRef.current!.scrollHeight;
+
+        // Walk the whole stream so every spacer is swapped for the section it stood in for.
+        for (let top = 0; top < initialHeight; top += 60) {
+          await act(async () => {
+            scrollRef.current!.scrollTo(top);
+          });
+          await settleDiffPane(setup);
+          expect(scrollRef.current!.scrollHeight).toBe(initialHeight);
+        }
+
+        await act(async () => {
+          scrollRef.current!.scrollTo(initialHeight);
+        });
+        await settleDiffPane(setup);
+        expect(setup.captureCharFrame()).toContain("window-80.ts");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
+  for (const cursorLine of ["row", "off"] as const) {
+    test(`DiffPane keeps the visible file selected while a widening pane shortens the stream with cursor line ${cursorLine}`, async () => {
+      const longLine = "export const wrapped = 'text long enough to wrap in a narrow review pane';";
+      const longLines = Array.from({ length: 40 }, (_, index) => `${longLine} // ${index}`);
+      const files = [
+        createTestDiffFile("long", "long.ts", lines("before"), lines(...longLines)),
+        ...createWindowingFiles(1),
+      ];
+      const theme = resolveTheme("github-dark-default", null);
+      const scrollRef = createRef<ScrollBoxRenderable>();
+      const adoptedFileIds: string[] = [];
+      let setWidth: (width: number) => void = () => {};
+
+      /** Resize the pane the way a sliding sidebar does, one width per commit. */
+      function SlidingPane() {
+        const [width, updateWidth] = useState(40);
+        setWidth = updateWidth;
+        return (
+          <DiffPane
+            {...createDiffPaneProps(files, theme, {
+              diffContentWidth: width - 4,
+              cursorLine,
+              onViewportCenteredHunkChange: (fileId) => adoptedFileIds.push(fileId),
+              onViewportLineCursorChange: (cursor) => adoptedFileIds.push(cursor.fileId),
+              scrollRef,
+              separatorWidth: width - 8,
+              width,
+              wrapLines: true,
+            })}
+          />
+        );
+      }
+
+      const setup = await testRender(<SlidingPane />, { width: 180, height: 16 });
+
+      try {
+        await settleDiffPane(setup);
+        await act(async () => {
+          scrollRef.current!.scrollTo(scrollRef.current!.scrollHeight);
+        });
+        await settleDiffPane(setup);
+        const narrowHeight = scrollRef.current!.scrollHeight;
+        adoptedFileIds.length = 0;
+
+        // Commit the shorter stream together with a scroll position read from the longer one.
+        await act(async () => {
+          scrollRef.current!.scrollTo(scrollRef.current!.scrollTop - 1);
+          await Bun.sleep(40);
+          setWidth(150);
+        });
+        await settleDiffPane(setup);
+
+        expect(scrollRef.current!.scrollHeight).toBeLessThan(narrowHeight / 2);
+        expect(adoptedFileIds).not.toContain("window-1");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
   test("DiffPane scrolls a later selected file into view in the windowed path", async () => {
     const files = createWindowingFiles(6);
     const theme = resolveTheme("github-dark-default", null);
@@ -1624,8 +1804,9 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            if (lineCursor || cursors.length === 0) return;
-            const target = cursors[Math.floor(cursors.length / 2)];
+            if (lineCursor) return;
+            const measured = [...cursors];
+            const target = measured[Math.floor(measured.length / 2)];
             if (!target) return;
             targetReady = true;
             setLineCursor(target);
@@ -1709,8 +1890,9 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            const initialCursor = cursors.find((cursor) => cursor.hunkIndex === 0);
-            targetCursorRef.current = cursors.find((cursor) => cursor.hunkIndex === 1) ?? null;
+            const measured = [...cursors];
+            const initialCursor = measured.find((cursor) => cursor.hunkIndex === 0);
+            targetCursorRef.current = measured.find((cursor) => cursor.hunkIndex === 1) ?? null;
             if (!initialCursor || !targetCursorRef.current) return;
             cursorsReady = true;
             if (!lineCursor) setLineCursor(initialCursor);
@@ -1827,7 +2009,7 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            const deep = cursors.filter((cursor) => cursor.fileId === files[1]!.id).at(-1);
+            const deep = cursors.inFile(files[1]!.id).at(-1);
             if (!deep) return;
             deepCursorRef.current = deep;
             cursorReady = true;
@@ -4288,7 +4470,7 @@ describe("UI components", () => {
       40,
     );
     expect(noFetcherFrame).toContain("unchanged lines");
-    expect(noFetcherFrame).not.toContain("▾");
+    expect(noFetcherFrame).not.toContain("▸");
 
     const fileWithFetcher = {
       ...baseFile,
@@ -4308,7 +4490,7 @@ describe("UI components", () => {
       120,
       40,
     );
-    expect(expandableFrame).toContain("▾");
+    expect(expandableFrame).toContain("▸");
   });
 
   test("DiffSectionBody hides add-note affordances on collapsed and hunk-header rows", async () => {
@@ -4411,7 +4593,7 @@ describe("UI components", () => {
       });
 
       const frame = setup.captureCharFrame();
-      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▾"));
+      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▸"));
       expect(gapLineIndex).toBeGreaterThanOrEqual(0);
 
       for (const y of [gapLineIndex, gapLineIndex + 1]) {

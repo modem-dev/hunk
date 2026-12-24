@@ -21,33 +21,99 @@ function ensureExecutable(target) {
     }
     fs.chmodSync(target, mode | 0o755);
   } catch {
-    // Let spawnSync surface the real error if chmod is not possible.
+    // Let spawn surface the real error if chmod is not possible.
+  }
+}
+
+/** Reports whether a terminal controls this process and so signals its whole foreground group. */
+function hasControllingTerminal() {
+  if (process.platform === "win32") {
+    return true;
+  }
+
+  try {
+    fs.closeSync(fs.openSync("/dev/tty", "r"));
+    return true;
+  } catch {
+    return false;
   }
 }
 
 /**
- * Runs a target and exits with its status. When `onSpawnError` is given, a failure to create the
- * process (for example Windows Application Control blocking an unsigned executable) calls it
- * instead of exiting so the caller can try another runtime.
+ * Keeps this wrapper alive through stop signals and passes on the ones the target would miss.
+ * Returns a function that restores the default signal handling.
+ *
+ * Hunk treats a repeated signal as "stop now" and abandons its orderly shutdown, so it must not
+ * get one twice. A terminal already sends Ctrl+C, Ctrl+\, and its own closing to both processes;
+ * those are forwarded only without a terminal. SIGTERM normally names one process, so it always is.
+ * On Windows the console reaches both processes, and a terminated wrapper gets no chance to act.
  */
-function run(target, args, onSpawnError) {
-  ensureExecutable(target);
-  const result = childProcess.spawnSync(target, args, {
-    stdio: "inherit",
-    env: process.env,
-  });
+function superviseSignals(getChild) {
+  const sentByTerminal = hasControllingTerminal();
+  const listeners = new Map();
+  const signals =
+    process.platform === "win32"
+      ? ["SIGINT", "SIGBREAK"]
+      : ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
 
-  if (result.error) {
-    if (onSpawnError) {
-      onSpawnError(result.error);
+  for (const signal of signals) {
+    const listener = () => {
+      if (signal === "SIGTERM" || !sentByTerminal) {
+        getChild()?.kill(signal);
+      }
+    };
+    listeners.set(signal, listener);
+    process.on(signal, listener);
+  }
+
+  return () => {
+    for (const [signal, listener] of listeners) {
+      process.off(signal, listener);
+    }
+  };
+}
+
+/**
+ * Runs a target and exits with its status, or with 128 plus the signal number when a signal ended
+ * it. Resolves only when the process could not be created (for example Windows Application Control
+ * blocking an unsigned executable), with that error, so the caller can try another runtime.
+ */
+function run(target, args) {
+  ensureExecutable(target);
+
+  return new Promise((resolve) => {
+    let child;
+    const releaseSignals = superviseSignals(() => child);
+    const fail = (error) => {
+      releaseSignals();
+      resolve(error);
+    };
+
+    try {
+      child = childProcess.spawn(target, args, { stdio: "inherit", env: process.env });
+    } catch (error) {
+      // Node reports some creation failures by throwing and others through the error event.
+      fail(error);
       return;
     }
 
-    console.error(result.error.message);
-    process.exit(1);
-  }
+    child.on("error", (error) => {
+      // A failed kill also lands here; only a child that never started has no pid.
+      if (child.pid === undefined) {
+        fail(error);
+      }
+    });
+    child.on("exit", (code, signal) => {
+      process.exit(code ?? 128 + (os.constants.signals[signal] ?? 0));
+    });
+  });
+}
 
-  process.exit(typeof result.status === "number" ? result.status : 1);
+/** Runs the last available target and reports why when it cannot start. */
+async function runOrFail(target, args) {
+  const error = await run(target, args);
+  console.error(error.message);
+  process.exit(1);
 }
 
 function hostCandidates() {
@@ -127,30 +193,32 @@ function rejectUnsupportedWindowsArm64Runtime() {
   process.exit(1);
 }
 
-const forwardedArgs = process.argv.slice(2);
-if (forwardedArgs.length === 2 && forwardedArgs[0] === "skill" && forwardedArgs[1] === "path") {
-  const skillPath = bundledSkillPath();
-  if (!fs.existsSync(skillPath)) {
-    console.error(`hunk: could not locate the bundled Hunk review skill at ${skillPath}`);
-    process.exit(1);
+/** Picks the runtime for this machine and hands the command line to it. */
+async function main() {
+  const forwardedArgs = process.argv.slice(2);
+  if (forwardedArgs.length === 2 && forwardedArgs[0] === "skill" && forwardedArgs[1] === "path") {
+    const skillPath = bundledSkillPath();
+    if (!fs.existsSync(skillPath)) {
+      console.error(`hunk: could not locate the bundled Hunk review skill at ${skillPath}`);
+      process.exit(1);
+    }
+
+    process.stdout.write(`${skillPath}\n`);
+    process.exit(0);
   }
 
-  process.stdout.write(`${skillPath}\n`);
-  process.exit(0);
-}
+  const overrideBinary = process.env.HUNK_BIN_PATH;
+  if (overrideBinary) {
+    await runOrFail(overrideBinary, forwardedArgs);
+  }
 
-const overrideBinary = process.env.HUNK_BIN_PATH;
-if (overrideBinary) {
-  run(overrideBinary, forwardedArgs);
-}
+  const scriptDir = path.dirname(fs.realpathSync(__filename));
+  const prebuiltBinary = findInstalledBinary(scriptDir);
+  const bunBinary = bundledBunRuntime();
+  const bunEntrypoint = path.join(__dirname, "..", "dist", "npm", "main.js");
 
-const scriptDir = path.dirname(fs.realpathSync(__filename));
-const prebuiltBinary = findInstalledBinary(scriptDir);
-const bunBinary = bundledBunRuntime();
-const bunEntrypoint = path.join(__dirname, "..", "dist", "npm", "main.js");
-
-if (prebuiltBinary) {
-  run(prebuiltBinary, forwardedArgs, (error) => {
+  if (prebuiltBinary) {
+    const error = await run(prebuiltBinary, forwardedArgs);
     // Without a bundled Bun runtime there is nothing to fall back to, so surface the real error.
     if (!bunBinary) {
       console.error(error.message);
@@ -160,21 +228,23 @@ if (prebuiltBinary) {
     console.error(
       `hunk: could not start the prebuilt binary (${error.message}); falling back to the bundled Bun runtime.`,
     );
-  });
+  }
+
+  rejectUnsupportedWindowsArm64Runtime();
+
+  if (bunBinary) {
+    await runOrFail(bunBinary, [bunEntrypoint, ...forwardedArgs]);
+  }
+
+  const printablePackages = hostCandidates()
+    .map((candidate) => `"${candidate.packageName}"`)
+    .join(" or ");
+  console.error(
+    printablePackages.length > 0
+      ? `Failed to locate a matching prebuilt Hunk binary. Try reinstalling hunkdiff or manually installing ${printablePackages}.`
+      : `Unsupported platform for prebuilt Hunk binaries: ${os.platform()} ${os.arch()}`,
+  );
+  process.exit(1);
 }
 
-rejectUnsupportedWindowsArm64Runtime();
-
-if (bunBinary) {
-  run(bunBinary, [bunEntrypoint, ...forwardedArgs]);
-}
-
-const printablePackages = hostCandidates()
-  .map((candidate) => `"${candidate.packageName}"`)
-  .join(" or ");
-console.error(
-  printablePackages.length > 0
-    ? `Failed to locate a matching prebuilt Hunk binary. Try reinstalling hunkdiff or manually installing ${printablePackages}.`
-    : `Unsupported platform for prebuilt Hunk binaries: ${os.platform()} ${os.arch()}`,
-);
-process.exit(1);
+void main();

@@ -28,6 +28,32 @@ const poisonFile = [
 ].join("\n");
 
 describe("changesetFromPatch", () => {
+  test("reads unquoted noprefix and mnemonic renames with spaces from rename metadata", () => {
+    for (const [srcPrefix, dstPrefix, to] of [
+      ["", "", "new name.txt"],
+      ["c/", "w/", "new name.txt"],
+      ["", "", "new name.txt "],
+      ["c/", "i/", "new name.txt "],
+    ]) {
+      const changeset = changesetFromPatch(
+        [
+          `diff --git ${srcPrefix}old.txt ${dstPrefix}${to}`,
+          "similarity index 100%",
+          "rename from old.txt",
+          `rename to ${to}`,
+          "",
+        ].join("\n"),
+        "title",
+        "label",
+        null,
+      );
+      expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+        [to, "old.txt"],
+      ]);
+      expect(changeset.files[0]?.metadata.type).toBe("rename-pure");
+    }
+  });
+
   test("parses a clean multi-file patch unchanged", () => {
     const changeset = changesetFromPatch(
       `${goodFile}${goodFile.replaceAll("notes.txt", "other.txt")}`,

@@ -10,7 +10,7 @@
  * resolved keymap through props; the bar names none of its own, binds no keys, and takes no
  * focus. Its actions are page-local (navigation, the side panel, the clipboard), so they keep
  * working after the session ends. Narrow windows drop the key hints (with Shortcuts), then the
- * next file's path, then the note count's word (`styles.css`); the bar never wraps.
+ * next file's directory and the progress track, then some words (`styles.css`); the bar never wraps.
  */
 import { useState } from "react";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
@@ -72,7 +72,15 @@ function copyTitle(noteCount: number, agentNotesHidden: boolean) {
 export function ReviewBar(props: ReviewBarProps) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const copyLabel =
-    copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy notes for agent";
+    copied === "copied" ? (
+      "Copied"
+    ) : copied === "failed" ? (
+      "Copy failed"
+    ) : (
+      <>
+        Copy notes<span className="bar-copy-detail"> for agent</span>
+      </>
+    );
   const noteWord = props.noteCount === 1 ? "note" : "notes";
 
   return (
@@ -86,13 +94,15 @@ export function ReviewBar(props: ReviewBarProps) {
           title={`Open the next file not marked viewed: ${revealReviewHiddenText(props.next.path)}`}
           onClick={props.next.onOpen}
         >
-          <span className="bar-next-label">Next unviewed</span>
+          <span className="bar-next-label">
+            Next<span className="bar-next-detail"> unviewed</span>
+          </span>
           <SplitPath path={props.next.path} />
         </button>
       ) : props.progress.total > 0 ? (
         <span className="bar-all-viewed" data-testid="all-viewed">
           <Icon name="check" size={13} />
-          All files viewed
+          <span className="bar-all-viewed-label">All files viewed</span>
         </span>
       ) : null}
       <span className="bar-spacer" />
