@@ -460,11 +460,28 @@ function runExtensionEventHandlers<Event extends ExtensionEventName>(
 }
 
 /**
+ * Copy and freeze the outer level of a bus payload, keeping its type.
+ *
+ * Arrays and plain objects become frozen copies. A `Map`, `Date`, function, or class instance has
+ * state that a copy of its own properties would lose, so listeners receive the sender's value.
+ */
+function toBusPayload(payload: unknown) {
+  if (Array.isArray(payload)) return Object.freeze([...payload]);
+  if (payload === null || typeof payload !== "object") return payload;
+
+  const prototype = Object.getPrototypeOf(payload);
+
+  return prototype === Object.prototype || prototype === null
+    ? Object.freeze({ ...payload })
+    : payload;
+}
+
+/**
  * Emit a named event on the shared extension bus without blocking its caller.
  *
- * Bus payloads are shallow-frozen copies: listeners share an immutable envelope
- * just as lifecycle listeners do, while opaque nested values remain the sender's
- * responsibility. Event names are intentionally open-ended so extensions can
+ * Array and plain-object payloads are shallow-frozen copies: listeners share an immutable
+ * envelope just as lifecycle listeners do, while opaque nested values and class instances remain
+ * the sender's responsibility. Event names are intentionally open-ended so extensions can
  * coordinate without Hunk reserving a central registry.
  */
 export function emitExtensionCustomEvent(
@@ -476,10 +493,8 @@ export function emitExtensionCustomEvent(
     return;
   }
 
-  const payload =
-    rawPayload !== null && typeof rawPayload === "object"
-      ? Object.freeze({ ...(rawPayload as Record<string, unknown>) })
-      : rawPayload;
+  const payload = toBusPayload(rawPayload);
+
   for (const { extensionId, event: registeredEvent, handler } of result.registry
     .customEventHandlers) {
     if (registeredEvent !== event) {
