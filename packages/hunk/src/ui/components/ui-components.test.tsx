@@ -2818,14 +2818,14 @@ describe("UI components", () => {
       lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "new"))),
     );
     const viewportRows = 12;
-    let jumpToEnd!: () => void;
+    let jumpTo!: (edge: "top" | "bottom") => void;
     let hideLineNumbers!: () => void;
 
-    /** Let the test ask the pane for its last row the way the G key does, and restyle its rows. */
+    /** Let the test jump to either end the way the g and G keys do, and restyle the rows. */
     function JumpingDiffPane() {
       const [request, setRequest] = useState<{ id: number; edge: "top" | "bottom" } | undefined>();
       const [showLineNumbers, setShowLineNumbers] = useState(true);
-      jumpToEnd = () => setRequest({ id: 1, edge: "bottom" });
+      jumpTo = (edge) => setRequest((last) => ({ id: (last?.id ?? 0) + 1, edge }));
       hideLineNumbers = () => setShowLineNumbers(false);
       return (
         <DiffPane
@@ -2847,8 +2847,8 @@ describe("UI components", () => {
       });
 
     /** Draw frames one act apart, because React holds updates back until their act ends. */
-    const drawFrames = async () => {
-      for (let frame = 0; frame < 6; frame += 1) {
+    const drawFrames = async (count = 6) => {
+      for (let frame = 0; frame < count; frame += 1) {
         await act(async () => {
           await Bun.sleep(10);
           await setup.renderOnce();
@@ -2864,13 +2864,28 @@ describe("UI components", () => {
       expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
 
       frames.length = 0;
-      await act(async () => jumpToEnd());
+      await act(async () => jumpTo("bottom"));
       await drawFrames();
       const arrived = frames.find(({ text }) => text.includes("v599 = "))!;
       expect(arrived).toBe(frames[0]!);
       expect(arrived.text.match(/v\d+ = "new"/g)?.length).toBeGreaterThanOrEqual(viewportRows - 3);
       expect(arrived.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
       expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      // Jumps in quick succession, as from a held key, are not scrolling: each draws only its rows.
+      for (const [edge, line] of [
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+      ] as const) {
+        frames.length = 0;
+        await act(async () => jumpTo(edge));
+        await drawFrames(2);
+        const landed = frames.find(({ text }) => text.includes(line))!;
+        expect(landed.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      }
+      await drawFrames();
 
       frames.length = 0;
       await act(async () => hideLineNumbers());
