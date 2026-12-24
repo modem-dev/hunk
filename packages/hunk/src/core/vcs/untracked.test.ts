@@ -39,6 +39,21 @@ describe("buildFilesystemUntrackedDiffFile", () => {
     );
   });
 
+  test("keeps a listed file that cannot be read as a placeholder", () => {
+    const repoRoot = createTestRepoRoot();
+
+    // Git reports a name that is not valid UTF-8 with a replacement character, which matches
+    // nothing on disk. An unreadable or deleted file fails the same read.
+    const file = buildFilesystemUntrackedDiffFile(repoRoot, "bad\uFFFD.txt", 0, repoRoot);
+
+    expect(file.path).toBe("bad\uFFFD.txt");
+    expect(file.isUntracked).toBe(true);
+    expect(file.metadata.type).toBe("new");
+    expect(file.metadata.hunks).toHaveLength(0);
+    expect(file.patch).toBe("Skipped file that could not be read: bad\uFFFD.txt\n");
+    expect(file.sourceFetcher).toBeUndefined();
+  });
+
   test("normalizes CRLF and marks a missing final newline", () => {
     const repoRoot = createTestRepoRoot();
     writeFileSync(join(repoRoot, "notes.txt"), "first\r\nsecond");
