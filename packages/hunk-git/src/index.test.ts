@@ -458,6 +458,30 @@ describe("GitVcsAdapter", () => {
     }
   });
 
+  test("does not size a bare repository's own files as reviewed files", async () => {
+    const repo = createTempRepo("hunk-git-adapter-bare-names-");
+    writeFileSync(join(repo, "description"), "one\n");
+    git(repo, "add", "description");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "description"), "two\n");
+    git(repo, "commit", "-am", "second");
+    const bare = createTempBareRepo("hunk-git-adapter-bare-names-remote-");
+    git(repo, "push", "--mirror", bare);
+    writeFileSync(join(bare, "description"), "padding\n".repeat(200_000));
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      {
+        kind: "vcs",
+        staged: false,
+        rangeEndpoints: { from: "HEAD~1", to: "HEAD" },
+        options: {},
+      },
+      { cwd: bare },
+    );
+
+    expect(result.patchText).toContain("+two");
+  });
+
   test("returns null when no Git marker exists up to the filesystem root", () => {
     // A bare temp dir has no .git in any ancestor, exercising the walk-to-root null return.
     expect(GitVcsAdapter.detect(createTempDir("hunk-git-adapter-none-"))).toBeNull();

@@ -230,14 +230,18 @@ export function parseGitNumstat(text: string): GitNumstatFile[] {
 }
 
 /** Return whether tracked diff stats are too large to render by default. */
-export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, repoRoot: string) {
+export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, worktreeRoot: string | undefined) {
   if (file.additions + file.deletions > LARGE_DIFF_FILE_MAX_LINES) {
     return true;
+  }
+  // Without a worktree the same path could name one of Git's own files, such as `packed-refs`.
+  if (worktreeRoot === undefined) {
+    return false;
   }
 
   try {
     // lstat: a tracked symlink's content is its short link text, not the size of its target.
-    return fs.lstatSync(join(repoRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
+    return fs.lstatSync(join(worktreeRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
   } catch {
     return false;
   }
@@ -1099,8 +1103,11 @@ export function resolveGitDiffEndpoints(
   return null;
 }
 
-/** Resolve `resolveGitRepoRoot`'s directory without blocking renderer input. */
-export async function resolveGitRepoRootAsync(
+/**
+ * Resolve `resolveGitRepoRoot`'s directory without blocking renderer input, and say whether it is
+ * a worktree whose files belong to the review.
+ */
+export async function resolveGitReviewRootAsync(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ) {
@@ -1110,11 +1117,19 @@ export async function resolveGitRepoRootAsync(
     ...options,
     acceptedExitCodes: requiresGitWorktree(input) ? [0] : [0, 128],
   });
-  const repoRoot =
-    worktree.exitCode === 0
-      ? worktree.stdout
-      : await runGitTextAsync({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
-  return normalizePathForOS(repoRoot.trim());
+  const hasWorktree = worktree.exitCode === 0;
+  const repoRoot = hasWorktree
+    ? worktree.stdout
+    : await runGitTextAsync({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
+  return { repoRoot: normalizePathForOS(repoRoot.trim()), hasWorktree };
+}
+
+/** Resolve only the directory from `resolveGitReviewRootAsync`. */
+export async function resolveGitRepoRootAsync(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+) {
+  return (await resolveGitReviewRootAsync(input, options)).repoRoot;
 }
 
 /** Resolve one exact commit ref without blocking renderer input. */

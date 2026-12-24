@@ -16,6 +16,7 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitReviewRootAsync,
   runGitTextAsync,
   shouldSkipLargeTrackedDiff,
   type GitBackedInput,
@@ -378,7 +379,11 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
+          const { repoRoot, hasWorktree } = await resolveGitReviewRootAsync(input, {
+            cwd,
+            gitExecutable,
+            signal,
+          });
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
           const comparison = await createGitComparisonReview(
@@ -436,7 +441,7 @@ export function createGitVcsAdapter({
             signal,
           });
           const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
+            shouldSkipLargeTrackedDiff(file, hasWorktree ? repoRoot : undefined),
           );
 
           return {
