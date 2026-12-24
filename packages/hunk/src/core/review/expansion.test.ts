@@ -11,6 +11,7 @@ import {
   reviewGapLabel,
   reviewGapSourceForFile,
   reviewLeadingGap,
+  reviewLoadedSource,
   reviewTrailingGap,
   type ReviewGapHunk,
   type ReviewGapSource,
@@ -269,9 +270,15 @@ describe("reviewTrailingGap of a partial patch", () => {
   /** Resolve the trailing gap of one edit, with the given source text loaded. */
   function trailingGapOf(
     after: string[],
-    options: { before?: string[]; context?: number; loaded?: string; readable?: boolean } = {},
+    options: {
+      before?: string[];
+      context?: number;
+      loaded?: string;
+      oldText?: string;
+      readable?: boolean;
+    } = {},
   ) {
-    const { before = NUMBERED, context, loaded, readable } = options;
+    const { before = NUMBERED, context, loaded, oldText, readable } = options;
     const [file] = projectReviewDocument([
       createTestPartialDiffFile({
         before: before.map((line) => `${line}\n`).join(""),
@@ -281,7 +288,12 @@ describe("reviewTrailingGap of a partial patch", () => {
       }),
     ]).files;
     expect(file!.flags.partial).toBe(true);
-    return reviewTrailingGap(reviewGapSourceForFile(file!, loaded));
+    return reviewTrailingGap(
+      reviewGapSourceForFile(
+        file!,
+        loaded === undefined ? undefined : reviewLoadedSource(loaded, oldText),
+      ),
+    );
   }
 
   /** Replace, insert at, or delete one numbered line. */
@@ -319,6 +331,21 @@ describe("reviewTrailingGap of a partial patch", () => {
   test("stays unmeasured when the source is not the text the patch came from", () => {
     const loaded = textOf(["edited since", ...changed(10)]);
     expect(trailingGapOf(changed(10), { loaded })?.unmeasured).toBe(true);
+  });
+
+  // Intent: a line the old file never had is not shown as unchanged, whichever way the last hunk
+  // is shaped, including a deletion with no new rows to compare against the source.
+  test("stays unmeasured when lines after the last hunk were added or removed since", () => {
+    const oldText = textOf(NUMBERED);
+    for (const context of [0, 3]) {
+      for (const after of [changed(10), NUMBERED.toSpliced(9, 1), NUMBERED.toSpliced(9, 0, "in")]) {
+        const gapFor = (current: string[]) =>
+          trailingGapOf(after, { context, loaded: textOf(current), oldText });
+        expect(gapFor(after)?.oldRange[1]).toBe(NUMBERED.length);
+        expect(gapFor([...after, "appended"])?.unmeasured).toBe(true);
+        expect(gapFor(after.slice(0, -1))?.unmeasured).toBe(true);
+      }
+    }
   });
 
   test("has no address when nothing can read the source", () => {
@@ -470,9 +497,10 @@ describe("resolveReviewExpandedLine", () => {
       sourceIdentity: partial!.sourceIdentity!,
     };
     expect(resolveReviewExpandedLine(partial!, trailing)).toBeUndefined();
-    expect(resolveReviewExpandedLine(partial!, trailing, text("new"))?.hunkIndex).toBe(0);
+    const measured = reviewTrailingGap(reviewGapSourceForFile(partial!, { text: text("new") }));
+    expect(resolveReviewExpandedLine(partial!, trailing, measured)?.hunkIndex).toBe(0);
     expect(
-      resolveReviewExpandedLine(partial!, { ...trailing, line: 16 }, text("new")),
+      resolveReviewExpandedLine(partial!, { ...trailing, line: 16 }, measured),
     ).toBeUndefined();
   });
 

@@ -1,5 +1,6 @@
 import { reviewGapId, reviewGapLabel } from "../../core/review/expansion";
 import { normalizedReviewSourceLines } from "../../core/review/geometry";
+import type { ReviewSourceStatus } from "../../core/review/state";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { sanitizeTerminalLine, sanitizeTerminalSpans } from "../../lib/terminalText";
 import { expandDiffTabs } from "./codeColumns";
@@ -14,10 +15,7 @@ import type {
 export type ExpansionLayout = "split" | "unified";
 
 /** Per-file load status for the source text used to fill expanded gaps. */
-export type FileSourceStatus =
-  | { kind: "loading" }
-  | { kind: "loaded"; text: string }
-  | { kind: "error"; reason?: "too-large" };
+export type FileSourceStatus = ReviewSourceStatus;
 
 export interface ExpandCollapsedRowsOptions {
   layout: ExpansionLayout;

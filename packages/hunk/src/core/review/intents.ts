@@ -37,7 +37,7 @@ import {
   reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
   selectActiveStoredReviewNote,
-  selectLoadedReviewSourceText,
+  selectLoadedReviewSource,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
   selectReviewFileByKey,
@@ -663,7 +663,7 @@ function planExpansionToggle(
   // Validated against the same addressing every renderer draws and every note-line check
   // accepts, so a gap a surface can offer is exactly a gap this intent can expand (A1).
   const address = reviewGapAddress(
-    reviewGapSourceForFile(file, selectLoadedReviewSourceText(state, file.key)),
+    reviewGapSourceForFile(file, selectLoadedReviewSource(state, file.key)),
     intent.gapId,
   );
   if (!address) {

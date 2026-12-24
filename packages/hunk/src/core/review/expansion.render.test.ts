@@ -56,7 +56,9 @@ describe("reviewFileWithExpandedGaps", () => {
   test("inserts a partial file's gap lines and re-bases the hunks after it", async () => {
     const file = await createTestPartialFile();
     expect(file.flags.partial).toBe(true);
-    const contents = reviewExpandedGapContents(file, ["before:1"], `${AFTER.join("\n")}\n`);
+    const contents = reviewExpandedGapContents(file, ["before:1"], {
+      text: `${AFTER.join("\n")}\n`,
+    });
     expect(contents).toHaveLength(1);
 
     const expanded = reviewFileWithExpandedGaps(file, contents);
@@ -95,7 +97,7 @@ describe("reviewFileWithExpandedGaps", () => {
     const sourceText = Array.from({ length: gapLines + 3 }, (_unused, index) =>
       index === gapLines + 1 ? `line ${index + 1} changed` : `line ${index + 1}`,
     ).join("\n");
-    const contents = reviewExpandedGapContents(file!, ["before:0"], `${sourceText}\n`);
+    const contents = reviewExpandedGapContents(file!, ["before:0"], { text: `${sourceText}\n` });
     expect(contents[0]?.lines).toHaveLength(gapLines);
 
     const expanded = reviewFileWithExpandedGaps(file!, contents);
@@ -108,7 +110,9 @@ describe("reviewFileWithExpandedGaps", () => {
 
   test("skips a gap the source does not fully cover", async () => {
     const file = await createTestPartialFile();
-    expect(reviewExpandedGapContents(file, ["before:1"], "too short\n")).toEqual([]);
-    expect(reviewExpandedGapContents(file, ["before:9", "nonsense"], AFTER.join("\n"))).toEqual([]);
+    expect(reviewExpandedGapContents(file, ["before:1"], { text: "too short\n" })).toEqual([]);
+    expect(
+      reviewExpandedGapContents(file, ["before:9", "nonsense"], { text: AFTER.join("\n") }),
+    ).toEqual([]);
   });
 });

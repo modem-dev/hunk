@@ -39,7 +39,7 @@ export function diffFileFullSource(file: DiffFile, sourceStatus: ReviewSourceSta
   return reviewGapFullSource({
     changeKind: file.metadata.type,
     readable: file.sourceFetcher !== undefined,
-    text: sourceStatus?.kind === "loaded" ? sourceStatus.text : undefined,
+    loaded: sourceStatus?.kind === "loaded" ? sourceStatus : undefined,
   });
 }
 

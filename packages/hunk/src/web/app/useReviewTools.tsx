@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatReviewAddress, type ReviewAddress } from "../../core/review/address";
 import { reviewFileChangeGlyph } from "../../core/review/fileLabels";
-import { selectLoadedReviewSourceText, selectReviewFileByKey } from "../../core/review/selectors";
+import { selectLoadedReviewSource, selectReviewFileByKey } from "../../core/review/selectors";
 import type { ReviewSide } from "../../core/review/types";
 import { formatAddedBadge, formatRemovedBadge } from "../format/lineCounts";
 import { RevealedText } from "../format/RevealedText";
@@ -174,7 +174,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
 
         uncheckedLine.current = undefined;
         if (!file || status?.kind !== "loaded") return;
-        const placement = reviewLinePlacement(file, unchecked.side, unchecked.line, status.text);
+        const placement = reviewLinePlacement(file, unchecked.side, unchecked.line, status);
         if (placement.kind === "absent") reportAbsentLine(unchecked.line, file.path);
       }),
     [reportAbsentLine, session],
@@ -211,9 +211,9 @@ export function useReviewTools(options: ReviewToolsOptions) {
       // gap holds is reported, and the link lands on the hunk's top.
       let line = target.line !== undefined && target.side !== undefined;
       if (target.line !== undefined && target.side !== undefined) {
-        const sourceText = selectLoadedReviewSourceText(state, file.key);
-        const placement = reviewLinePlacement(file, target.side, target.line, sourceText);
-        if (placement.kind === "gap" && sourceText === undefined) {
+        const loaded = selectLoadedReviewSource(state, file.key);
+        const placement = reviewLinePlacement(file, target.side, target.line, loaded);
+        if (placement.kind === "gap" && loaded === undefined) {
           uncheckedLine.current = { fileKey: file.key, side: target.side, line: target.line };
         }
         const expanded = state.expandedGaps.some(

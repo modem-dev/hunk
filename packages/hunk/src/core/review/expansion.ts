@@ -35,9 +35,31 @@ export interface ReviewGapHunk extends ReviewHunkSpan, ReviewHunkContent {
   noEOFCRDeletions?: boolean;
 }
 
-/** The full source behind a file's gaps, whose text is present once a surface has loaded it. */
+/** One file's expansion-side source as a surface loaded it. */
+export interface ReviewLoadedSource {
+  text: string;
+  /**
+   * Lines on the old side, when that side could be read too.
+   *
+   * The patch and the old side fix how long the new side was when the diff was taken, so this is
+   * what reveals that `text` has gained or lost lines since.
+   */
+  oldLineCount?: number;
+}
+
+/** Pair expansion-side text with the length of the old side, when a surface could read it. */
+export function reviewLoadedSource(
+  text: string,
+  oldText: string | null | undefined,
+): ReviewLoadedSource {
+  return typeof oldText === "string"
+    ? { text, oldLineCount: normalizedReviewSourceLines(oldText).length }
+    : { text };
+}
+
+/** The full source behind a file's gaps, present once a surface has loaded it. */
 export interface ReviewGapFullSource {
-  text?: string;
+  loaded?: ReviewLoadedSource;
 }
 
 /**
@@ -104,21 +126,24 @@ export function parseReviewGapId(gapId: string) {
 export function reviewGapFullSource(input: {
   changeKind: ReviewFileChangeKind;
   readable: boolean;
-  text: string | undefined;
+  loaded: ReviewLoadedSource | undefined;
 }): ReviewGapFullSource | undefined {
   if (!input.readable || input.changeKind === "new" || input.changeKind === "deleted") {
     return undefined;
   }
-  return input.text === undefined ? {} : { text: input.text };
+  return input.loaded === undefined ? {} : { loaded: input.loaded };
 }
 
 /**
  * Adapt one projected semantic file onto the geometry gap addressing reads.
  *
- * `sourceText` is the expansion side's full text when the caller holds it; without it a
- * partial patch's trailing gap stays unmeasured.
+ * `loaded` is the expansion side's source when the caller holds it; without it a partial
+ * patch's trailing gap stays unmeasured.
  */
-export function reviewGapSourceForFile(file: ReviewFile, sourceText?: string): ReviewGapSource {
+export function reviewGapSourceForFile(
+  file: ReviewFile,
+  loaded?: ReviewLoadedSource,
+): ReviewGapSource {
   return {
     hunks: file.hunks,
     additionLines: file.additionLines,
@@ -127,9 +152,19 @@ export function reviewGapSourceForFile(file: ReviewFile, sourceText?: string): R
     fullSource: reviewGapFullSource({
       changeKind: file.changeKind,
       readable: file.sourceIdentity !== undefined,
-      text: sourceText,
+      loaded,
     }),
   };
+}
+
+/**
+ * Return whether loaded source decides how much file follows the last hunk.
+ *
+ * A surface loading such a file reads the old side as well, for `reviewLoadedSource`.
+ */
+export function reviewTailNeedsSource(file: ReviewFile) {
+  const source = reviewGapSourceForFile(file);
+  return source.isPartial && source.fullSource !== undefined && source.hunks.length > 0;
 }
 
 /**
@@ -218,11 +253,14 @@ function patchReachesFileEnd(hunks: readonly ReviewGapHunk[]) {
  * text the patch was made from.
  *
  * The hunk's own rows have to be where the patch says they are; a file edited since the diff
- * was taken would otherwise be counted from the wrong line.
+ * was taken would otherwise be counted from the wrong line. The lines after it are unchanged, so
+ * there are exactly as many as on the old side; any other number means lines were added or
+ * removed there since. An edit that keeps the count, or an old side nobody could read, goes
+ * unnoticed.
  */
-function countSourceTail(source: ReviewGapSource, text: string) {
+function countSourceTail(source: ReviewGapSource, loaded: ReviewLoadedSource) {
   const hunk = source.hunks.at(-1)!;
-  const sourceLines = normalizedReviewSourceLines(text);
+  const sourceLines = normalizedReviewSourceLines(loaded.text);
   for (let offset = 0; offset < hunk.additionCount; offset += 1) {
     const patchLine = source.additionLines[hunk.additionLineIndex + offset];
     if (patchLine?.replace(/\r?\n$/u, "") !== sourceLines[hunk.additionStart - 1 + offset]) {
@@ -230,24 +268,28 @@ function countSourceTail(source: ReviewGapSource, text: string) {
     }
   }
   const tail = sourceLines.length - lastLineThroughHunk(hunk, "new");
-  return tail >= 0 ? tail : undefined;
+  const oldTail =
+    loaded.oldLineCount === undefined
+      ? tail
+      : loaded.oldLineCount - lastLineThroughHunk(hunk, "old");
+  return tail >= 0 && tail === oldTail ? tail : undefined;
 }
 
 // Splitting a source is linear in its size and every row plan of a file asks again, so the
-// answer is kept per parsed hunk list for the text it was computed from.
+// answer is kept per parsed hunk list for the source it was computed from.
 const SOURCE_TAILS = new WeakMap<
   readonly ReviewGapHunk[],
-  { text: string; tail: number | undefined }
+  { loaded: ReviewLoadedSource; tail: number | undefined }
 >();
 
-/** Read the source tail behind one partial patch, counting each loaded text once. */
-function sourceTail(source: ReviewGapSource, text: string) {
+/** Read the source tail behind one partial patch, counting each loaded source once. */
+function sourceTail(source: ReviewGapSource, loaded: ReviewLoadedSource) {
   const known = SOURCE_TAILS.get(source.hunks);
-  if (known?.text === text) {
+  if (known?.loaded.text === loaded.text && known.loaded.oldLineCount === loaded.oldLineCount) {
     return known.tail;
   }
-  const tail = countSourceTail(source, text);
-  SOURCE_TAILS.set(source.hunks, { text, tail });
+  const tail = countSourceTail(source, loaded);
+  SOURCE_TAILS.set(source.hunks, { loaded, tail });
   return tail;
 }
 
@@ -274,11 +316,11 @@ export function reviewTrailingGap(source: ReviewGapSource): ReviewGapAddress | u
     return undefined;
   }
 
-  const text = source.fullSource?.text;
+  const loaded = source.fullSource?.loaded;
   const lineCount = !source.isPartial
     ? completePatchTail(source)
-    : text !== undefined
-      ? sourceTail(source, text)
+    : loaded !== undefined
+      ? sourceTail(source, loaded)
       : undefined;
   if (lineCount === undefined ? patchReachesFileEnd(source.hunks) : lineCount <= 0) {
     return undefined;
@@ -335,18 +377,21 @@ export interface ReviewExpandedLineClaim {
  * gap is gone, the line falls outside it, or the source behind it has been replaced. The
  * gap's `hunkIndex` is what an anchor uses as the owning hunk, so a note on an expanded
  * line stays attached to the hunk the reviewer was reading (`docs/browser-review-seam-
- * audit.md`, B10/D3). `sourceText` is the file's source as the session last read it; a line
- * after a partial patch's last hunk cannot be proven to exist without it.
+ * audit.md`, B10/D3). `measuredTail` is the trailing gap as source the session read measured it;
+ * a line after a partial patch's last hunk cannot be proven to exist without it.
  */
 export function resolveReviewExpandedLine(
   file: ReviewFile,
   claim: ReviewExpandedLineClaim,
-  sourceText?: string,
+  measuredTail?: ReviewGapAddress,
 ): ReviewGapAddress | undefined {
   if (file.sourceIdentity === undefined || file.sourceIdentity !== claim.sourceIdentity) {
     return undefined;
   }
-  const address = reviewGapAddress(reviewGapSourceForFile(file, sourceText), claim.gapId);
+  const address =
+    measuredTail && claim.gapId === reviewGapId("trailing", measuredTail.hunkIndex)
+      ? measuredTail
+      : reviewGapAddress(reviewGapSourceForFile(file), claim.gapId);
   if (!address) {
     return undefined;
   }
@@ -382,11 +427,11 @@ export interface ReviewExpandedGapContent {
 export function reviewExpandedGapContents(
   file: ReviewFile,
   expandedGapIds: readonly string[],
-  sourceText: string,
+  loaded: ReviewLoadedSource,
 ): ReviewExpandedGapContent[] {
-  const source = reviewGapSourceForFile(file, sourceText);
+  const source = reviewGapSourceForFile(file, loaded);
   const side = reviewExpansionSide(file.changeKind);
-  const sourceLines = normalizedReviewSourceLines(sourceText);
+  const sourceLines = normalizedReviewSourceLines(loaded.text);
   const contents: ReviewExpandedGapContent[] = [];
   for (const gapId of new Set(expandedGapIds)) {
     const address = reviewGapAddress(source, gapId);

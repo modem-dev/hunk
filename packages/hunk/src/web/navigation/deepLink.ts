@@ -26,6 +26,7 @@ import {
   reviewGapSourceForFile,
   reviewLeadingGap,
   reviewTrailingGap,
+  type ReviewLoadedSource,
 } from "../../core/review/expansion";
 import { reviewHunkRange } from "../../core/review/geometry";
 import { REVIEW_FILE_JUMP_HUNK_INDEX } from "../../core/review/navigation";
@@ -159,11 +160,11 @@ export function reviewLinePlacement(
   file: ReviewFile,
   side: ReviewSide,
   line: number,
-  sourceText?: string,
+  loaded?: ReviewLoadedSource,
 ): ReviewLinePlacement {
   const within = (range: readonly [number, number]) => line >= range[0] && line <= range[1];
   if (file.hunks.some((hunk) => within(reviewHunkRange(hunk, side)))) return { kind: "drawn" };
-  const source = reviewGapSourceForFile(file, sourceText);
+  const source = reviewGapSourceForFile(file, loaded);
   const gaps = [
     ...file.hunks.map((_hunk, index) => reviewLeadingGap(source, index)),
     reviewTrailingGap(source),
