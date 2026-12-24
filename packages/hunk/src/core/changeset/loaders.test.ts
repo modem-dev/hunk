@@ -1111,6 +1111,31 @@ describe("loadAppBootstrap", () => {
     expect(await files[0]?.sourceFetcher?.getFullText("new")).toBe(after);
   });
 
+  test("skips a too-large file once when reviewing from a subdirectory", async () => {
+    const dir = createTempRepo("hunk-git-large-subdirectory-");
+    const nested = join(dir, "nested");
+    mkdirSync(nested);
+    writeFileSync(join(dir, "large[1].txt"), "before\n");
+    writeFileSync(join(nested, "small.txt"), "before\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "large[1].txt"), "line\n".repeat(60_000));
+    writeFileSync(join(nested, "small.txt"), "after\n");
+
+    const bootstrap = await loadFromRepo(nested, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+
+    expect(
+      bootstrap.changeset.files.map((file) => [file.path, Boolean(file.isTooLarge)]).sort(),
+    ).toEqual([
+      ["large[1].txt", true],
+      ["nested/small.txt", false],
+    ]);
+  });
+
   test("does not read user-colored additions and deletions as moved lines", async () => {
     const dir = createTempRepo("hunk-git-line-colors-");
 

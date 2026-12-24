@@ -185,7 +185,8 @@ export function buildGitDiffArgs(
     args.push(
       "--",
       ...(input.pathspecs ?? []),
-      ...excludedPathspecs.map((path) => `:(exclude)${path}`),
+      // Numstat paths start at the repository root, wherever Git runs, and are never patterns.
+      ...excludedPathspecs.map((path) => `:(top,exclude,literal)${path}`),
     );
   } else {
     appendGitPathspecs(args, input.pathspecs);
