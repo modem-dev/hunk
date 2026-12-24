@@ -142,8 +142,9 @@ export async function loadHistoryBootstrap({
     ...(input.until !== undefined ? { until: input.until } : {}),
     ...(input.pathspecs ? { pathspecs: [...input.pathspecs] } : {}),
   };
+  // The provider resolves relative pathspecs, so it needs the launch directory, not the root.
   const openSource = (signal?: AbortSignal) =>
-    openVcsHistory(adapter, historyInput, { cwd: repoRoot, signal }, catalog);
+    openVcsHistory(adapter, historyInput, { cwd, signal }, catalog);
   let source: VcsHistorySource;
   try {
     source = await openSource();
