@@ -57,7 +57,8 @@ function buildUnreadableUntrackedDiffFile(filePath: string, index: number, sourc
     index,
     sourcePrefix,
     null,
-    { isUntracked: true },
+    // Truncated stats tell every surface that no rows does not mean an empty file.
+    { isUntracked: true, stats: { additions: 0, deletions: 0 }, statsTruncated: true },
   );
 }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { diffMessage } from "../../ui/diff/plannedRowText";
 import { buildFilesystemUntrackedDiffFile } from "./untracked";
 
 const testDirectories: string[] = [];
@@ -50,6 +51,7 @@ describe("buildFilesystemUntrackedDiffFile", () => {
     expect(file.isUntracked).toBe(true);
     expect(file.metadata.type).toBe("new");
     expect(file.metadata.hunks).toHaveLength(0);
+    expect(diffMessage(file)).toBe("Contents not shown because the file could not be read.");
     expect(file.patch).toBe("Skipped file that could not be read: bad\uFFFD.txt\n");
     expect(file.sourceFetcher).toBeUndefined();
   });

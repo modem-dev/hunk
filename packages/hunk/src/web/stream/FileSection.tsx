@@ -142,6 +142,7 @@ function headerEmptyReason(
     changeKind: index.changeKind,
     binary: index.flags.binary,
     tooLarge: index.flags.tooLarge,
+    statsTruncated: index.stats.truncated,
   });
 }
 
