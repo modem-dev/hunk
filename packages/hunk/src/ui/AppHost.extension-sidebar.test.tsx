@@ -999,6 +999,63 @@ describe("extension sidebar views", () => {
     });
   });
 
+  test("moving the current line leaves a pane that does not show it alone", async () => {
+    const repo = createTestRepo("hunk-ext-pane-still-");
+    const extDir = createTempDir("hunk-ext-pane-still-ext-");
+    const logPath = join(extDir, "probe.log");
+    const extPath = join(extDir, "ext.ts");
+    writeFileSync(
+      extPath,
+      `import { appendFileSync } from "node:fs";\n` +
+        `import { createElement } from "react";\n` +
+        `const log = (line) => appendFileSync(${JSON.stringify(logPath)}, line + "\\n");\n` +
+        `export default function (hunk) {\n` +
+        `  hunk.registerPane({\n` +
+        `    id: "still",\n` +
+        `    placement: "right",\n` +
+        `    width: { preferred: 24, min: 12 },\n` +
+        `    defaultOpen: true,\n` +
+        `    component: ({ files, selectedFileId }) => {\n` +
+        `      const path = files.find((file) => file.id === selectedFileId)?.path;\n` +
+        `      log("still " + path);\n` +
+        `      return createElement("text", {}, "STILL " + path);\n` +
+        `    },\n` +
+        `  });\n` +
+        `  hunk.registerCommand({ id: "line", title: "Log the current line", key: "X" }, (ctx) => {\n` +
+        `    log("line " + ctx.selection.currentLine?.line);\n` +
+        `  });\n` +
+        `}\n`,
+    );
+
+    await withAppHost(await launchWithExtension(repo, extPath), async (setup) => {
+      const shows = (text: string) => () => setup.captureCharFrame().includes(text);
+      await flushUntil(setup, shows("STILL alpha.txt"), "the pane beside the first file");
+      /** Press one key and wait for the command that reports where the current line is. */
+      const pressThenLogLine = async (key: string, line: string) => {
+        await act(async () => {
+          await setup.mockInput.typeText(key);
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("X");
+        });
+        await flushUntil(setup, () => readProbeLog(logPath).at(-1) === line, `"${line}"`);
+      };
+      const paneRenders = () =>
+        readProbeLog(logPath).filter((entry) => entry.startsWith("still")).length;
+
+      await pressThenLogLine("k", "line 1");
+      const rendersBefore = paneRenders();
+      await pressThenLogLine("j", "line 2");
+      expect(paneRenders()).toBe(rendersBefore);
+
+      await act(async () => {
+        await setup.mockInput.typeText("]");
+      });
+      await flushUntil(setup, shows("STILL beta.txt"), "the pane to follow the selection");
+    });
+  });
+
   test("the documented scrollbox ref contract follows the selection from a fixture sidebar", async () => {
     // Enough changed files that the fixture pane's list overflows its viewport:
     // the last row is only visible if `scrollChildIntoView` actually scrolled.
