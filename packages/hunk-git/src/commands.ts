@@ -97,6 +97,8 @@ function requireGitDiffRangeArg(input: ExtensionVcsDiffInput) {
 // @pierre/diffs currently assumes git-style a/ and b/ prefixes when parsing patch headers.
 // Force byte-safe path quoting and canonical prefixes so user/repo git config cannot replace raw
 // non-UTF-8 bytes during stdout decoding or break the shared parser's expected side prefixes.
+// Relative output is off because it drops files outside the current directory, and the path prefixes
+// that the repo-root source readers need.
 const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "-c",
   "core.quotePath=true",
@@ -108,9 +110,16 @@ const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "diff.srcPrefix=a/",
   "-c",
   "diff.dstPrefix=b/",
+  "-c",
+  "diff.relative=false",
 ];
 
+// Pin ordinary line colors too: a user's cyan or magenta would read as a moved line.
 const GIT_MOVED_LINE_COLOR_CONFIG = [
+  "-c",
+  "color.diff.old=red",
+  "-c",
+  "color.diff.new=green",
   "-c",
   "color.diff.oldMoved=magenta bold",
   "-c",
