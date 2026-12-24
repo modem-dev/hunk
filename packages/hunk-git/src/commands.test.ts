@@ -361,11 +361,18 @@ describe("resolveGitMetadata", () => {
     const bin = createTempDir("hunk-git-metadata-bin-");
     const log = join(bin, "calls.log");
     const gitExecutable = join(bin, "git-counted");
-    writeFileSync(gitExecutable, `#!/bin/sh\necho call >> "${log}"\nexec git "$@"\n`);
+    // Answers as Git 2.31 and later do, so the test holds whatever Git is installed.
+    writeFileSync(
+      gitExecutable,
+      `#!/bin/sh\necho call >> "${log}"\nprintf '/repo\\n/repo/.git/worktrees/linked\\n/repo/.git\\n'\n`,
+    );
     chmodSync(gitExecutable, 0o755);
 
-    const metadata = resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable });
-    expect(metadata).toEqual(resolveGitMetadata(makeGitInput(), { cwd: repoRoot }));
+    expect(resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable })).toEqual({
+      repoRoot: "/repo",
+      gitDir: "/repo/.git/worktrees/linked",
+      commonDir: "/repo/.git",
+    });
     expect(readFileSync(log, "utf8")).toBe("call\n");
   });
 
