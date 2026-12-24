@@ -309,6 +309,10 @@ export function buildGitStashShowArgs(
 function formatGitCommandLabel(input: GitBackedInput) {
   switch (input.kind) {
     case "vcs": {
+      if (input.mergeBase) {
+        const flags = input.staged ? "--staged --merge-base" : "--merge-base";
+        return `hunk diff ${flags} ${input.range ?? ""}`.trimEnd();
+      }
       if (input.staged) {
         return "hunk diff --staged";
       }
@@ -1198,6 +1202,76 @@ export async function resolveGitDiffEndpointsAsync(
     };
   }
   return null;
+}
+
+/**
+ * Replaces a `--merge-base` request with the plain diff against the merge base it names now.
+ *
+ * Every other helper then takes its ordinary single-ref path, so the patch, stats, source reads,
+ * and untracked files of one load share one old side. Call it once per load or watch probe and
+ * never retain the result: the merge base moves when the branch is rebased or merges its base.
+ * Like `git diff --merge-base`, it refuses ranges and histories with several merge bases.
+ * Inputs without `mergeBase` pass through unchanged.
+ */
+export async function pinGitMergeBaseAsync(
+  input: ExtensionVcsDiffInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+): Promise<ExtensionVcsDiffInput> {
+  if (!input.mergeBase) return input;
+
+  const label = formatGitCommandLabel(input);
+  if (!input.range) {
+    throw new HunkExtensionUserError(`\`${label}\` needs a ref to find the merge base with.`, {
+      suggestions: ["Name the base branch, such as `hunk diff --merge-base main`."],
+    });
+  }
+
+  const ref = requireGitRevisionArg(input, input.range);
+  const revisions = splitLines(
+    await runGitTextAsync({ input, args: ["rev-parse", "--revs-only", ref], ...options }),
+  );
+  if (revisions.length === 0) throw createInvalidRevisionError(input);
+  if (revisions.length > 1 || revisions[0]!.startsWith("^")) {
+    throw new HunkExtensionUserError(
+      `\`${label}\` needs a single ref, but \`${ref}\` is a revision range.`,
+      { suggestions: ["Pass one branch or commit, such as `hunk diff --merge-base main`."] },
+    );
+  }
+
+  // Exit code 1 with no output is Git's answer for unrelated histories, not a failure.
+  const result = await runGitCommandAsync({
+    input,
+    args: ["merge-base", "--all", revisions[0]!, "HEAD"],
+    ...options,
+    acceptedExitCodes: [0, 1],
+  });
+  const mergeBases = splitLines(result.stdout);
+  if (mergeBases.length === 0) {
+    throw new HunkExtensionUserError(
+      `\`${label}\` found no merge base between \`${ref}\` and HEAD.`,
+      {
+        suggestions: [
+          "The two histories share no commit. In a shallow clone, fetch more history with `git fetch --unshallow`.",
+        ],
+      },
+    );
+  }
+  if (mergeBases.length > 1) {
+    throw new HunkExtensionUserError(
+      `\`${label}\` found several merge bases between \`${ref}\` and HEAD.`,
+      { suggestions: [`Pick one and compare against it: ${mergeBases.join(", ")}.`] },
+    );
+  }
+
+  return { ...input, range: mergeBases[0]!, mergeBase: undefined };
+}
+
+/** Split Git output into its non-empty trimmed lines. */
+function splitLines(output: string) {
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 /** Resolve a direct diff to two commits when neither side is live working state. */

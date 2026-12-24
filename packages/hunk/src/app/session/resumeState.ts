@@ -232,13 +232,21 @@ function parseSavedInput(value: unknown): CliInput | undefined {
         return isRecord(endpoints) &&
           typeof endpoints.from === "string" &&
           typeof endpoints.to === "string" &&
-          value.range === undefined
+          value.range === undefined &&
+          value.mergeBase === undefined
           ? { ...shared, rangeEndpoints: { from: endpoints.from, to: endpoints.to } }
           : undefined;
       }
-      return isOptionalString(value.range)
-        ? { ...shared, ...(value.range === undefined ? {} : { range: value.range }) }
-        : undefined;
+      if (!isOptionalString(value.range)) {
+        return undefined;
+      }
+      if (value.mergeBase !== undefined) {
+        // Dropping an unreadable flag would silently resume a different comparison.
+        return value.mergeBase === true && value.range !== undefined
+          ? { ...shared, range: value.range, mergeBase: true }
+          : undefined;
+      }
+      return { ...shared, ...(value.range === undefined ? {} : { range: value.range }) };
     }
     case "show":
       return isOptionalString(value.ref) && isOptionalStringList(value.pathspecs)

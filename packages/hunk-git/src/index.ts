@@ -9,6 +9,7 @@ import {
   listGitIgnoredDirectoryRoots,
   listGitUntrackedFilesAsync,
   parseGitNumstat,
+  pinGitMergeBaseAsync,
   resolveGitColorMovedOptionsAsync,
   resolveGitCommitRefAsync,
   resolveGitComparisonEndpointsAsync,
@@ -381,8 +382,14 @@ export function createGitVcsAdapter({
           const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
+          const mergeBaseLabel = input.mergeBase ? `merge-base ${range}` : undefined;
+          const diffInput = await pinGitMergeBaseAsync(input, {
+            cwd: repoRoot,
+            gitExecutable,
+            signal,
+          });
           const comparison = await createGitComparisonReview(
-            input,
+            diffInput,
             cwd,
             repoRoot,
             gitExecutable,
@@ -397,11 +404,11 @@ export function createGitVcsAdapter({
                   to: comparison.endpoints.head,
                 },
               }
-            : input;
+            : diffInput;
           const title = input.staged
-            ? `${repoName} staged changes`
+            ? `${repoName} staged changes${mergeBaseLabel ? ` from ${mergeBaseLabel}` : ""}`
             : range
-              ? `${repoName} ${range}`
+              ? `${repoName} ${mergeBaseLabel ?? range}`
               : `${repoName} working tree`;
           // Ask for stats before the patch so files too large to render can be
           // excluded from the diff instead of generating output nobody reads.
@@ -428,8 +435,14 @@ export function createGitVcsAdapter({
                 gitExecutable,
                 signal,
               )
-            : await createGitDiffSourceCapabilityAsync(input, repoRoot, cwd, gitExecutable, signal);
-          const untrackedPaths = await listGitUntrackedFilesAsync(input, {
+            : await createGitDiffSourceCapabilityAsync(
+                diffInput,
+                repoRoot,
+                cwd,
+                gitExecutable,
+                signal,
+              );
+          const untrackedPaths = await listGitUntrackedFilesAsync(diffInput, {
             cwd,
             repoRoot,
             gitExecutable,
@@ -476,9 +489,15 @@ export function createGitVcsAdapter({
           return buildGitWatchPlan(input, cwd, gitExecutable);
         },
         async watchSignature(input, { cwd, signal }) {
+          const diffInput = await pinGitMergeBaseAsync(input, {
+            cwd,
+            gitExecutable,
+            preventOptionalLocks: true,
+            signal,
+          });
           const trackedPatch = await runGitTextAsync({
             input,
-            args: buildGitDiffArgs(input),
+            args: buildGitDiffArgs(diffInput),
             cwd,
             gitExecutable,
             preventOptionalLocks: true,
@@ -490,7 +509,7 @@ export function createGitVcsAdapter({
             preventOptionalLocks: true,
             signal,
           });
-          const untrackedPaths = await listGitUntrackedFilesAsync(input, {
+          const untrackedPaths = await listGitUntrackedFilesAsync(diffInput, {
             cwd,
             repoRoot,
             gitExecutable,
@@ -500,7 +519,10 @@ export function createGitVcsAdapter({
           const untrackedSignatures = untrackedPaths.map(
             (filePath) => `untracked:${statSignature(join(repoRoot, filePath))}`,
           );
-          return [trackedPatch, ...untrackedSignatures].join("\n---\n");
+          // A moved merge base can leave the patch text unchanged while every old-side source
+          // now belongs to another commit, so it takes part in the signature by itself.
+          const mergeBaseSignature = input.mergeBase ? [`merge-base:${diffInput.range}`] : [];
+          return [...mergeBaseSignature, trackedPatch, ...untrackedSignatures].join("\n---\n");
         },
       },
       "revision-show": {
