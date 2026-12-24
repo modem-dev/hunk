@@ -124,6 +124,7 @@ import {
 } from "../panel/panelPreferences";
 import { SidePanel, type SidePanelTool } from "../panel/SidePanel";
 import type { ThemeMenuOption } from "./ThemeMenu";
+import { copySelectedHunk } from "../actions/copyHunk";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
 import { FilterField, ReviewActions } from "./ReviewControls";
@@ -820,6 +821,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.review.editActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
       "hunk.review.replyToActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
       "hunk.review.deleteActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
+      "hunk.review.copySelectedHunk": async () => {
+        const { message, tone } = await copySelectedHunk(
+          session.review.store.getSnapshot(),
+          (text) => navigator.clipboard.writeText(text),
+        );
+        session.toasts.show(message, tone);
+      },
       "hunk.review.saveNote": () => interactiveRef.current.saveFocused(),
       "hunk.view.toggleAgentNotes": () => void interactiveRef.current.toggleAgentNotes(),
       "hunk.review.focusFilter": () => filterRef.current?.focus(),

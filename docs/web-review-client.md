@@ -28,6 +28,7 @@ packages/hunk/src/web/
   navigation/deepLink.ts       #at=<address> read, written, and resolved
   actions/reviewActions.ts     posts review actions; typed outcomes; the stale-generation retry
   actions/toasts.tsx           failure toasts in an aria-live region
+  actions/copyHunk.ts          copies the selected hunk's raw diff text (`Y`)
   commands/webCommandTable.ts  every catalogued command classified; handlers by catalog id
   commands/keyboard.ts         DOM key events -> shared chord grammar; browser-reserved chords
   commands/useWebKeyboard.ts   the one keydown listener that runs page commands
@@ -376,12 +377,12 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   about it. Identity, titles, and chords come from the catalog; the page supplies handlers
   only for what it implements.
 
-  | Class                | Count | Commands                                                                                                                                                        |
-  | -------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | Implemented          | 37    | navigation and annotated navigation, scrolling, view keys, the gap toggle, notes (`c` `E` `R` `D`, save, previous/next), `a`, focus filter, refresh, help (`?`) |
-  | Deferred: renderer   | 1     | hunk headers (`m`): Pierre draws `@@` rows only in its built-in separator modes, which cannot coexist with the page's gap separators                            |
-  | Host-only (audit F4) | 5     | quit, edit in `$EDITOR`, agent skill, feedback, open in browser; extension commands are never in the table. Refresh is host-only but allowlisted (above)        |
-  | Terminal-only        | 13    | focus-area toggle (Tab is native), visual selection and copy (native selection), line-cursor align and styles, menu bar, copy decorations, file presentations   |
+  | Class                | Count | Commands                                                                                                                                                                         |
+  | -------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Implemented          | 38    | navigation and annotated navigation, scrolling, view keys, the gap toggle, notes (`c` `E` `R` `D`, save, previous/next), `a`, copy hunk (`Y`), focus filter, refresh, help (`?`) |
+  | Deferred: renderer   | 1     | hunk headers (`m`): Pierre draws `@@` rows only in its built-in separator modes, which cannot coexist with the page's gap separators                                             |
+  | Host-only (audit F4) | 5     | quit, edit in `$EDITOR`, agent skill, feedback, open in browser; extension commands are never in the table. Refresh is host-only but allowlisted (above)                         |
+  | Terminal-only        | 12    | focus-area toggle (Tab is native), visual selection and copy (native selection), line-cursor align and styles, menu bar, copy decorations, file presentations                    |
 
 - **Semantic commands lower, never re-derive.** Hunk and file navigation and the gap toggle go
   through `lowerAppCommandToReviewIntent` and `applyReviewIntent` on the page's local store,

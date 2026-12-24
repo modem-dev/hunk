@@ -7,6 +7,7 @@
  * gap toggle, the theme menu, mouse parity for hunk selection, and the keys the page must
  * leave alone — anything typed into a field and every browser or OS chord.
  */
+import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -452,4 +453,30 @@ test("keeps focus order sane and the open theme menu accessible", async ({ page 
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
     .map((violation) => violation.id);
   expect(serious).toEqual([]);
+});
+
+// Intent: `Y` right after `]` copies the hunk `]` selected, as the exact text git produced, and
+// a clipboard the browser refuses is reported instead of failing silently.
+test("copies the selected hunk as raw diff text", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openTestReview(page);
+  const patch = execFileSync("git", ["diff", "--staged", "--", "src/app/main.ts"], {
+    cwd: review!.repo!,
+    encoding: "utf8",
+  }).replaceAll("\r\n", "\n");
+  const secondHunk = patch.slice(patch.lastIndexOf("\n@@ ") + 1);
+
+  await page.locator(".review-stream").focus();
+  await page.keyboard.press("]");
+  await page.keyboard.press("Y");
+  await expect(page.getByTestId("toasts")).toContainText("Copied hunk to clipboard");
+  // Windows clipboards hand text back with CRLF line endings.
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replaceAll("\r\n", "\n")).toBe(secondHunk);
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await page.keyboard.press("Y");
+  await expect(page.locator('.toast[data-tone="error"]')).toContainText("Could not copy the hunk");
 });

@@ -53,12 +53,13 @@ const BROWSER_SAFE_SESSION_MODULES: readonly string[] = [
 ];
 
 // Presentation facts the browser shares with the terminal rather than restating: the
-// layout vocabulary and the `auto` split threshold, and the Pierre highlight options both
-// renderers pass. Each is a leaf with no runtime imports (asserted below), which is the only
+// layout vocabulary and the `auto` split threshold, the Pierre highlight options both
+// renderers pass, and the text a copied hunk carries. Each is a leaf with no runtime imports (asserted below), which is the only
 // reason the browser may reach outside the review model for them.
 const WEB_SHARED_PRESENTATION_MODULES: readonly string[] = [
   join(SRC_ROOT, "core", "run", "commandInputs.ts"),
   join(SRC_ROOT, "core", "documents", "highlightRenderOptions.ts"),
+  join(SRC_ROOT, "core", "patch", "hunk.ts"),
 ];
 
 // The command vocabulary the browser shares with the terminal (audit F1-F3): the catalog of
