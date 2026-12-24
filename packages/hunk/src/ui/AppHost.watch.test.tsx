@@ -194,6 +194,8 @@ describe("watched input lifecycle", () => {
       watch.setSignature("signature:replacement");
       watch.emit(0);
       await advanceWatch(setup, watch, 200);
+      // The reload reads real files, so its replacement observer can take more passes than that.
+      await flushUntil(setup, () => watch.sources.length > 1, "the replacement observer");
       expect(watch.sources).toHaveLength(2);
       expect(oldSource.closeCount).toBe(1);
 
