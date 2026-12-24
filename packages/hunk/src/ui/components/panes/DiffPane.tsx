@@ -2562,7 +2562,21 @@ export function DiffPane({
     }
 
     suppressViewportSelectionSync();
-    scrollBox.scrollTo(clampReviewScrollTop(revealScrollTop, viewportHeight));
+    const targetTop = clampReviewScrollTop(revealScrollTop, viewportHeight);
+    scrollBox.scrollTo(targetTop);
+
+    // A note added by the same command makes the stream taller, but the scroll box still clamps
+    // to the height it last laid out. Near the end of the stream that stops short of the note, so
+    // finish the scroll once the new height settles, unless something else has moved since.
+    const reachedTop = scrollBox.scrollTop;
+    if (reachedTop < targetTop) {
+      const finishReveal = () => {
+        if (scrollRef.current?.scrollTop === reachedTop) {
+          scrollRef.current.scrollTo(targetTop);
+        }
+      };
+      for (const delay of [0, 16, 48]) setTimeout(finishReveal, delay);
+    }
   }, [
     clampReviewScrollTop,
     clearPendingFileTopAlign,

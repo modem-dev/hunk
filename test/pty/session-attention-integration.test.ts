@@ -125,7 +125,7 @@ async function waitUntil<T>(
 }
 
 describe("PTY session attention marks", () => {
-  test("a session CLI highlight paints the range and reveals the deep line", async () => {
+  test("session CLI highlights and focused comments reveal their deep lines", async () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = createTallFilePair();
     const port = await reserveLoopbackPort();
@@ -259,6 +259,32 @@ describe("PTY session attention marks", () => {
       const navigatedRow = lineIndexOf(navigated, "line025");
       expect(navigatedRow).toBeGreaterThan(0);
       expect(navigatedRow).toBeLessThan(12);
+
+      // A focused comment shows its own card, not the top of the hunk it hangs in. The last line
+      // is the hard case: the card adds the very rows the viewport has to scroll into.
+      const comment = runSessionCli(
+        [
+          "comment",
+          "add",
+          sessionId,
+          "--file",
+          "after.ts",
+          "--new-line",
+          "130",
+          "--summary",
+          "FOCUSEDNOTE",
+          "--focus",
+        ],
+        port,
+        configHome,
+      );
+      expect(comment.exitCode).toBe(0);
+      const commented = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("FOCUSEDNOTE"),
+        5_000,
+      );
+      expect(commented).toContain("line130");
     } finally {
       session.close();
       if (daemonPid) {

@@ -1076,8 +1076,12 @@ export function useTerminalReview({
       commentId: string,
       options?: { reveal?: boolean },
     ): AppliedCommentResult =>
-      host.addLiveComment(input, commentId, { reveal: options?.reveal, measureMarkup }),
-    [host, measureMarkup],
+      host.addLiveComment(input, commentId, {
+        reveal: options?.reveal,
+        measureMarkup,
+        revealLine,
+      }),
+    [host, measureMarkup, revealLine],
   );
 
   /** Apply several live comments together after validating every target first. */
@@ -1090,8 +1094,9 @@ export function useTerminalReview({
       host.addLiveCommentBatch(inputs, requestId, {
         revealMode: options?.revealMode,
         measureMarkup,
+        revealLine,
       }),
-    [host, measureMarkup],
+    [host, measureMarkup, revealLine],
   );
 
   /** Prefer the row above the card, falling back to its anchor before layout is ready. */
