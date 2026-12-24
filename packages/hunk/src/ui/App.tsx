@@ -675,6 +675,7 @@ export function App({
     createReviewCapabilityLease,
     currentLineCursor: review.lineCursor,
     extensions,
+    initialReviewInfo: bootstrap.initialReviewInfo,
     initialSidebar: bootstrap.initialSidebar,
     minReviewHeight: MIN_EXTENSION_REVIEW_HEIGHT,
     minReviewWidth: DIFF_MIN_WIDTH,

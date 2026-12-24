@@ -310,6 +310,25 @@ describe("config resolution", () => {
     );
   });
 
+  test("starts the review info pane open by default and reads review_info from config", () => {
+    const home = createTempDir("hunk-config-home-");
+    const repo = createTempDir("hunk-config-repo-");
+    createRepo(repo);
+    const input = createPatchPagerInput();
+    const env = { HOME: home };
+
+    expect(resolveConfiguredCliInput(input, { cwd: repo, env }).input.options.reviewInfo).toBe(
+      true,
+    );
+
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    writeFileSync(join(home, ".config", "hunk", "config.toml"), "review_info = false\n");
+
+    expect(resolveConfiguredCliInput(input, { cwd: repo, env }).input.options.reviewInfo).toBe(
+      false,
+    );
+  });
+
   test("defaults tab width to 4 and rejects invalid configured widths", () => {
     const home = createTempDir("hunk-config-home-");
     const repo = createTempDir("hunk-config-repo-");
