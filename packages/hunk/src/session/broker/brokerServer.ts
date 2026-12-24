@@ -820,6 +820,9 @@ export async function serveSessionBrokerDaemon(
           resolve: (body) => sessionApiAuthorizationFacts(state, body),
           resolveFailureTargetSpecific: (body) => parseJsonRequestBytes(body).action !== "list",
           handle: async (body, facts) => {
+            // Bun closes a connection that stays quiet for ten seconds, which is shorter than a
+            // slow session may take to answer.
+            server.timeout(request, Math.ceil(LONGEST_SESSION_ACTION_HTTP_TIMEOUT_MS / 1_000));
             const response = await handleSessionApiRequest(state, request, body, facts.sessionId);
             return { body: (await response.json()) as never, status: response.status };
           },

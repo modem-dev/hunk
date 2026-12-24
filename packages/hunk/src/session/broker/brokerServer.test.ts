@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { connect, createServer } from "node:net";
 import { platform } from "node:os";
@@ -977,6 +977,30 @@ describe("Hunk session daemon server", () => {
       });
     } finally {
       SessionBrokerState.prototype.dispatchCommand = original;
+      server.stop(true);
+    }
+  });
+
+  test("keeps a session API connection open for as long as its client waits", async () => {
+    const port = await reserveLoopbackPort();
+    process.env.HUNK_MCP_HOST = "127.0.0.1";
+    process.env.HUNK_MCP_PORT = String(port);
+
+    const server = await serveSessionBrokerDaemon();
+    // Bun's own ten-second limit would otherwise close a slow reload or comment batch early.
+    const timeout = spyOn(server, "timeout");
+
+    try {
+      const response = await authenticatedFetch(port, "/session-api", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "list" }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(timeout.mock.calls.map(([, seconds]) => seconds)).toEqual([35]);
+    } finally {
+      timeout.mockRestore();
       server.stop(true);
     }
   });
