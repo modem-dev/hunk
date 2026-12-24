@@ -712,6 +712,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     sessionEnded,
     showFileDiff,
     keyHint,
+    { controller: streamController, layout },
   );
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
