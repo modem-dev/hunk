@@ -11,6 +11,9 @@ const REVIEW_TRIAGE_EXTENSION = resolve(
 const REVIEW_NOTE_NAVIGATOR_EXTENSION = resolve(
   fileURLToPath(new URL("../../examples/extensions/review-note-navigator", import.meta.url)),
 );
+const SUGGESTED_EDITS_EXTENSION = resolve(
+  fileURLToPath(new URL("../../examples/extensions/suggested-edits", import.meta.url)),
+);
 const REVIEW_SNAPSHOT_EXPORT_EXTENSION = resolve(
   fileURLToPath(new URL("../../examples/extensions/review-snapshot-export", import.meta.url)),
 );
@@ -1151,6 +1154,51 @@ export default function (hunk) {
         5_000,
       );
       expect(revealed).toContain("Navigate to this exact note.");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("the real suggested edits example applies a suggestion after consent", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createTwoFileRepoFixture();
+    const target = join(fixture.dir, "alpha.ts");
+    const before = readFileSync(target, "utf8");
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "unified", "--extension", SUGGESTED_EDITS_EXTENSION],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 34,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      await session.waitForText(/alpha\.ts/, { timeout: 20_000 });
+      await harness.ensureKeyboardIsLive(session);
+      // The first line is the removed one; a suggestion needs a new-side line.
+      await session.press("j");
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type("Rename it");
+      await session.press(["ctrl", "j"]);
+      await session.type("```suggestion");
+      await session.press(["ctrl", "j"]);
+      await session.type("export const suggested = 9;");
+      await session.press(["ctrl", "j"]);
+      await session.type("```");
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /1 suggested edit/, {
+        timeout: 5_000,
+      });
+
+      await harness.pressAndWaitForText(session, "f7", /\+ export const suggested = 9;/, {
+        timeout: 5_000,
+      });
+      await harness.pressAndWaitForText(session, ["shift", "a"], /Write alpha\.ts\?/, {
+        timeout: 5_000,
+      });
+      expect(readFileSync(target, "utf8")).toBe(before);
+
+      await harness.pressAndWaitForText(session, "enter", /✓ alpha\.ts/, { timeout: 10_000 });
+      expect(readFileSync(target, "utf8")).toContain("export const suggested = 9;");
     } finally {
       session.close();
     }
