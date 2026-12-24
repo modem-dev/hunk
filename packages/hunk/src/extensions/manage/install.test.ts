@@ -255,6 +255,33 @@ describe("hunk extension command runner", () => {
     expect(runner.out.join("")).toContain("runner-ext  v1.0.0");
   });
 
+  test("update without a name continues past an install whose source is gone", async () => {
+    const goneRepo = createExtensionRepoFixture("aaa-gone-ext");
+    const liveRepo = createExtensionRepoFixture("bbb-live-ext");
+    const runner = createRunnerIo();
+    for (const source of [goneRepo, liveRepo]) {
+      await runExtensionManageCommand(
+        { kind: "extension-manage", action: "install", source, yes: true },
+        runner.io,
+      );
+    }
+
+    rmSync(goneRepo, { recursive: true, force: true });
+    writeFileSync(join(liveRepo, "index.ts"), "export default () => void 0;\n");
+    runFixtureGit(liveRepo, ["commit", "--quiet", "-am", "change"]);
+    runner.out.length = 0;
+    runner.err.length = 0;
+
+    const exitCode = await runExtensionManageCommand(
+      { kind: "extension-manage", action: "update" },
+      runner.io,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(runner.out.join("")).toContain("Updated bbb-live-ext");
+    expect(runner.err.join("")).toContain("Could not update aaa-gone-ext.");
+  });
+
   test("install without --yes needs a confirmation and honors a refusal", async () => {
     const repo = createExtensionRepoFixture("prompted-ext");
     const noTerminal = createRunnerIo();
