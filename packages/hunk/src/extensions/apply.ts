@@ -569,11 +569,27 @@ function describeChangesetIssue(value: unknown): string | undefined {
 }
 
 /**
+ * Copy one changeset down to the fields a transform may edit in place.
+ *
+ * Nothing in the public contract stops a transform from assigning to `files` or to a file's
+ * own fields before it throws or forgets to return, so each one works on its own envelope,
+ * file list, file records, and stats. The parsed `metadata` stays shared: it is the whole diff
+ * model, and transforms are documented to pass it through untouched.
+ */
+function copyChangesetForTransform(changeset: Changeset): Changeset {
+  return {
+    ...changeset,
+    files: changeset.files.map((file) => ({ ...file, stats: { ...file.stats } })),
+  };
+}
+
+/**
  * Run every registered changeset transform, in registration order.
  *
  * Each transform sees the previous one's output, so extensions compose the way
  * config layers do. A transform that throws or returns something unusable is
- * skipped — the previous changeset carries forward — and the user is told which
+ * skipped — the previous changeset carries forward, without any edits the
+ * transform made before failing — and the user is told which
  * extension misbehaved, because silently reviewing the wrong file set is worse
  * than a visible warning.
  */
@@ -588,7 +604,7 @@ export async function applyExtensionChangesetTransforms(
   let current = changeset;
   for (const { extensionId, transform } of result.registry.changesetTransforms) {
     try {
-      const next = await transform(current, result.context);
+      const next = await transform(copyChangesetForTransform(current), result.context);
       const issue = describeChangesetIssue(next);
       if (issue) {
         result.context.notify(
