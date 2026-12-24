@@ -14,7 +14,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
  * intentionally limited to each file header block and stop after the `+++ ` file header so hunk
  * body lines that merely look like file headers are preserved verbatim.
  */
-type GitHeaderRewriteMode = "add" | "prepend-prefix" | "strip";
+type GitHeaderRewriteMode = "add" | "prepend-prefix" | "strip" | "swap";
 
 export interface SanitizedGitPatchFilePaths {
   path: string;
@@ -554,6 +554,10 @@ function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
     }
   }
 
+  if (rest === `b/${oldPath} a/${newPath}`) {
+    return { line, rewriteMode: "swap" as const, decodedPair };
+  }
+
   return null;
 }
 
@@ -661,7 +665,26 @@ function shouldStripMnemonicPair(oldPath: string, newPath: string, blockLines: s
   return true;
 }
 
-/** Convert already-prefixed or mnemonic-prefixed path pairs into Pierre's canonical shape. */
+/**
+ * Recognize the `b/X a/Y` pair `git diff -R` writes and return its unprefixed paths.
+ *
+ * With --no-prefix, a rename from a real `b/` directory into `a/` looks the same, so the paths must
+ * agree with the rename/copy metadata, or with each other when the block has none.
+ */
+function splitReversedGitPathPair(oldPath: string, newPath: string, blockLines: string[]) {
+  if (!oldPath.startsWith("b/") || !newPath.startsWith("a/")) {
+    return null;
+  }
+
+  const paths = { oldPath: oldPath.slice(2), newPath: newPath.slice(2) };
+  const metadata = findRenameOrCopyMetadata(blockLines);
+  const isReversed = metadata
+    ? metadata.oldPath === paths.oldPath && metadata.newPath === paths.newPath
+    : paths.oldPath === paths.newPath;
+  return isReversed ? paths : null;
+}
+
+/** Convert already-prefixed, reversed, or mnemonic-prefixed path pairs into Pierre's canonical shape. */
 function canonicalizeKnownGitPathPair(oldPath: string, newPath: string, blockLines: string[]) {
   const oldMnemonic = splitGitMnemonicPrefix(oldPath);
   const newMnemonic = splitGitMnemonicPrefix(newPath);
@@ -675,6 +698,17 @@ function canonicalizeKnownGitPathPair(oldPath: string, newPath: string, blockLin
       return null;
     }
     return { oldPath, newPath, rewriteMode: "add" as const, changed: false, isCanonical: true };
+  }
+
+  const reversed = splitReversedGitPathPair(oldPath, newPath, blockLines);
+  if (reversed) {
+    return {
+      oldPath: `a/${reversed.oldPath}`,
+      newPath: `b/${reversed.newPath}`,
+      rewriteMode: "swap" as const,
+      changed: true,
+      isCanonical: false,
+    };
   }
 
   if (oldMnemonic && newMnemonic && shouldStripMnemonicPair(oldPath, newPath, blockLines)) {
@@ -723,11 +757,11 @@ function rewriteUnifiedFileLine(
   const normalizedPath =
     mode === "strip"
       ? (splitGitMnemonicPrefix(decodedPathName)?.path ?? decodedPathName)
-      : decodedPathName;
+      : mode === "swap"
+        ? decodedPathName.replace(/^[ab]\//, "")
+        : decodedPathName;
 
   const prefixedPath =
-    mode === "prepend-prefix" || mode === "strip"
-      ? `${prefix}${normalizedPath}`
-      : withGitPrefix(normalizedPath, prefix);
+    mode === "add" ? withGitPrefix(normalizedPath, prefix) : `${prefix}${normalizedPath}`;
   return `${marker}${prefixedPath}${suffix}`;
 }
