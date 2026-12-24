@@ -3141,3 +3141,85 @@ body {
     overflow: auto;
   }
 }
+
+/* -- Forced colors (Windows High Contrast and the like) --------------------------------- */
+
+/* The browser replaces every background, border color, and shadow with the reader's own few
+   colors, so a state drawn only with those disappears. Each such state is redrawn here in
+   system colors: Highlight marks what is selected or on. Changed lines keep their `+` and `-`
+   (stream/PierreFileView.tsx). */
+@media (forced-colors: active) {
+  .menu-switch {
+    box-sizing: border-box;
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+  }
+
+  .menu-switch::after {
+    top: 1px;
+    left: 1px;
+    background: ButtonText;
+  }
+
+  .menu-row[aria-checked="true"] .menu-switch {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .menu-row[aria-checked="true"] .menu-switch::after {
+    left: 13px;
+    background: HighlightText;
+  }
+
+  .segmented button[aria-checked="true"],
+  .segmented.icon-segmented button[aria-checked="true"],
+  .tool-button[aria-pressed="true"],
+  .toolbar .tool-button[aria-pressed="true"] {
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  .toolbar .status[data-state="connected"],
+  .progress-fill {
+    background: CanvasText;
+  }
+
+  .progress-track {
+    outline: 1px solid CanvasText;
+  }
+
+  .hunk-rail {
+    background: Highlight;
+  }
+
+  .agent-highlight {
+    background: transparent;
+    outline: 2px solid Highlight;
+  }
+
+  /* A forced border shows even where the theme leaves it transparent, so an unselected row
+     would carry the selected row's bar. */
+  .flat-file,
+  .notes-row {
+    border-left-color: Canvas;
+  }
+
+  .side-panel-tabs [role="tab"] {
+    border-bottom-color: Canvas;
+  }
+
+  .flat-file[data-selected],
+  .notes-row[data-active] {
+    border-left-color: Highlight;
+  }
+
+  .side-panel-tabs [role="tab"][aria-selected="true"] {
+    border-bottom-color: Highlight;
+  }
+
+  .menu [role="option"][data-active],
+  .picker-option[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
