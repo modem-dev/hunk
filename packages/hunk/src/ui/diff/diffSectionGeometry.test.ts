@@ -491,6 +491,41 @@ describe("measureDiffSectionGeometry", () => {
     expect(JSON.stringify(previous.plannedRows)).toContain("edit 20");
   });
 
+  test("keeps the row layout identity when a scope covers every hunk", () => {
+    const before = Array.from({ length: 40 }, (_, index) => `const line${index} = ${index};`);
+    const after = before.map((line, index) =>
+      index === 2 || index === 30 ? `${line} // x` : line,
+    );
+    const file = createTestDiffFile({
+      after: lines(...after),
+      before: lines(...before),
+      id: "scoped",
+      path: "scoped.ts",
+    });
+    /** Read the identity that decides whether a text selection survives a remeasurement. */
+    const identityFor = (scope?: ReadonlySet<number>) =>
+      measureDiffSectionGeometry(
+        file,
+        "split",
+        true,
+        theme,
+        [],
+        120,
+        true,
+        false,
+        new Set(),
+        undefined,
+        false,
+        undefined,
+        undefined,
+        scope,
+      ).rowLayoutIdentity;
+
+    expect(file.metadata.hunks).toHaveLength(2);
+    expect(identityFor(new Set([0, 1]))).toBe(identityFor());
+    expect(identityFor(new Set([1]))).not.toBe(identityFor());
+  });
+
   test("measures the message row and its bottom padding for files with no visible hunks", () => {
     const file = createTestDiffFile({
       after: "const stable = true;\n",

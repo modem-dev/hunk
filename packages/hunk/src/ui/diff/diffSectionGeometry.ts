@@ -11,7 +11,11 @@ import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
 import { findMaxLineNumber } from "./codeColumns";
 import { measureDiffSectionExtent, measureSectionNoteHeights } from "./diffSectionExtent";
-import { buildDiffSectionRowPlan, type BuildDiffSectionRowPlanOptions } from "./diffSectionRowPlan";
+import {
+  bindingHunkScope,
+  buildDiffSectionRowPlan,
+  type BuildDiffSectionRowPlanOptions,
+} from "./diffSectionRowPlan";
 import { type FileSourceStatus } from "./expandCollapsedRows";
 import {
   plannedReviewRowContributesToHunkBounds,
@@ -512,8 +516,10 @@ export function measureDiffSectionGeometry(
     theme.lineNumberBg,
     theme.lineNumberFg,
   ].join(":");
-  const scopeCacheKey = visibleHunkIndexes
-    ? `:scope:${[...visibleHunkIndexes].sort((a, b) => a - b).join(",")}`
+  // A scope that keeps every hunk plans the unscoped rows, so it shares their cache and identity.
+  const scopedHunkIndexes = bindingHunkScope(file, visibleHunkIndexes);
+  const scopeCacheKey = scopedHunkIndexes
+    ? `:scope:${[...scopedHunkIndexes].sort((a, b) => a - b).join(",")}`
     : "";
   const expansionKey = expansionCacheKey(expandedKeys, sourceStatus);
   const cacheKey = `${file.id}:${layout}:${showHunkHeaders ? 1 : 0}:${themeCacheKey}:${geometryCacheWidth}:${showLineNumbers ? 1 : 0}:${wrapLines ? 1 : 0}:${reserveAddNoteColumn ? 1 : 0}:tabs:${tabWidth}:hunkGap:${hunkGap}${scopeCacheKey}${expansionKey}${notesCacheKey(visibleAgentNotes)}`;
@@ -533,7 +539,7 @@ export function measureDiffSectionGeometry(
     hunkGap,
     theme,
     visibleAgentNotes,
-    visibleHunkIndexes,
+    visibleHunkIndexes: scopedHunkIndexes,
   });
   const heightOptions = {
     layout,
