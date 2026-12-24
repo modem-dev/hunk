@@ -106,6 +106,30 @@ describe("assessSessionRegistration", () => {
 
     expect(admission).toMatchObject({ ok: false, fileCount: 5 });
   });
+
+  // Intent: the size is added up from parts, one of them remembered between snapshots, and must
+  // still equal the frame the client sends.
+  test("measures the exact register message for every snapshot of one registration", () => {
+    const registration = {
+      ...createTestRegistrationWithFiles(3),
+      title: "日本語 “quoted” \u{1F600}",
+    };
+
+    for (const selectedHunkIndex of [0, 12_345]) {
+      const base = createTestSessionSnapshot();
+      const snapshot = { ...base, state: { ...base.state, selectedHunkIndex } };
+      const messageBytes = Buffer.byteLength(
+        JSON.stringify({ type: "register", registration, snapshot }),
+      );
+      const admit = (maxMessageBytes: number) =>
+        assessSessionRegistration(registration, snapshot, {
+          ...HUNK_SESSION_REGISTRATION_LIMITS,
+          maxMessageBytes,
+        }).ok;
+      expect(admit(messageBytes)).toBe(true);
+      expect(admit(messageBytes - 1)).toBe(false);
+    }
+  });
 });
 
 describe("describeOversizedSessionRegistration", () => {
