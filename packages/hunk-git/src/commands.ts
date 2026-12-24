@@ -44,6 +44,10 @@ interface RunGitCommandOptions extends RunGitTextOptions {
   acceptedExitCodes?: number[];
   /** Give up on a command whose output outgrows this many bytes. */
   maxOutputBytes?: number;
+  /** Fail on an object missing from a partial clone instead of downloading it. */
+  preventLazyFetch?: boolean;
+  /** Let Git write a large result without waiting for this thread to read it. */
+  spoolStdout?: boolean;
 }
 
 export interface GitColorMovedOptions {
@@ -527,6 +531,8 @@ async function runGitCommandAsync({
   signal,
   acceptedExitCodes = [0],
   maxOutputBytes,
+  preventLazyFetch = false,
+  spoolStdout,
 }: RunGitCommandOptions): Promise<RunGitCommandResult> {
   let result: Awaited<ReturnType<typeof runAbortableCommand>>;
   try {
@@ -534,7 +540,15 @@ async function runGitCommandAsync({
       cwd,
       signal,
       maxOutputBytes,
-      env: preventOptionalLocks ? { ...process.env, GIT_OPTIONAL_LOCKS: "0" } : undefined,
+      spoolStdout,
+      env:
+        preventOptionalLocks || preventLazyFetch
+          ? {
+              ...process.env,
+              ...(preventOptionalLocks ? { GIT_OPTIONAL_LOCKS: "0" } : {}),
+              ...(preventLazyFetch ? { GIT_NO_LAZY_FETCH: "1" } : {}),
+            }
+          : undefined,
     });
   } catch (error) {
     if (signal?.aborted) signal.throwIfAborted();
@@ -591,6 +605,11 @@ export async function loadGitReviewDiff({
     input,
     args: buildGitDiffArgs(patchInput, [], colorMoved),
     maxOutputBytes: MAX_UNCHECKED_PATCH_BYTES,
+    // The stats need the same objects, and both runs would download them. This one fails instead,
+    // and the run below finds them already fetched.
+    preventLazyFetch: true,
+    // Only a terminal review has an interface to load meanwhile.
+    spoolStdout: process.stdout.isTTY === true,
     signal: signal ? AbortSignal.any([signal, uncheckedPatch.signal]) : uncheckedPatch.signal,
   }).then(
     (result) => result.stdout,

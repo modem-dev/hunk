@@ -188,30 +188,30 @@ async function createGitRevisionSourceCapabilityAsync(
   };
 }
 
-/** Describe a direct commit-to-commit Git diff without labeling live state as a comparison. */
-async function createGitComparisonReview(
-  input: ExtensionVcsDiffInput,
-  cwd: string,
+/** Describe the commits between two compared revisions. */
+async function loadGitComparisonReview(
+  endpoints: { base: string; head: string },
   repoRoot: string,
   gitExecutable: string,
   signal?: AbortSignal,
 ) {
-  const endpoints = await resolveGitComparisonEndpointsAsync(input, {
-    cwd,
-    repoRoot,
-    gitExecutable,
-    signal,
-  });
-  if (!endpoints) return undefined;
   const revision = `${endpoints.base}..${endpoints.head}`;
   const [commits, commitCount] = await Promise.all([
     loadGitReviewCommits(revision, { cwd: repoRoot, gitExecutable, signal }),
     countGitReviewCommits(revision, { cwd: repoRoot, gitExecutable, signal }),
   ]);
-  return {
-    endpoints,
-    review: comparisonReviewInfo("Git", endpoints.base, endpoints.head, commits, commitCount),
-  };
+  return comparisonReviewInfo("Git", endpoints.base, endpoints.head, commits, commitCount);
+}
+
+/**
+ * Wait for Git queries that were started together.
+ *
+ * Every query settles before this returns or throws, so none outlives a failed load, and the
+ * earliest listed failure is the one reported.
+ */
+async function settleGitQueries<T extends readonly unknown[]>(queries: readonly [...T]) {
+  await Promise.allSettled(queries);
+  return await Promise.all(queries);
 }
 
 /** Build exact source capability data while asynchronously hashing a possible index. */
@@ -376,24 +376,23 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
+          const [repoRoot, colorMoved] = await settleGitQueries([
+            resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+          ]);
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
-          const comparison = await createGitComparisonReview(
-            input,
+          const endpoints = await resolveGitComparisonEndpointsAsync(input, {
             cwd,
             repoRoot,
             gitExecutable,
             signal,
-          );
-          const patchInput: ExtensionVcsDiffInput = comparison
+          });
+          const patchInput: ExtensionVcsDiffInput = endpoints
             ? {
                 ...input,
                 range: undefined,
-                rangeEndpoints: {
-                  from: comparison.endpoints.base,
-                  to: comparison.endpoints.head,
-                },
+                rangeEndpoints: { from: endpoints.base, to: endpoints.head },
               }
             : input;
           const title = input.staged
@@ -401,46 +400,41 @@ export function createGitVcsAdapter({
             : range
               ? `${repoName} ${range}`
               : `${repoName} working tree`;
-          const colorMoved = await resolveGitColorMovedOptionsAsync(input, {
-            cwd,
-            gitExecutable,
-            signal,
-          });
-          const gitFacts = [
-            loadGitReviewDiff({
-              input,
-              patchInput,
-              colorMoved,
-              repoRoot,
-              cwd,
-              gitExecutable,
-              signal,
-            }),
-            comparison
-              ? createGitSourceCapabilityAsync(
-                  input,
-                  repoRoot,
-                  {
-                    old: { kind: "git-ref", ref: comparison.endpoints.base },
-                    new: { kind: "git-ref", ref: comparison.endpoints.head },
-                  },
-                  gitExecutable,
-                  signal,
-                )
-              : createGitDiffSourceCapabilityAsync(input, repoRoot, cwd, gitExecutable, signal),
-            listGitUntrackedFilesAsync(input, { cwd, repoRoot, gitExecutable, signal }),
-          ] as const;
-          // Nothing outlives a failed load, and the diff's own error outranks what follows from it.
-          await Promise.allSettled(gitFacts);
-          const [{ patchText, largeFiles }, sourceCapability, untrackedPaths] =
-            await Promise.all(gitFacts);
+          const [review, { patchText, largeFiles }, sourceCapability, untrackedPaths] =
+            await settleGitQueries([
+              endpoints
+                ? loadGitComparisonReview(endpoints, repoRoot, gitExecutable, signal)
+                : undefined,
+              loadGitReviewDiff({
+                input,
+                patchInput,
+                colorMoved,
+                repoRoot,
+                cwd,
+                gitExecutable,
+                signal,
+              }),
+              endpoints
+                ? createGitSourceCapabilityAsync(
+                    input,
+                    repoRoot,
+                    {
+                      old: { kind: "git-ref", ref: endpoints.base },
+                      new: { kind: "git-ref", ref: endpoints.head },
+                    },
+                    gitExecutable,
+                    signal,
+                  )
+                : createGitDiffSourceCapabilityAsync(input, repoRoot, cwd, gitExecutable, signal),
+              listGitUntrackedFilesAsync(input, { cwd, repoRoot, gitExecutable, signal }),
+            ]);
 
           return {
             repoRoot,
             sourceLabel: repoRoot,
             title,
             patchText,
-            review: comparison?.review,
+            review,
             ...sourceCapability,
             extraFiles: largeFiles.map(
               (file): ExtensionVcsExtraFile => ({

@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -100,35 +101,55 @@ function createRefMovingGitExecutable(repo: string, movedRevision: string) {
 }
 
 /**
- * Wrap Git so diff stats finish only once the patch has been asked for.
+ * Wrap Git so one review's stats or its first patch run a shell snippet before Git.
  *
- * A load that waits for the stats first leaves the wrapper waiting until it gives up and fails.
+ * `$state/patch` exists once the first patch was asked for. Later patches go straight to Git.
+ * Snippets can run the real Git as `$git`.
  */
-function createStatsAfterPatchGitExecutable(dir: string) {
+function createScriptedGitExecutable({ onStats = ":", onFirstPatch = ":" }) {
   const gitExecutable = Bun.which("git");
   if (!gitExecutable) throw new Error("Git is required for adapter tests.");
-  const wrapper = join(dir, "stats-after-patch-git");
-  const patchStarted = JSON.stringify(join(dir, "patch-started"));
+  const state = createTempDir("hunk-git-adapter-scripted-");
+  const wrapper = join(state, "scripted-git");
   writeFileSync(
     wrapper,
     [
       "#!/bin/sh",
+      `state=${JSON.stringify(state)}`,
+      `git=${JSON.stringify(gitExecutable)}`,
       'case " $* " in',
-      '  *" --numstat "*)',
-      "    tries=0",
-      `    while [ ! -e ${patchStarted} ]; do`,
-      "      tries=$((tries + 1))",
-      '      [ "$tries" -gt 100 ] && { echo "patch never started" >&2; exit 3; }',
-      "      sleep 0.05",
-      "    done ;;",
-      `  *" diff "*) : > ${patchStarted} ;;`,
+      `  *" --numstat "*) ${onStats} ;;`,
+      `  *" diff "*) if mkdir "$state/patch" 2>/dev/null; then ${onFirstPatch}; fi ;;`,
       "esac",
-      `exec ${JSON.stringify(gitExecutable)} "$@"`,
+      'exec "$git" "$@"',
       "",
     ].join("\n"),
   );
   chmodSync(wrapper, 0o755);
-  return wrapper;
+  return { wrapper, state };
+}
+
+/** Shell that waits for a path to exist, and fails Git when it never does. */
+function waitForPathSnippet(path: string) {
+  return `tries=0; while [ ! -e "${path}" ]; do tries=$((tries + 1)); [ "$tries" -gt 100 ] && { echo "never saw ${path}" >&2; exit 3; }; sleep 0.05; done`;
+}
+
+/** Create a repository with one unstaged edit from `one` to `two`. */
+function createEditedTempRepo() {
+  const repo = createTempRepo("hunk-git-adapter-edited-");
+  writeFileSync(join(repo, "file.txt"), "one\n");
+  git(repo, "add", "file.txt");
+  git(repo, "commit", "-m", "initial");
+  writeFileSync(join(repo, "file.txt"), "two\n");
+  return repo;
+}
+
+/** Load a working-tree review through one Git executable. */
+function loadWorkingTreeReview(repo: string, gitExecutable: string) {
+  return createGitVcsAdapter({ gitExecutable }).operations["working-tree-diff"]!.load(
+    { kind: "vcs", staged: false, options: {} },
+    { cwd: repo },
+  );
 }
 
 afterEach(() => {
@@ -395,28 +416,78 @@ describe("GitVcsAdapter", () => {
     ]);
   });
 
-  test.skipIf(process.platform === "win32")(
-    "loads the patch while Git is still collecting diff stats",
-    async () => {
-      const repo = createTempRepo("hunk-git-adapter-parallel-");
-      writeFileSync(join(repo, "file.txt"), "one\n");
-      git(repo, "add", "file.txt");
-      git(repo, "commit", "-m", "initial");
-      writeFileSync(join(repo, "file.txt"), "two\n");
-
-      const adapter = createGitVcsAdapter({
-        gitExecutable: createStatsAfterPatchGitExecutable(
-          createTempDir("hunk-git-adapter-parallel-bin-"),
-        ),
+  // These wrap Git in a shell script.
+  describe.skipIf(process.platform === "win32")("patch loaded beside the diff stats", () => {
+    test("starts while Git is still collecting the stats", async () => {
+      const { wrapper } = createScriptedGitExecutable({
+        onStats: waitForPathSnippet("$state/patch"),
       });
-      const result = await adapter.operations["working-tree-diff"]!.load(
-        { kind: "vcs", staged: false, options: {} },
-        { cwd: repo },
-      );
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
 
       expect(result.patchText).toContain("+two");
-    },
-  );
+    });
+
+    test("is loaded again when Git fails, instead of showing an empty review", async () => {
+      const { wrapper } = createScriptedGitExecutable({ onFirstPatch: "exit 3" });
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
+
+      expect(result.patchText).toContain("+two");
+    });
+
+    test("is stopped and loaded again when it outgrows its bound", async () => {
+      // Never ends by itself, so only the bound lets this load finish.
+      const { wrapper } = createScriptedGitExecutable({
+        onFirstPatch: "head -c 68000000 /dev/zero; exec sleep 60",
+      });
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
+
+      expect(result.patchText).toContain("+two");
+    });
+
+    test("leaves downloads a partial clone needs to the stats", async () => {
+      const source = createEditedTempRepo();
+      git(source, "commit", "-am", "edit");
+      git(source, "config", "uploadpack.allowFilter", "true");
+      const clone = join(createTempDir("hunk-git-adapter-partial-"), "clone");
+      git(
+        source,
+        "clone",
+        "--quiet",
+        "--no-checkout",
+        "--filter=blob:none",
+        `file://${source}`,
+        clone,
+      );
+      // The first patch ends before the stats start, so whatever it lacks it would have to fetch.
+      const { wrapper, state } = createScriptedGitExecutable({
+        onFirstPatch:
+          'GIT_TRACE="$state/trace" "$git" "$@"; code=$?; : > "$state/ended"; exit $code',
+        onStats: waitForPathSnippet("$state/ended"),
+      });
+
+      const result = await createGitVcsAdapter({ gitExecutable: wrapper }).operations[
+        "working-tree-diff"
+      ]!.load({ kind: "vcs", staged: false, range: "HEAD~1..HEAD", options: {} }, { cwd: clone });
+
+      expect(result.patchText).toContain("+two");
+      expect(readFileSync(join(state, "trace"), "utf8")).not.toContain("fetch");
+    });
+
+    test("is stopped when the stats fail", async () => {
+      const { wrapper, state } = createScriptedGitExecutable({
+        onFirstPatch: 'echo $$ > "$state/pid.tmp"; mv "$state/pid.tmp" "$state/pid"; exec sleep 60',
+        onStats: `${waitForPathSnippet("$state/pid")}; echo "stats failed" >&2; exit 3`,
+      });
+
+      await expect(loadWorkingTreeReview(createEditedTempRepo(), wrapper)).rejects.toThrow();
+
+      const pid = Number(readFileSync(join(state, "pid"), "utf8"));
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
+  });
 
   test.skipIf(process.platform === "win32")(
     "pins revision metadata, patch text, and source reads to one resolved commit",

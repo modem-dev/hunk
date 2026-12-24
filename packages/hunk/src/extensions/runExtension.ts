@@ -27,8 +27,7 @@ import {
 import type { ExtensionPaneProps, ExtensionSidebarComponent } from "../extension-api/types";
 import { parseKeyChord, toKeyChordList } from "../lib/commandKeys";
 import { toUserFacingError } from "../core/run/errors";
-import { toInternalVcsStatus } from "./vcsStatus";
-import { toInternalVcsPatchResult } from "./vcsPatchResult";
+import { deferVcsStatusCapability } from "./deferredVcsStatus";
 import type {
   ExtensionVcsHistoryCommit,
   ExtensionVcsHistoryRangeSelection,
@@ -172,7 +171,10 @@ function toInternalVcsOperation(
   return {
     async load(input, context) {
       try {
-        return toInternalVcsPatchResult(await operation.load(input, context));
+        const result = await operation.load(input, context);
+        // The conversion reaches the diff engine, so it loads only once there is a result to parse.
+        const { toInternalVcsPatchResult } = await import("./vcsPatchResult");
+        return toInternalVcsPatchResult(result);
       } catch (error) {
         throw toUserFacingError(error);
       }
@@ -597,7 +599,7 @@ export function toInternalVcsAdapter(
       return { id: adapterId, repoRoot: detectionFields.repoRoot };
     },
     operations: internalOperations,
-    status: toInternalVcsStatus(adapterFields.status),
+    status: deferVcsStatusCapability(adapterFields.status),
     ...(history && {
       history: {
         async open(input, context) {
