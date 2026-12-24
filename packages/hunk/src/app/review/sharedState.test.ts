@@ -258,6 +258,28 @@ describe("buildReviewPresentationDefaults", () => {
     expect(typeof defaults.theme.syntaxColors.keyword).toBe("string");
     expect(defaults.theme.tokens.syntaxColors).toBeUndefined();
   });
+
+  test("describes a terminal-based custom theme to the browser as it describes terminal itself", () => {
+    const describeTestTheme = (initialTheme: string) => {
+      const { theme } = buildReviewPresentationDefaults(
+        createTestSharedBootstrap([], {
+          initialTheme,
+          customThemes: [{ id: "mine", base: "terminal", addedBg: "#c8f0c8" }],
+        }),
+      );
+      if (theme.kind !== "custom") throw new Error("expected resolved tokens");
+      return theme;
+    };
+
+    const terminal = describeTestTheme("terminal");
+    // Same scopes and same absent Shiki base, so the page highlights code alike for both.
+    expect(describeTestTheme("mine")).toEqual({
+      ...terminal,
+      id: "mine",
+      label: "mine",
+      tokens: { ...terminal.tokens, addedBg: "#c8f0c8" },
+    });
+  });
 });
 
 describe("ReviewProducer shared state", () => {
