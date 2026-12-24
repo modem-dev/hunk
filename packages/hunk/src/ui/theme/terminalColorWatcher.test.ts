@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { RendererControlState } from "@opentui/core";
 import type { TerminalColors } from "../../core/theme/terminalColors";
@@ -263,22 +263,31 @@ describe("terminal color watcher", () => {
     dispose();
   });
 
-  test("stops waiting for a fence the terminal never answers", async () => {
-    const renderer = createTestColorRenderer();
-    const { changes, dispose } = startTestWatcher(renderer, { fenceExpiryMs: 40 });
+  test("stops waiting for a fence the terminal never answers", () => {
+    // A busy machine can take longer than the fence lives to get here, so the test owns the clock.
+    jest.useFakeTimers();
+    try {
+      const renderer = createTestColorRenderer();
+      const { changes, dispose } = startTestWatcher(renderer, { fenceExpiryMs: 40 });
 
-    renderer.deliver("\x1b[?997;1n");
-    await waitForTestDebounce();
-    renderer.deliver(...createTestColorReplies(DARK));
-    renderer.deliver("\x1b[?997;2n");
-    await waitForTestDebounce();
-    expect(renderer.writes).toHaveLength(1);
+      renderer.deliver("\x1b[?997;1n");
+      jest.advanceTimersByTime(20);
+      renderer.deliver(...createTestColorReplies(DARK));
+      renderer.deliver("\x1b[?997;2n");
+      jest.advanceTimersByTime(20);
+      expect(renderer.writes).toHaveLength(1);
 
-    await Bun.sleep(50);
-    expect(renderer.writes).toHaveLength(2);
-    renderer.deliver(...createTestColorReplies(LIGHT));
-    expect(changes.map((colors) => colors.background)).toEqual([DARK.background, LIGHT.background]);
-    dispose();
+      jest.advanceTimersByTime(20);
+      expect(renderer.writes).toHaveLength(2);
+      renderer.deliver(...createTestColorReplies(LIGHT));
+      expect(changes.map((colors) => colors.background)).toEqual([
+        DARK.background,
+        LIGHT.background,
+      ]);
+      dispose();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("does not probe while the renderer is suspended", async () => {
