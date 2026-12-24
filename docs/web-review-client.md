@@ -122,8 +122,9 @@ packages/hunk/src/web/
   sidecar annotations stay out of the store, as in every surface, and reach annotated navigation
   through `buildReviewAnnotationIndexFromNotes`, with every file the sidecar names
   (`agentContext`, even without a summary or annotations) as a stop on the annotated-file tour.
-  The snapshot says what the terminal shows: a reload that changes a file's content marks its
-  notes `stale` at their last anchor, even when their hunk is gone, and never hides them
+  The snapshot says what the terminal shows: a reload that changes a file's content moves each
+  note with its unchanged lines (`core/review/noteReanchoring.ts`), and marks a note it cannot
+  follow `stale` at its last anchor, even when its hunk is gone, and never hides it
   (`reconcileReviewNoteResolution` in `core/review/state.ts`); sidecar STML bodies are
   present only when the session enabled `--experimental`.
 - **Digests.** A resource descriptor in the published catalog is usually unmeasured, and the
