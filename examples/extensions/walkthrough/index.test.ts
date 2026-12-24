@@ -192,9 +192,12 @@ describe("walk sources", () => {
     const linkParent = mkdtempSync(join(tmpdir(), "hunk-walk-link-"));
     tempDirs.push(linkParent);
     const linked = join(linkParent, "repo");
+    const otherLink = join(linkParent, "other");
     symlinkSync(dir, linked, "junction");
+    symlinkSync(dir, otherLink, "junction");
 
-    for (const path of ["a.ts", join(linked, "src", "a.ts"), join(dir, "src", "a.ts")]) {
+    const roots = [linked, otherLink, dir];
+    for (const path of ["a.ts", ...roots.map((root) => join(root, "src", "a.ts"))]) {
       const walk = await loadTestStops(dir, [{ path }], join(linked, "src"));
       expect(walk.files[0]!.path).toBe("src/a.ts");
     }

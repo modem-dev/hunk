@@ -7,7 +7,7 @@
  */
 import { execFile } from "node:child_process";
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { HunkExtensionUserError } from "hunkdiff/extension";
 import type { WalkFile, WalkNote } from "./document";
@@ -46,16 +46,25 @@ function leavesBase(path: string) {
 }
 
 /**
- * Resolves one user path to a root-relative path that stays inside the root and follows no link.
+ * Rewrites an absolute path so that it starts with the root as the root itself is spelled.
  *
- * The root is a real path, but the working directory may be spelled through a link or a Windows
- * short name. Paths below it are rebased onto its real path so only links beyond it are refused.
+ * A link or a Windows short name can lead to the root under another name. The outermost parent that
+ * really is the root wins, so links inside the repository stay in the path and are still refused.
  */
+async function respellFromRoot(root: string, path: string) {
+  let respelled = path;
+  for (let parent = path; ; parent = dirname(parent)) {
+    const real = await realpath(parent).catch(() => null);
+    if (real === root) respelled = join(root, relative(parent, path));
+    if (dirname(parent) === parent) return respelled;
+  }
+}
+
+/** Resolves one user path to a root-relative path that stays inside the root and follows no link. */
 async function resolveInsideRoot(root: string, cwd: string, path: string) {
-  const requested = resolve(cwd, path);
-  const fromCwd = relative(cwd, requested);
-  const absolute =
-    isAbsolute(path) && leavesBase(fromCwd) ? requested : resolve(await realpath(cwd), fromCwd);
+  const absolute = isAbsolute(path)
+    ? await respellFromRoot(root, resolve(path))
+    : resolve(await realpath(cwd), path);
   const inside = relative(root, absolute);
   if (leavesBase(inside)) {
     throw new HunkExtensionUserError(`${path} is outside ${root}.`, {
