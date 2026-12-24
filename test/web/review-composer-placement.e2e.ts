@@ -57,6 +57,8 @@ async function openTestTallReview(page: Page, testInfo: TestInfo, layout: "split
   await page.goto(review.url);
   await expect(page.locator('.toolbar [data-state="connected"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("load-progress")).toHaveCount(0, { timeout: 30_000 });
+  // Paging keys pressed before the files are drawn have nothing to scroll.
+  await expect(page.getByTestId("selected-hunk")).toBeVisible({ timeout: 15_000 });
 }
 
 /** The stream's scroll offset, once it has stopped moving. */
@@ -175,4 +177,24 @@ test("does not return to a saved edit's place", async ({ page }, testInfo) => {
   await page.keyboard.press("Escape");
   await expect(composer).toHaveCount(0);
   expect(await settledScrollTop(page)).toBe(opened);
+});
+
+test("gives the place back after the same line is picked twice", async ({ page }, testInfo) => {
+  await openTestTallReview(page, testInfo, "unified");
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press("f");
+  const before = await settledScrollTop(page);
+  const { x, y } = await lastTestLineInView(page);
+  await page.mouse.click(x, y);
+  const composer = page.locator(".note-composer");
+  await expect(composer.locator("textarea")).toBeFocused();
+  const scrolled = (await settledScrollTop(page)) - before;
+  expect(scrolled).toBeGreaterThan(0);
+
+  // The line moved up by as much as the stream scrolled.
+  await page.mouse.click(x, y - scrolled);
+  await expect(composer).toHaveCount(1);
+  await composer.locator("textarea").focus();
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveCount(0);
+  expect(Math.abs((await settledScrollTop(page)) - before)).toBeLessThanOrEqual(1);
 });

@@ -98,9 +98,11 @@ export function useReviewInteraction(
   /** Open a composer and note that it is to be shown. */
   const openComposer = useCallback(
     (composer: Parameters<typeof composers.open>[0]) => {
-      askedFor.current = noteComposerKey(composer);
-      // Saving closes a composer without canceling it, and a reopened edit has the same key.
-      revealed.current = undefined;
+      const key = noteComposerKey(composer);
+      askedFor.current = key;
+      // Saving closes a composer without canceling it, and a reopened edit has the same key. A
+      // draft that is still open keeps its record, so canceling it still returns the reader.
+      if (!composers.getSnapshot().some((open) => open.key === key)) revealed.current = undefined;
       composers.open(composer);
     },
     [composers],
