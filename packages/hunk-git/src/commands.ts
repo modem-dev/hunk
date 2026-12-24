@@ -1227,21 +1227,12 @@ export async function pinGitMergeBaseAsync(
   }
 
   const ref = requireGitRevisionArg(input, input.range);
-  const revisions = splitLines(
-    await runGitTextAsync({ input, args: ["rev-parse", "--revs-only", ref], ...options }),
-  );
-  if (revisions.length === 0) throw createInvalidRevisionError(input);
-  if (revisions.length > 1 || revisions[0]!.startsWith("^")) {
-    throw new HunkExtensionUserError(
-      `\`${label}\` needs a single ref, but \`${ref}\` is a revision range.`,
-      { suggestions: ["Pass one branch or commit, such as `hunk diff --merge-base main`."] },
-    );
-  }
+  const revision = await resolveGitMergeBaseRevisionAsync(input, ref, options);
 
   // Exit code 1 with no output is Git's answer for unrelated histories, not a failure.
   const result = await runGitCommandAsync({
     input,
-    args: ["merge-base", "--all", revisions[0]!, "HEAD"],
+    args: ["merge-base", "--all", revision, "HEAD"],
     ...options,
     acceptedExitCodes: [0, 1],
   });
@@ -1264,6 +1255,41 @@ export async function pinGitMergeBaseAsync(
   }
 
   return { ...input, range: mergeBases[0]!, mergeBase: undefined };
+}
+
+/**
+ * Resolves the one revision a `--merge-base` request names, refusing ranges and revision sets.
+ *
+ * `rev-parse --verify` decides, because a set such as `HEAD^@` can expand to exactly one other
+ * commit, which would silently review a different comparison. The ref is passed without a
+ * `^{commit}` suffix, which would become part of the search text of `:/message` revisions.
+ */
+async function resolveGitMergeBaseRevisionAsync(
+  input: ExtensionVcsDiffInput,
+  ref: string,
+  options: Omit<RunGitTextOptions, "input" | "args">,
+) {
+  const verified = await runGitCommandAsync({
+    input,
+    args: ["rev-parse", "--verify", "--end-of-options", ref],
+    ...options,
+    acceptedExitCodes: [0, 128],
+  });
+  const revision = verified.stdout.trim();
+  // `--verify` accepts the exclusion `^main`, which names no commit to compare with.
+  if (verified.exitCode === 0 && !revision.startsWith("^")) return revision;
+
+  // Git reports a set and an unknown ref alike; only the set expands to revisions.
+  const expanded = await runGitTextAsync({
+    input,
+    args: ["rev-parse", "--revs-only", ref],
+    ...options,
+  });
+  if (splitLines(expanded).length === 0) throw createInvalidRevisionError(input);
+  throw new HunkExtensionUserError(
+    `\`${formatGitCommandLabel(input)}\` needs a single ref, but \`${ref}\` is a revision range.`,
+    { suggestions: ["Pass one branch or commit, such as `hunk diff --merge-base main`."] },
+  );
 }
 
 /** Split Git output into its non-empty trimmed lines. */

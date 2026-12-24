@@ -740,7 +740,15 @@ describe("GitVcsAdapter --merge-base reviews", () => {
     await expect(
       load({ kind: "vcs", mergeBase: true, staged: false, options: {} }),
     ).rejects.toThrow("`hunk diff --merge-base` needs a ref");
-    for (const range of ["origin/HEAD..HEAD", "origin/HEAD...HEAD", "HEAD^!"]) {
+    // `HEAD^@` and the root commit's `^!` each expand to one revision, yet are still sets.
+    for (const range of [
+      "origin/HEAD..HEAD",
+      "origin/HEAD...HEAD",
+      "HEAD^!",
+      "HEAD^@",
+      "origin/HEAD^!",
+      "^origin/HEAD",
+    ]) {
       await expect(load(mergeBaseTestInput(range))).rejects.toThrow("is a revision range");
     }
     await expect(load(mergeBaseTestInput("missing"))).rejects.toThrow(
@@ -749,6 +757,9 @@ describe("GitVcsAdapter --merge-base reviews", () => {
     await expect(load(mergeBaseTestInput("--output=stolen"))).rejects.toThrow(
       "looks like a Git option",
     );
+
+    // A message search names one commit, so it stays accepted.
+    expect((await load(mergeBaseTestInput(":/init"))).patchText).toContain("feature.txt");
 
     git(work, "switch", "-q", "--orphan", "unrelated");
     git(work, "commit", "-q", "--allow-empty", "-m", "unrelated");
