@@ -357,8 +357,9 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 adds an optional multi-line `body` to commit
+review descriptors; version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -441,7 +442,9 @@ characters, invalid types, unsafe URLs, fields over their byte limits, and descr
 then copies and freezes the accepted value. `provider` and change-request `id` allow 256 bytes;
 `repository`, `author`, `base`, `head`, and `revision` allow 512; `authoredAt` allows 128;
 `title` and `url` allow 2 KiB. Change requests may also carry `state` (`open`, `closed`, or
-`merged`) and boolean `draft`; commits may carry a parseable `authoredAt` date-time. Exit results and delegation to any built-in other than
+`merged`) and boolean `draft`; commits may carry a parseable `authoredAt` date-time and a `body`:
+the message after the subject, which may contain line feeds (but no other control characters),
+is limited to 8 KiB on its own, and does not count toward the 4 KiB total. Exit results and delegation to any built-in other than
 `patch` cannot carry review metadata. An ordinary `hunk patch` has no descriptor.
 
 The descriptor describes the review source rather than its diff contents: it stays on the app

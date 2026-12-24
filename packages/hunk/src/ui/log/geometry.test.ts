@@ -92,6 +92,36 @@ describe("log viewport geometry", () => {
     expect(indexedReads).toBeLessThan(100);
   });
 
+  test("adds expanded message rows to entry heights and keeps the selection visible", () => {
+    const expandedId = rows[1]!.commit.revisionId;
+    const messageRows = (row: (typeof rows)[number]) =>
+      row.commit.revisionId === expandedId ? 4 : 0;
+    const geometry = planLogViewportGeometry({
+      rows,
+      selected: 1,
+      requestedTop: 0,
+      bodyHeight: 12,
+      groupByDay: false,
+      messageRows,
+    });
+    expect(geometry.entries.map((entry) => [entry.index, entry.messageRows])).toEqual([
+      [0, 0],
+      [1, 4],
+    ]);
+    expect(geometry.usedHeight).toBe(10);
+
+    const scrolled = planLogViewportGeometry({
+      rows,
+      selected: 2,
+      requestedTop: 0,
+      bodyHeight: 12,
+      groupByDay: false,
+      messageRows,
+    });
+    expect(scrolled.top).toBe(1);
+    expect(scrolled.entries.map((entry) => entry.index)).toEqual([1, 2]);
+  });
+
   test("advances the commit-index top until the selection fits", () => {
     const geometry = planLogViewportGeometry({
       rows,

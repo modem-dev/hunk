@@ -326,6 +326,83 @@ describe("review metadata reloads", () => {
     }
   });
 
+  test("direct commit reviews show the full multi-paragraph message above the diff", async () => {
+    const fixture = await createHistoryCommitBootstrap();
+    const nested = join(fixture.directory, "nested");
+    const subjectOnly = await loadAppBootstrap(
+      { kind: "show", ref: "HEAD", options: { mode: "unified", vcs: "git" } },
+      { cwd: nested, vcsCatalog: getBundledVcsCatalog() },
+    );
+    writeFileSync(join(fixture.directory, "example.txt"), "with body\n");
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=History Tester",
+        "-c",
+        "user.email=history@example.com",
+        "commit",
+        "-am",
+        "Explain the change",
+        "-m",
+        "First paragraph of the body.\nIt keeps its line break.",
+        "-m",
+        "Second paragraph.",
+      ],
+      { cwd: fixture.directory, stdio: "ignore" },
+    );
+    const withBody = await loadAppBootstrap(
+      { kind: "show", ref: "HEAD", options: { mode: "unified", vcs: "git" } },
+      { cwd: nested, vcsCatalog: getBundledVcsCatalog() },
+    );
+
+    const renderFrame = async (bootstrap: AppBootstrap) => {
+      let committed = false;
+      const setup = await testRender(
+        <AppHost bootstrap={bootstrap} onActiveBootstrapChange={() => (committed = true)} />,
+        { width: 100, height: 20 },
+      );
+      try {
+        await flushUntil(setup, () => committed, "the commit review to mount");
+        return setup.captureCharFrame().split("\n");
+      } finally {
+        await act(async () => setup.renderer.destroy());
+      }
+    };
+
+    try {
+      expect(subjectOnly.review).not.toHaveProperty("body");
+      expect(withBody.review).toMatchObject({
+        title: "Explain the change",
+        body: "First paragraph of the body.\nIt keeps its line break.\n\nSecond paragraph.",
+      });
+
+      const subjectRows = await renderFrame(subjectOnly);
+      const bodyRows = await renderFrame(withBody);
+      const firstFileRow = (rows: string[]) => rows.findIndex((row) => row.includes("example.txt"));
+      const rowOf = (rows: string[], text: string) => rows.findIndex((row) => row.includes(text));
+
+      // Subject-only commits keep the fixed three-row header.
+      expect(rowOf(subjectRows, "After")).toBe(2);
+      expect(firstFileRow(subjectRows)).toBeGreaterThan(4);
+      expect(subjectRows.join("\n")).not.toContain("paragraph");
+
+      // The body follows the header with its authored line breaks, above the diff.
+      const header = rowOf(bodyRows, "Explain the change");
+      expect(header).toBe(2);
+      expect(rowOf(bodyRows, "First paragraph of the body.")).toBe(header + 2);
+      expect(rowOf(bodyRows, "It keeps its line break.")).toBe(header + 3);
+      expect(bodyRows[header + 4]?.replace(/[▌│\s]/g, "")).toBe("");
+      expect(rowOf(bodyRows, "Second paragraph.")).toBe(header + 5);
+      expect(firstFileRow(bodyRows)).toBeGreaterThan(header + 5);
+      expect(firstFileRow(bodyRows) - firstFileRow(subjectRows)).toBe(4);
+    } finally {
+      if (process.platform !== "win32") {
+        rmSync(fixture.directory, { recursive: true, force: true });
+      }
+    }
+  });
+
   test("manual refresh recomputes direct provider metadata when a ref moves", async () => {
     const fixture = await createHistoryCommitBootstrap();
     const nested = join(fixture.directory, "nested");
