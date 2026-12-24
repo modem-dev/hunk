@@ -221,6 +221,20 @@ describe("buildReviewPresentationDefaults", () => {
     ).toBe(false);
   });
 
+  test("carries what the review is of only when its source described it", () => {
+    const review = {
+      kind: "commit",
+      provider: "Git",
+      title: "Fix it",
+      revision: "0123456789abcdef",
+    } as const;
+    const described = createTestSharedBootstrap([], { review });
+    expect(buildReviewPresentationDefaults(described).review).toEqual(review);
+    expect(buildReviewPresentationDefaults(createTestSharedBootstrap([]))).not.toHaveProperty(
+      "review",
+    );
+  });
+
   test("names a built-in theme by id and folds keybindings over the review commands", () => {
     const defaults = buildReviewPresentationDefaults(
       createTestSharedBootstrap([], {

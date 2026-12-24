@@ -64,6 +64,8 @@ packages/hunk/src/web/
   panel/panelPreferences.ts    panel open state, width, and tab, per browser
   panel/panelCommands.ts       binds page commands with plain chords into the keyboard path
   panel/overviewInput.ts       the page's files and shared notes -> the shared overview selector
+  reviewInfo/ReviewInfo.tsx    the header naming the pull request, commit, or comparison
+  reviewInfo/reviewTitles.ts   the tab's and toolbar's names for a review
   overview/OverviewTab.tsx     the Overview tab: totals, roles, kinds, directories, notes
   notesPanel/NotesTab.tsx      the Notes tab: every visible note as threads by file
   notesPanel/noteFilters.ts    the tab's own author and text filters
@@ -241,6 +243,15 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   Tree rows are laid out as the terminal's are — change letter, name, badges, no file-type
   icon — with the letter from `reviewFileChangeGlyph`, through stylesheet rules generated
   from it into the tree's shadow root.
+- **What the review is of.** When the review's source described it, a header above the summary
+  strip shows the same descriptor as the terminal's review-info pane (`presentation.review`,
+  validated by `core/reviewDescriptor.ts` on both ends): a pull request's state, title (a link to
+  its page), number, author, repository, and branches; a commit's title, author, age, and
+  copyable revision; or a comparison's refs and commits, behind a button past two. State names,
+  short revisions, and ages come from `core/review/reviewInfo.ts`, which the terminal uses too.
+  It follows a reload, and a review that describes nothing has no header. A pull request's
+  changeset is titled after a temporary patch file, so the toolbar and the tab name it by its
+  number instead.
 - **Shared with the terminal.** File names, `old -> new` labels, state suffixes, change-kind
   letters, `*N`/`+N`/`-N` badges, and the flat and tree projections come from
   `core/review/fileLabels.ts`, which the terminal's `ui/lib/files.ts` now delegates to (audit
@@ -279,8 +290,8 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   is GitHub dark or light by `prefers-color-scheme`; a choice is kept in `localStorage`.
 - **Not rendered yet.** Moved-line marks (`lineMoveKinds`): Pierre 1.5.2 exposes no per-line
   class or decoration hook in its diff renderer for them (rechecked for the keyboard change; its
-  types mention "moved" only for renamed files). The changeset title is not on the wire, so
-  the toolbar says "Hunk review" until presentation defaults arrive.
+  types mention "moved" only for renamed files). The toolbar says "Hunk review" until
+  presentation defaults arrive.
 
 ## Notes, agent marks, and presentation defaults
 

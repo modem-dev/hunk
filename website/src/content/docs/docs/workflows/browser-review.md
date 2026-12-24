@@ -61,6 +61,7 @@ In the terminal UI, **File → Open in browser** does the same for the review yo
 ## What you see
 
 - A toolbar with the review title, file count, totals, the shared file filter, refresh, copy link, viewed progress and **Hide viewed**, layout (auto, split, unified), wrap, line numbers, and the theme picker.
+- For a pull request, commit, or comparison, a header with its title, author, and other details, as in the terminal. A pull request shows its state and branches and links to its page; a commit has a button that copies its full revision.
 - The files sidebar, as a tree or a flat list. Selecting a file jumps to it in the stream.
 - One top-to-bottom stream of every visible file, with collapsed unchanged lines you can expand, inline notes, and agent highlights.
 - A side panel with **Overview** (totals by role, change kind, and directory, the largest files, and notes per file) and **Notes** (every note as threads by file, with author and text filters). Drag its edge to resize it, or focus the edge and use the arrow keys, Home, and End.

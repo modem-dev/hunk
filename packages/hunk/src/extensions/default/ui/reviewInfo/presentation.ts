@@ -4,7 +4,11 @@ import type {
   ExtensionComparisonCommitDescriptor,
   ExtensionComparisonReviewDescriptor,
 } from "../../../../extension-api/types";
-import { formatHistoryRelativeTime } from "../../../../ui/log/formatting";
+import {
+  formatReviewRelativeTime,
+  reviewInfoDisplayRevision,
+  reviewInfoState,
+} from "../../../../core/review/reviewInfo";
 import { measureClusterWidth, textClusters } from "../../../../ui/lib/text";
 
 const MIN_COMMIT_REVISION_DISPLAY_WIDTH = 4;
@@ -98,7 +102,7 @@ export function commitMetadataContent({
 }): CommitMetadataContent {
   const safeWidth = Math.max(0, width);
   const relativeTime = fitReviewInfoText(
-    authoredAt ? formatHistoryRelativeTime(authoredAt, now) : "",
+    authoredAt ? formatReviewRelativeTime(authoredAt, now) : "",
     safeWidth,
   );
   const relativeTimeWidth = reviewInfoTextWidth(relativeTime);
@@ -165,8 +169,7 @@ export function reviewInfoContent(
   now = Date.now(),
 ): ReviewInfoContent {
   if (review.kind === "commit") {
-    const displayRevision =
-      review.displayRevision ?? Array.from(review.revision).slice(0, 8).join("");
+    const displayRevision = reviewInfoDisplayRevision(review);
     const trailingWidth = Math.max(
       0,
       Math.min(MAX_COMMIT_REVISION_DISPLAY_WIDTH, width, Math.floor(width * 0.35)),
@@ -200,7 +203,7 @@ export function reviewInfoContent(
     };
   }
 
-  const state = review.draft ? "DRAFT" : review.state?.toUpperCase();
+  const state = reviewInfoState(review)?.toUpperCase();
   return {
     primary: fitReviewInfoText(reviewInfoRow([state, review.id, review.title]), width),
     secondary: fitReviewInfoText(

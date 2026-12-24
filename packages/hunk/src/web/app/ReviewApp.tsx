@@ -107,6 +107,8 @@ import {
 import { NotesTab } from "../notesPanel/NotesTab";
 import { OverviewTab } from "../overview/OverviewTab";
 import { SummaryStrip } from "../overview/SummaryStrip";
+import { ReviewInfo } from "../reviewInfo/ReviewInfo";
+import { reviewTabTitle, reviewToolbarTitle } from "../reviewInfo/reviewTitles";
 import { selectWebReviewOverview } from "../panel/overviewInput";
 import { webLocalKeyCommands, withWebLocalChords } from "../panel/panelCommands";
 import {
@@ -277,7 +279,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   const sharedState = sharedSnapshot.body?.state;
   const presentation = sharedState?.presentation;
   // Names the tab after the review, so several open previews can be told apart.
-  const reviewTitle = presentation?.title;
+  const reviewTitle = presentation && reviewTabTitle(presentation);
   useEffect(() => {
     if (reviewTitle) document.title = `${revealReviewHiddenText(reviewTitle)} — Hunk`;
   }, [reviewTitle]);
@@ -1080,7 +1082,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       }
     >
       <Toolbar
-        title={presentation?.title || "Hunk review"}
+        title={(presentation && reviewToolbarTitle(presentation)) || "Hunk review"}
         {...(presentation?.sourceLabel ? { sourceLabel: presentation.sourceLabel } : {})}
         {...(filter ? { filter } : {})}
         {...(shownShared?.omittedSidecarNotes
@@ -1217,6 +1219,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
               </>
             ) : null}
             <div className="review-column">
+              {presentation?.review ? <ReviewInfo review={presentation.review} /> : null}
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
