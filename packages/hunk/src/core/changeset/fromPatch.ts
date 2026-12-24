@@ -13,7 +13,7 @@ import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import { buildDiffFile, type BuildDiffFileOptions } from "./diffFile";
 import { splitPatchIntoFileChunks, findPatchChunk } from "../patch/chunks";
 import { sanitizePatch, stripTerminalControl } from "../patch/sanitize";
-import type { SanitizedGitPatch } from "../patch/gitFormat";
+import { applySanitizedGitFilePaths, type SanitizedGitPatch } from "../patch/gitFormat";
 import type {
   Changeset,
   DiffFile,
@@ -177,9 +177,7 @@ export function changesetFromPatch(
     agentSummary: sidecar?.summary,
     files: metadataFiles.map((metadata, index) => {
       const decodedPaths = sanitizedPatch.filePaths[index];
-      const normalizedMetadata = decodedPaths
-        ? { ...metadata, name: decodedPaths.path, prevName: decodedPaths.previousPath }
-        : metadata;
+      const normalizedMetadata = applySanitizedGitFilePaths(metadata, decodedPaths);
 
       return buildDiffFile(
         normalizedMetadata,
@@ -270,9 +268,7 @@ function changesetFromPatchChunks(
   /** Preserve exact paths and fetchers when recovering one parsed file. */
   const pushParsedFile = (metadata: FileDiffMetadata) => {
     const decodedPaths = sanitizedPatch.filePaths[index];
-    const normalizedMetadata = decodedPaths
-      ? { ...metadata, name: decodedPaths.path, prevName: decodedPaths.previousPath }
-      : metadata;
+    const normalizedMetadata = applySanitizedGitFilePaths(metadata, decodedPaths);
     files.push(
       buildDiffFile(
         normalizedMetadata,

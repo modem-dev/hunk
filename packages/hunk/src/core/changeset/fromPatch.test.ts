@@ -54,6 +54,38 @@ describe("changesetFromPatch", () => {
     }
   });
 
+  test.each([
+    [
+      "rename",
+      "rename-changed",
+      ["--- a/old name.ts", "+++ b/new name.ts", "@@ -1 +1 @@", "-a", "+b"],
+    ],
+    ["rename", "rename-pure", []],
+    ["copy", "rename-pure", []],
+    ["rename", "rename-changed", ["Binary files a/old name.ts and b/new name.ts differ"]],
+  ] as const)("reads a %s without a similarity index as %s", (verb, type, body) => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/old name.ts b/new name.ts",
+        `${verb} from old name.ts`,
+        `${verb} to new name.ts`,
+        ...(body.length > 0 ? ["index 1111111..2222222 100644"] : []),
+        ...body,
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    expect(changeset.files).toHaveLength(1);
+    expect(changeset.files[0]).toMatchObject({
+      path: "new name.ts",
+      previousPath: "old name.ts",
+      metadata: { type },
+    });
+  });
+
   test("parses a clean multi-file patch unchanged", () => {
     const changeset = changesetFromPatch(
       `${goodFile}${goodFile.replaceAll("notes.txt", "other.txt")}`,
