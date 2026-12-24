@@ -1976,6 +1976,7 @@ export function App({
       {statusBarVisible ? (
         <StatusLine
           badge={keyboardModeHint ?? null}
+          promptCovered={showHelp}
           snapshot={statusLineSnapshot}
           terminalWidth={terminal.width}
           theme={activeTheme}

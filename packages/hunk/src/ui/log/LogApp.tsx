@@ -839,6 +839,7 @@ export function LogApp({
       </box>
       <StatusLine
         badge={null}
+        promptCovered={showHelp}
         snapshot={{
           items: [...statusItems, ...statusLineState.items],
           prompt: statusLineState.prompt,
