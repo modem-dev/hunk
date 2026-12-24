@@ -648,6 +648,7 @@ export function App({
     [extensions],
   );
   const {
+    acceptedPanes,
     beginPaneResize,
     createPaneControls,
     currentLinePaint,
@@ -1695,7 +1696,7 @@ export function App({
   const diffSeparatorWidth = Math.max(0, diffContentWidth - 2);
   const diffPaneScreenTop = (showMenuBar ? 1 : 0) + presentedPaneLayout.reviewBounds.y;
 
-  /** Render one pane from the exact accepted host rectangle. */
+  /** Render one pane from its presented rectangle, which can outlast its place in the plan. */
   const renderPane = (planned: PlannedPane) => {
     const selection = getRenderExtensionSelection();
     const { bounds, pane } = planned;
@@ -1712,6 +1713,7 @@ export function App({
         }}
       >
         <ExtensionPaneHost
+          accepted={acceptedPanes.has(pane.registered)}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}
