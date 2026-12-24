@@ -72,6 +72,8 @@ import {
 
 export interface PierreFileViewProps {
   plan: ReviewFileRenderPlan;
+  /** The space the stream held for this file, kept from mounting until the first draw. */
+  reservedHeight: number;
   layout: "split" | "unified";
   wrapLines: boolean;
   showLineNumbers: boolean;
@@ -185,6 +187,7 @@ function paintSeparator(element: HTMLElement, gap: ReviewGapView | undefined) {
 /** Render one file through Pierre. */
 export function PierreFileView({
   plan,
+  reservedHeight,
   layout,
   wrapLines,
   showLineNumbers,
@@ -306,6 +309,18 @@ export function PierreFileView({
     geometryRef.current(next);
   }, [layout]);
 
+  // Pierre draws in an effect after this mounts, and a slow page can lay out in between. An
+  // empty host there would shrink the stream, and the browser would clamp the reader's place.
+  // `data-undrawn` also tells the stream that this file is still to change height.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !planRef.current.metadata) return;
+    host.style.minHeight = `${reservedHeight}px`;
+    host.dataset.undrawn = "";
+    // Only the height held at mount matters; the first draw replaces it for good.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const options: FileDiffOptions<WebLineAnnotation, undefined> = {
     ...pierreHighlightRenderOptions(syntaxTheme),
     themeType: appearance,
@@ -319,6 +334,11 @@ export function PierreFileView({
     // Each drawn line is one unit, so a joiner's neighbors are read across token spans; a
     // byte-order mark opening a line is the file's own and stays as Pierre drew it.
     onPostRender: (container: HTMLElement) => {
+      const host = hostRef.current;
+      if (host?.dataset.undrawn !== undefined) {
+        delete host.dataset.undrawn;
+        host.style.minHeight = "";
+      }
       if (container.shadowRoot) {
         revealHiddenCharactersIn(container.shadowRoot, {
           unitSelector: "[data-line-type]",
