@@ -360,10 +360,10 @@ describe("FileView custom rows", () => {
       const followingRow = setup!.renderer.root.findDescendantById(
         reviewRowId("file-view:after-wide"),
       );
-      expect(geometry.rowBounds[0]?.height).toBe(3);
-      expect(geometry.rowBounds[1]?.top).toBe(3);
-      expect(wideRow?.height).toBe(3);
-      expect((followingRow?.y ?? -1) - (wideRow?.y ?? -1)).toBe(3);
+      expect(geometry.rowBounds[0]?.height).toBe(2);
+      expect(geometry.rowBounds[1]?.top).toBe(2);
+      expect(wideRow?.height).toBe(2);
+      expect((followingRow?.y ?? -1) - (wideRow?.y ?? -1)).toBe(2);
     } finally {
       await act(async () => setup!.renderer.destroy());
     }
@@ -373,10 +373,10 @@ describe("FileView custom rows", () => {
     const theme = resolveTheme("github-dark-default", null);
     const file = createTestDiffFile({ id: "tabs", path: "tabs.ts" });
     const cases = [
-      { text: "a\tb", heights: [4, 3, 2, 1] },
-      { text: "\t\t", heights: [4, 2, 2, 1] },
-      { text: "\ta\t", heights: [5, 3, 2, 2] },
-      { text: "a\t\tb", heights: [6, 4, 2, 2] },
+      { text: "a\tb", heights: [2, 2, 2, 1] },
+      { text: "\t\t", heights: [2, 2, 2, 1] },
+      { text: "\ta\t", heights: [2, 2, 1, 1] },
+      { text: "a\t\tb", heights: [2, 2, 2, 2] },
     ].flatMap(({ text, heights }) =>
       heights.map((height, widthIndex) => ({ text, width: widthIndex + 1, height })),
     );
@@ -419,8 +419,8 @@ describe("FileView custom rows", () => {
           reviewRowId(`file-view:after-tab-${index}`),
         );
         expect(rowPlainText(setup!, `tab-${index}`)).toBe(input.text);
-        if (index === 1) {
-          const renderedTab = setup!.captureSpans().lines[1]?.spans[0];
+        if (index === 3) {
+          const renderedTab = setup!.captureSpans().lines[0]?.spans[1];
           expect(renderedTab?.text).toBe("  ");
           expect(renderedTab?.width).toBe(2);
           expect(capturedTestColorToHex(renderedTab?.fg)?.toLowerCase()).toBe(

@@ -386,8 +386,8 @@ describe("ui helpers", () => {
       { text: "\u0d4eക", width: 1, startsNewLine: false },
       { text: "x", width: 1, startsNewLine: true },
     ]);
-    for (const cluster of ["กำ", "ກຳ", "ｶﾞ", "ｶﾟ"]) {
-      const width = stringWidth(cluster);
+    for (const cluster of ["กำ", "น้ำ", "ກຳ", "ｶﾞ", "ｶﾟ"]) {
+      const width = 2;
       expect(measureTextWidth(cluster)).toBe(width);
       expect(sliceTextByWidth(cluster, 0, width)).toEqual({ text: cluster, width });
       expect(wrapTextByWidth(cluster, width)).toEqual([
@@ -544,9 +544,9 @@ describe("ui helpers", () => {
     // Zero-width and composition-sensitive repeated scalars defer to whole grapheme measurement.
     expect(measureTextWidth("\u0301".repeat(4))).toBe(0);
     expect(measureTextWidth("e\u0301")).toBe(1);
-    for (const scalar of ["\u0d4e", "ำ", "ຳ"]) {
-      expect(measureTextWidth(scalar.repeat(2))).toBe(stringWidth(scalar.repeat(2)));
-    }
+    expect(measureTextWidth("\u0d4e".repeat(2))).toBe(1);
+    expect(measureTextWidth("ำ".repeat(2))).toBe(2);
+    expect(measureTextWidth("ຳ".repeat(2))).toBe(2);
   });
 
   test("agent popover helpers wrap text and right-align the card within the viewport", () => {

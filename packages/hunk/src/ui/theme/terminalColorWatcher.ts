@@ -20,9 +20,9 @@ const PROBE_TIMEOUT_MS = 1500;
 // How long an unanswered DA1 fence holds back the next probe. Past this, a very late DA1 could
 // close a newer probe early, which only costs that probe some colors.
 const FENCE_EXPIRY_MS = 5000;
-// OpenTUI 0.5.6 writes its own DA1 only from `setupTerminal()` (including a DCS-wrapped retry for
-// tmux once XTVERSION answers) and stops listening for capability replies 5 s later. The renderer
-// is set up before Hunk mounts, so for this long after mounting a DA1 reply may be OpenTUI's.
+// OpenTUI 0.5.17 writes its own DA1 only from `setupTerminal()` and stops listening for capability
+// replies 5 s later. The renderer is set up before Hunk mounts, so for this long after mounting a
+// DA1 reply may be OpenTUI's.
 const STARTUP_CAPABILITY_WINDOW_MS = 5000;
 
 type TerminalColorSource = Pick<
@@ -48,7 +48,7 @@ interface SignalSource {
  * Return a writer that sends raw bytes through the renderer's frame-ordered output, or undefined
  * when this OpenTUI build does not have one.
  *
- * OpenTUI 0.5.6 declares `writeOut` private, but it is the path its own palette detector uses:
+ * OpenTUI 0.5.17 declares `writeOut` private, but it is the path its own palette detector uses:
  * on the threaded renderer it waits for an in-progress frame, so a query never lands inside one,
  * which a direct `stdout.write` does not guarantee. OpenTUI has no public raw-write API yet, so
  * the cast stays here and callers fall back to `getPalette()` if an upgrade removes it.
