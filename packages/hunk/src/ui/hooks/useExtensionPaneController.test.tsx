@@ -24,6 +24,7 @@ interface TestPaneOptions {
   replaces?: string;
   currentLine?: boolean;
   available?: (context: ExtensionPaneAvailabilityContext) => boolean;
+  preferredSize?: (context: ExtensionPaneAvailabilityContext) => number;
 }
 
 /** Build one test registration with observable pane policy and inert rendering. */
@@ -541,6 +542,31 @@ describe("useExtensionPaneController", () => {
         await destroy(harness.setup);
       }
     });
+  });
+
+  test("a pane that only changes its preferred size is laid out again", async () => {
+    const guide = registeredPane("meta", "guide", {
+      placement: "right",
+      defaultOpen: true,
+      width: { preferred: 20, min: 10, max: 30 },
+      available: () => true,
+      preferredSize: ({ selectedFileId }) => (selectedFileId === "wide" ? 30 : 12),
+    });
+    const harness = await renderController({
+      extensions: loadResultWith([guide]),
+      initialWidth: 160,
+    });
+    const guideWidth = () =>
+      harness.current().paneLayout.panes.find(({ pane }) => pane.key === "meta:guide")?.bounds
+        .width;
+    try {
+      expect(guideWidth()).toBe(12);
+      await act(async () => harness.setSelectedFileId("wide"));
+      await harness.settle();
+      expect(guideWidth()).toBe(30);
+    } finally {
+      await destroy(harness.setup);
+    }
   });
 
   test("re-probes availability when only delegated review metadata changes", async () => {
