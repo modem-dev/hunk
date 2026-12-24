@@ -1,5 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { normalizeDiffPath } from "../changeset/diffPaths";
+import { gitPatchBlockStarts } from "./gitFormat";
 
 /** Remove git-style a/ and b/ prefixes before matching diff paths. */
 function stripPrefixes(path: string) {
@@ -43,13 +44,27 @@ function isOverPromisedFileHeader(
   return oldLinesLeft !== 1 || newLinesLeft !== 1;
 }
 
+/** End one chunk with exactly one newline, reusing the chunk's own when it has one. */
+function withOneTrailingNewline(chunk: string) {
+  const contentLength = chunk.trimEnd().length;
+  return chunk[contentLength] === "\n"
+    ? chunk.slice(0, contentLength + 1)
+    : `${chunk.slice(0, contentLength)}\n`;
+}
+
 /** Split a multi-file patch into per-file chunks so each diff file keeps its original patch text. */
 export function splitPatchIntoFileChunks(rawPatch: string) {
   const patch = rawPatch.replaceAll("\r\n", "\n");
+  const gitBlockStarts = gitPatchBlockStarts(patch);
+  if (gitBlockStarts.length > 0) {
+    return gitBlockStarts.map((start, index) =>
+      withOneTrailingNewline(patch.slice(start, gitBlockStarts[index + 1])),
+    );
+  }
+
   const lines = patch.split("\n");
   const chunks: string[] = [];
   let current: string[] = [];
-  const hasGitHeaders = lines.some((line) => line.startsWith("diff --git "));
   // Lines still owed to the open hunk. Without `diff --git` boundaries, a removed `-- x` line
   // followed by an added `++ y` line reads as `--- x` / `+++ y`, so file headers are only
   // recognized once the hunk header's counts are used up or the header over-promised them.
@@ -58,7 +73,7 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
 
   const flush = () => {
     if (current.length > 0) {
-      chunks.push(`${current.join("\n").trimEnd()}\n`);
+      chunks.push(withOneTrailingNewline(current.join("\n")));
       current = [];
     }
   };
@@ -66,14 +81,7 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!;
 
-    if (hasGitHeaders && line.startsWith("diff --git ")) {
-      flush();
-      current.push(line);
-      continue;
-    }
-
     if (
-      !hasGitHeaders &&
       (oldLinesLeft > 0 || newLinesLeft > 0) &&
       !isOverPromisedFileHeader(lines, index, oldLinesLeft, newLinesLeft)
     ) {
@@ -106,7 +114,7 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
       newLinesLeft = 0;
     }
 
-    if (!hasGitHeaders && line.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) {
+    if (line.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) {
       flush();
       current.push(line);
       current.push(lines[index + 1]!);
@@ -117,7 +125,7 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
       continue;
     }
 
-    if (!hasGitHeaders && current.length > 0) {
+    if (current.length > 0) {
       const counts = readHunkLineCounts(line);
       if (counts) {
         oldLinesLeft = counts.old;

@@ -96,6 +96,30 @@ describe("sanitizeGitPatchText", () => {
     );
   });
 
+  // Moving a file between top-level folders named `a` and `b` looks prefixed already.
+  test.each(["rename", "copy"])(
+    "adds prefixes to a noprefix %s from folder a to folder b",
+    (kind) => {
+      expect(
+        sanitizeGitPatch(
+          patch(
+            "diff --git a/old.ts b/new.ts",
+            "similarity index 100%",
+            `${kind} from a/old.ts`,
+            `${kind} to b/new.ts`,
+          ),
+        ).text,
+      ).toBe(
+        patch(
+          "diff --git a/a/old.ts b/b/new.ts",
+          "similarity index 100%",
+          `${kind} from a/old.ts`,
+          `${kind} to b/new.ts`,
+        ),
+      );
+    },
+  );
+
   test("adds prefixes to quoted noprefix paths containing spaces", () => {
     const input = patch('diff --git "foo bar.ts" "foo bar.ts"', "--- foo bar.ts", "+++ foo bar.ts");
     expect(sanitizeGitPatchText(input)).toBe(
@@ -266,6 +290,37 @@ describe("sanitizeGitPatchText", () => {
     expect(sanitizeGitPatchText(input)).toBe(
       patch("diff --git a/new.ts b/new.ts", "--- /dev/null", "+++ b/new.ts", "@@ -0,0 +1 @@", "+a"),
     );
+  });
+
+  // Untouched blocks are copied as slices, so the text around a rewritten block has to line up.
+  test("rewrites one block without disturbing the canonical text around it", () => {
+    const before = patch(
+      "Subject: rename one",
+      "",
+      "diff --git a/one.ts b/one.ts",
+      "--- a/one.ts",
+      "+++ b/one.ts",
+      "@@ -1 +1 @@",
+      "-rename from x",
+      "+diff --git a/x b/x",
+    );
+    const after =
+      "diff --git a/last.ts b/last.ts\n--- a/last.ts\n+++ b/last.ts\n@@ -1 +1 @@\n-p\n+q";
+
+    expect(
+      sanitizeGitPatch(
+        patch(
+          before,
+          'diff --git "a/\\303\\251.ts" "b/\\303\\251.ts"',
+          '--- "a/\\303\\251.ts"',
+          '+++ "b/\\303\\251.ts"',
+          after,
+        ),
+      ),
+    ).toEqual({
+      text: patch(before, "diff --git a/é.ts b/é.ts", "--- a/é.ts", "+++ b/é.ts", after),
+      filePaths: [undefined, { path: "é.ts" }, undefined],
+    });
   });
 
   test("normalizes every block in a multi-file patch independently", () => {
