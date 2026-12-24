@@ -42,6 +42,8 @@ interface RunGitCommandResult {
 
 interface RunGitCommandOptions extends RunGitTextOptions {
   acceptedExitCodes?: number[];
+  /** Give up on a command whose output outgrows this many bytes. */
+  maxOutputBytes?: number;
 }
 
 export interface GitColorMovedOptions {
@@ -524,12 +526,14 @@ async function runGitCommandAsync({
   preventOptionalLocks = false,
   signal,
   acceptedExitCodes = [0],
+  maxOutputBytes,
 }: RunGitCommandOptions): Promise<RunGitCommandResult> {
   let result: Awaited<ReturnType<typeof runAbortableCommand>>;
   try {
     result = await runAbortableCommand([gitExecutable, ...args], {
       cwd,
       signal,
+      maxOutputBytes,
       env: preventOptionalLocks ? { ...process.env, GIT_OPTIONAL_LOCKS: "0" } : undefined,
     });
   } catch (error) {
@@ -548,6 +552,83 @@ async function runGitCommandAsync({
 /** Run one Git command asynchronously and return its decoded stdout. */
 export async function runGitTextAsync(options: RunGitTextOptions): Promise<string> {
   return (await runGitCommandAsync(options)).stdout;
+}
+
+/** Patch bytes held for a diff that may still turn out to need files excluded. */
+const MAX_UNCHECKED_PATCH_BYTES = 64 * 1024 * 1024;
+
+export interface GitReviewDiff {
+  patchText: string;
+  /** Changed files left out of the patch because they are too large to render. */
+  largeFiles: GitNumstatFile[];
+}
+
+/**
+ * Load one diff's patch, leaving out files too large to render.
+ *
+ * Only the stats say which files those are, and collecting them costs Git as much as the patch
+ * itself. Both start together: nearly every diff has no such file, so its patch is already the
+ * right one. When a file is too large, or the unchecked patch outgrows its bound, that patch is
+ * dropped and Git runs again with the exclusions.
+ */
+export async function loadGitReviewDiff({
+  input,
+  patchInput,
+  colorMoved,
+  repoRoot,
+  signal,
+  ...options
+}: Omit<RunGitTextOptions, "args"> & {
+  /** The diff to render, which may name resolved endpoints in place of the user's range. */
+  patchInput: ExtensionVcsDiffInput;
+  colorMoved: GitColorMovedOptions | null;
+  repoRoot: string;
+}): Promise<GitReviewDiff> {
+  const uncheckedPatch = new AbortController();
+  // Any failure here falls through to the authoritative run below, which reports it.
+  const unchecked = runGitCommandAsync({
+    ...options,
+    input,
+    args: buildGitDiffArgs(patchInput, [], colorMoved),
+    maxOutputBytes: MAX_UNCHECKED_PATCH_BYTES,
+    signal: signal ? AbortSignal.any([signal, uncheckedPatch.signal]) : uncheckedPatch.signal,
+  }).then(
+    (result) => result.stdout,
+    () => undefined,
+  );
+
+  try {
+    const numstat = await runGitTextAsync({
+      ...options,
+      input,
+      args: buildGitDiffNumstatArgs(patchInput),
+      signal,
+    });
+    const largeFiles = parseGitNumstat(numstat).filter((file) =>
+      shouldSkipLargeTrackedDiff(file, repoRoot),
+    );
+    if (largeFiles.length === 0) {
+      const patchText = await unchecked;
+      if (patchText !== undefined) return { patchText, largeFiles };
+    }
+
+    uncheckedPatch.abort();
+    const patchText = await runGitTextAsync({
+      ...options,
+      input,
+      args: buildGitDiffArgs(
+        patchInput,
+        largeFiles.map((file) => file.path),
+        colorMoved,
+      ),
+      signal,
+    });
+    return { patchText, largeFiles };
+  } finally {
+    // Reap the unchecked child on every path so it never outlives this load.
+    uncheckedPatch.abort();
+    await unchecked;
+  }
 }
 
 const GIT_BOOLEAN_TRUE_VALUES = new Set(["true", "yes", "on", "1", "always"]);

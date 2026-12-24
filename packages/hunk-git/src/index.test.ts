@@ -99,6 +99,38 @@ function createRefMovingGitExecutable(repo: string, movedRevision: string) {
   return wrapper;
 }
 
+/**
+ * Wrap Git so diff stats finish only once the patch has been asked for.
+ *
+ * A load that waits for the stats first leaves the wrapper waiting until it gives up and fails.
+ */
+function createStatsAfterPatchGitExecutable(dir: string) {
+  const gitExecutable = Bun.which("git");
+  if (!gitExecutable) throw new Error("Git is required for adapter tests.");
+  const wrapper = join(dir, "stats-after-patch-git");
+  const patchStarted = JSON.stringify(join(dir, "patch-started"));
+  writeFileSync(
+    wrapper,
+    [
+      "#!/bin/sh",
+      'case " $* " in',
+      '  *" --numstat "*)',
+      "    tries=0",
+      `    while [ ! -e ${patchStarted} ]; do`,
+      "      tries=$((tries + 1))",
+      '      [ "$tries" -gt 100 ] && { echo "patch never started" >&2; exit 3; }',
+      "      sleep 0.05",
+      "    done ;;",
+      `  *" diff "*) : > ${patchStarted} ;;`,
+      "esac",
+      `exec ${JSON.stringify(gitExecutable)} "$@"`,
+      "",
+    ].join("\n"),
+  );
+  chmodSync(wrapper, 0o755);
+  return wrapper;
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -335,6 +367,56 @@ describe("GitVcsAdapter", () => {
     expect(stashResult.patchText).toContain("+three");
     expect("review" in stashResult).toBe(false);
   });
+
+  test("lists files too large to render and leaves them out of the patch", async () => {
+    const repo = createTempRepo("hunk-git-adapter-large-");
+    writeFileSync(join(repo, "large.txt"), "old\n");
+    writeFileSync(join(repo, "small.txt"), "one\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "large.txt"), "line\n".repeat(20_001));
+    writeFileSync(join(repo, "small.txt"), "two\n");
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      { kind: "vcs", staged: false, options: {} },
+      { cwd: repo },
+    );
+
+    expect(result.patchText).toContain("+two");
+    expect(result.patchText).not.toContain("large.txt");
+    expect(result.extraFiles).toEqual([
+      {
+        kind: "skipped",
+        path: "large.txt",
+        reason: "too-large",
+        changeType: "change",
+        stats: { additions: 20_001, deletions: 1 },
+      },
+    ]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "loads the patch while Git is still collecting diff stats",
+    async () => {
+      const repo = createTempRepo("hunk-git-adapter-parallel-");
+      writeFileSync(join(repo, "file.txt"), "one\n");
+      git(repo, "add", "file.txt");
+      git(repo, "commit", "-m", "initial");
+      writeFileSync(join(repo, "file.txt"), "two\n");
+
+      const adapter = createGitVcsAdapter({
+        gitExecutable: createStatsAfterPatchGitExecutable(
+          createTempDir("hunk-git-adapter-parallel-bin-"),
+        ),
+      });
+      const result = await adapter.operations["working-tree-diff"]!.load(
+        { kind: "vcs", staged: false, options: {} },
+        { cwd: repo },
+      );
+
+      expect(result.patchText).toContain("+two");
+    },
+  );
 
   test.skipIf(process.platform === "win32")(
     "pins revision metadata, patch text, and source reads to one resolved commit",

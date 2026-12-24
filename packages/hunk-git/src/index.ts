@@ -3,12 +3,11 @@ import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   buildGitDiffArgs,
-  buildGitDiffNumstatArgs,
   buildGitShowArgs,
   buildGitStashShowArgs,
   listGitIgnoredDirectoryRoots,
   listGitUntrackedFilesAsync,
-  parseGitNumstat,
+  loadGitReviewDiff,
   resolveGitColorMovedOptionsAsync,
   resolveGitCommitRefAsync,
   resolveGitComparisonEndpointsAsync,
@@ -17,7 +16,6 @@ import {
   resolveGitMetadata,
   resolveGitRepoRootAsync,
   runGitTextAsync,
-  shouldSkipLargeTrackedDiff,
   type GitBackedInput,
   type GitDiffEndpoints,
 } from "./commands";
@@ -403,60 +401,48 @@ export function createGitVcsAdapter({
             : range
               ? `${repoName} ${range}`
               : `${repoName} working tree`;
-          // Ask for stats before the patch so files too large to render can be
-          // excluded from the diff instead of generating output nobody reads.
-          const numstat = await runGitTextAsync({
-            input,
-            args: buildGitDiffNumstatArgs(patchInput),
-            cwd,
-            gitExecutable,
-            signal,
-          });
           const colorMoved = await resolveGitColorMovedOptionsAsync(input, {
             cwd,
             gitExecutable,
             signal,
           });
-          const sourceCapability = comparison
-            ? await createGitSourceCapabilityAsync(
-                input,
-                repoRoot,
-                {
-                  old: { kind: "git-ref", ref: comparison.endpoints.base },
-                  new: { kind: "git-ref", ref: comparison.endpoints.head },
-                },
-                gitExecutable,
-                signal,
-              )
-            : await createGitDiffSourceCapabilityAsync(input, repoRoot, cwd, gitExecutable, signal);
-          const untrackedPaths = await listGitUntrackedFilesAsync(input, {
-            cwd,
-            repoRoot,
-            gitExecutable,
-            signal,
-          });
-          const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
-          );
+          const gitFacts = [
+            loadGitReviewDiff({
+              input,
+              patchInput,
+              colorMoved,
+              repoRoot,
+              cwd,
+              gitExecutable,
+              signal,
+            }),
+            comparison
+              ? createGitSourceCapabilityAsync(
+                  input,
+                  repoRoot,
+                  {
+                    old: { kind: "git-ref", ref: comparison.endpoints.base },
+                    new: { kind: "git-ref", ref: comparison.endpoints.head },
+                  },
+                  gitExecutable,
+                  signal,
+                )
+              : createGitDiffSourceCapabilityAsync(input, repoRoot, cwd, gitExecutable, signal),
+            listGitUntrackedFilesAsync(input, { cwd, repoRoot, gitExecutable, signal }),
+          ] as const;
+          // Nothing outlives a failed load, and the diff's own error outranks what follows from it.
+          await Promise.allSettled(gitFacts);
+          const [{ patchText, largeFiles }, sourceCapability, untrackedPaths] =
+            await Promise.all(gitFacts);
 
           return {
             repoRoot,
             sourceLabel: repoRoot,
             title,
-            patchText: await runGitTextAsync({
-              input,
-              args: buildGitDiffArgs(
-                patchInput,
-                largeTrackedFiles.map((file) => file.path),
-                colorMoved,
-              ),
-              cwd,
-              gitExecutable,
-              signal,
-            }),
+            patchText,
             review: comparison?.review,
             ...sourceCapability,
-            extraFiles: largeTrackedFiles.map(
+            extraFiles: largeFiles.map(
               (file): ExtensionVcsExtraFile => ({
                 kind: "skipped",
                 path: file.path,
