@@ -1,5 +1,6 @@
 import { createNativeSessionBrokerLifecycleClock } from "@hunk/session-broker";
 import type { AppBootstrap } from "../../core/bootstrap";
+import { resolveCanonicalPath } from "../../core/run/paths";
 import { SessionBrokerClient } from "../../session/broker/brokerClient";
 import { reportHunkSessionBrokerLifecycleDefect } from "../../session/broker/lifecycleDefect";
 import { ReviewProducer, type ReviewProducerSurface } from "../review/producer";
@@ -28,7 +29,8 @@ export function createReviewSessionRuntime(
   const publication = reviewProducer.getPublication();
   const lifecycleClock = createNativeSessionBrokerLifecycleClock();
   const hostClient = new SessionBrokerClient(
-    createSessionRegistration(bootstrap, publication, cwd, options.sessionId),
+    // `--session-path` selectors are canonical too, so both ends name one directory one way.
+    createSessionRegistration(bootstrap, publication, resolveCanonicalPath(cwd), options.sessionId),
     createInitialSessionSnapshot(bootstrap, publication),
     { lifecycleClock, onDefect: reportHunkSessionBrokerLifecycleDefect },
   );
