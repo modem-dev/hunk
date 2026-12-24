@@ -5,16 +5,7 @@ import type {
 } from "@opentui/core";
 import { MouseButton } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
@@ -47,9 +38,12 @@ import type { HunkSessionBrokerClient } from "../session/broker/brokerClient";
 import type { ReviewRefreshResult } from "../session/reviewProtocol";
 import { reviewErrorMessage } from "../session/reviewErrorCatalog";
 import type { ReloadedSessionResult, ReloadSessionOptions } from "../session/types";
-// Keep lightweight interaction chrome synchronous: first-use lazy suspension otherwise
-// delays its visible commit behind React's Suspense fallback/retry throttle.
+// Keep every dialog synchronous: a first-use lazy import suspends, and React then holds the
+// loaded dialog back for its 300 ms Suspense fallback/retry throttle.
+import { AGENT_SKILL_PROMPT, AgentSkillDialog } from "./components/chrome/AgentSkillDialog";
+import { FeedbackDialog } from "./components/chrome/FeedbackDialog";
 import { HelpDialog } from "./components/chrome/HelpDialog";
+import { ThemeSelectorDialog } from "./components/chrome/ThemeSelectorDialog";
 import { MenuDropdown } from "./components/chrome/MenuDropdown";
 import { MenuBar } from "./components/chrome/MenuBar";
 import { responsiveActiveMenuSpec, responsiveMenuSpecs } from "./components/chrome/menu";
@@ -158,16 +152,6 @@ type FocusArea = "files" | "filter" | "note";
 type StoredFocusArea = Exclude<FocusArea, "filter">;
 
 const FAST_CODE_HORIZONTAL_SCROLL_COLUMNS = 8;
-
-const LazyAgentSkillDialog = lazy(async () => ({
-  default: (await import("./components/chrome/AgentSkillDialog")).AgentSkillDialog,
-}));
-const LazyFeedbackDialog = lazy(async () => ({
-  default: (await import("./components/chrome/FeedbackDialog")).FeedbackDialog,
-}));
-const LazyThemeSelectorDialog = lazy(async () => ({
-  default: (await import("./components/chrome/ThemeSelectorDialog")).ThemeSelectorDialog,
-}));
 
 /** Clamp a value into an inclusive range. */
 function clamp(value: number, min: number, max: number) {
@@ -1277,8 +1261,7 @@ export function App({
   }, []);
 
   /** Copy the agent skill prompt through the terminal clipboard integration. */
-  const copyAgentSkillPrompt = useCallback(async () => {
-    const { AGENT_SKILL_PROMPT } = await import("./components/chrome/AgentSkillDialog");
+  const copyAgentSkillPrompt = useCallback(() => {
     if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
       renderer.copyToClipboardOSC52(AGENT_SKILL_PROMPT);
       showTransientNotice("Copied agent skill prompt to clipboard");
@@ -2024,27 +2007,23 @@ export function App({
       ) : null}
 
       {showAgentSkill ? (
-        <Suspense fallback={null}>
-          <LazyAgentSkillDialog
-            copySupported={renderer.isOsc52Supported?.() ?? false}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-            onClose={closeAgentSkill}
-            onCopyPrompt={copyAgentSkillPrompt}
-          />
-        </Suspense>
+        <AgentSkillDialog
+          copySupported={renderer.isOsc52Supported?.() ?? false}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+          onClose={closeAgentSkill}
+          onCopyPrompt={copyAgentSkillPrompt}
+        />
       ) : null}
 
       {feedback.isOpen ? (
-        <Suspense fallback={null}>
-          <LazyFeedbackDialog
-            controller={feedback}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-          />
-        </Suspense>
+        <FeedbackDialog
+          controller={feedback}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+        />
       ) : null}
 
       {showHelp ? (
@@ -2117,18 +2096,16 @@ export function App({
       ) : null}
 
       {themeSelectorOpen ? (
-        <Suspense fallback={null}>
-          <LazyThemeSelectorDialog
-            items={themeSelectorItems}
-            selectedIndex={themeSelectorSelectedIndex}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-            onAcceptItem={acceptThemeSelectorItem}
-            onClose={closeThemeSelector}
-            onPreviewItem={previewThemeSelectorItem}
-          />
-        </Suspense>
+        <ThemeSelectorDialog
+          items={themeSelectorItems}
+          selectedIndex={themeSelectorSelectedIndex}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+          onAcceptItem={acceptThemeSelectorItem}
+          onClose={closeThemeSelector}
+          onPreviewItem={previewThemeSelectorItem}
+        />
       ) : null}
     </box>
   );
