@@ -9,7 +9,7 @@ import type {
 import type { AppTheme } from "../../themes";
 import type { DiffSectionGeometry } from "../../diff/diffSectionGeometry";
 import { plannedRowMatchesCursor, type CursorHighlight } from "../../diff/cursorHighlight";
-import { cursorLineHighlightBg } from "../../diff/rowStyle";
+import { cursorLineHighlightBg, unifiedCellPalette } from "../../diff/rowStyle";
 import { resolveVisibleRowIndexWindow, type VisibleBodyBounds } from "../../diff/rowWindowing";
 import { reviewRowId } from "../../lib/ids";
 import { toExtensionPaintTheme } from "../../lib/extensionPaintTheme";
@@ -35,6 +35,19 @@ export function isFileViewRowSelected(
   return Boolean(
     selectedHunk && rowIndex >= selectedHunk.startRow && rowIndex <= selectedHunk.endRow,
   );
+}
+
+/** Resolve one row's background before the current-line lift; the selected hunk replaces any tint. */
+function fileViewRowBackground(
+  background: ExtensionFileViewRow["background"],
+  selected: boolean,
+  theme: AppTheme,
+) {
+  if (selected) return theme.selectedHunk;
+  if (background === undefined) return theme.panel;
+
+  // The raw diff's palette owns these tints, so both presentations mark a line the same way.
+  return unifiedCellPalette(background === "added" ? "addition" : "deletion", theme).contentBg;
 }
 
 const fileViewPaintColorCache = new Map<string, ReturnType<typeof parseColor>>();
@@ -219,7 +232,7 @@ function FileViewComponent({
         const index = plannedRow.rowIndex;
         const selected = isFileViewRowSelected(layout, index, selectedHunkIndex);
         const onCursorRow = plannedRowMatchesCursor(plannedRow, cursorHighlight);
-        const rowBackground = selected ? theme.selectedHunk : theme.panel;
+        const rowBackground = fileViewRowBackground(row.background, selected, theme);
         const fixedHeight = row.component?.height;
         const View = row.component?.render as
           | ((props: ExtensionFileViewRowComponentProps) => ReactNode)

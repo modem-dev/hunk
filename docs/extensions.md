@@ -357,8 +357,9 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 lets file-view rows opt into the raw
+diff's added or removed `background`; version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -1484,6 +1485,13 @@ extension's content format and measurement remains theme-independent. Every
 parsed hunk needs one in-bounds, inclusive `hunkRows` entry at the same array
 position as `input.file.hunks`.
 
+A row may set `background: "added" | "removed"` (API version 34) to paint the complete row with the
+background the raw diff gives that kind of line. It sits under span tones and syntax colors, and
+behind any cell a custom row component leaves unpainted. The selected-hunk background replaces it
+and the current-line highlight shifts it, so keep a `+`/`-` marker in the row as well. It is
+paint-only and covers the whole row; there is no span-level form for rows that show old and new code
+side by side. Any other value invalidates the layout. A Hunk older than version 34 ignores the field.
+
 #### Host-owned syntax paint (API v28)
 
 A file view may declare complete `codeDocuments` and map individual symbolic spans into them.
@@ -1560,7 +1568,8 @@ the layout is rejected rather than guessing an offset.
 When syntax succeeds, its token foreground overrides the span's `tone`; token gaps retain the tone,
 and authored `attributes` apply to every projected run. Hunk continues to own selected-hunk and
 current-row backgrounds. `added` and `removed` remain their existing semantic foreground tones;
-code documents do not opt into raw-diff backgrounds. Custom row components never receive syntax
+code documents do not opt into raw-diff backgrounds by themselves, but a row can through
+`background`. Custom row components never receive syntax
 colors or token data: only their symbolic fallback spans can use `syntax`, while successful custom
 component output remains untouched.
 

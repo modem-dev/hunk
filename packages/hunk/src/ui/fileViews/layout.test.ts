@@ -620,4 +620,27 @@ describe("file-view layout validation", () => {
       });
     }
   });
+
+  test("retains added and removed row backgrounds and rejects any other value", () => {
+    const validate = (background: unknown) =>
+      validateFileViewLayout(
+        { rows: [{ id: "one", background, spans: [{ text: "one" }] }], hunkRows: [] },
+        0,
+        80,
+      );
+
+    for (const background of ["added", "removed"]) {
+      expect(validate(background)).toMatchObject({
+        valid: true,
+        value: { layout: { rows: [{ background }] }, rowHeights: [1] },
+      });
+    }
+
+    for (const background of ["context", "#123456", null, ["added"]]) {
+      expect(validate(background)).toEqual({
+        valid: false,
+        issue: "rows[0] contains an invalid background",
+      });
+    }
+  });
 });

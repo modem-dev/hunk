@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -384,6 +384,12 @@ export interface ExtensionFileViewRow {
    * Component fallback is clipped to the same declared fixed height as the painter.
    */
   readonly spans: readonly ExtensionFileViewSpan[];
+  /**
+   * Paints the complete row with the raw diff's added or removed line background, under span and
+   * syntax foregrounds. The selected hunk replaces it, the current line lifts it, and it never
+   * changes geometry. Added in extension API version 34.
+   */
+  readonly background?: "added" | "removed";
   /**
    * Exact-source ranges this row presents. Hunk validates unambiguous, in-bounds mappings and
    * uses them to place host-rendered inline notes; unresolved notes keep the whole file on raw diff.
