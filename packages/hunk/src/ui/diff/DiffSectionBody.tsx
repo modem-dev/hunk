@@ -78,6 +78,7 @@ export function DiffSectionBody({
   wrapLines = false,
   theme,
   visibleAgentNotes = EMPTY_VISIBLE_AGENT_NOTES,
+  revealedNoteId = null,
   hoverActive = true,
   hoverClearSignal = 0,
   width,
@@ -111,6 +112,7 @@ export function DiffSectionBody({
   wrapLines?: boolean;
   theme: AppTheme;
   visibleAgentNotes?: VisibleAgentNote[];
+  revealedNoteId?: string | null;
   hoverActive?: boolean;
   hoverClearSignal?: number;
   width: number;
@@ -388,6 +390,7 @@ export function DiffSectionBody({
                 draft={plannedRow.note.draft}
                 actions={plannedRow.note.actions}
                 active={plannedRow.note.active}
+                revealed={plannedRow.note.id === revealedNoteId}
                 actionKeyLabels={plannedRow.note.actionKeyLabels}
                 onActivate={plannedRow.note.onActivate}
                 thread={plannedRow.note.thread}

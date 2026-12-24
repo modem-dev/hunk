@@ -177,6 +177,7 @@ export function AgentInlineNote({
   layout,
   noteCount = 1,
   noteIndex = 0,
+  revealed = false,
   rangeGuideConnection,
   draft,
   actions,
@@ -195,6 +196,11 @@ export function AgentInlineNote({
   layout: Exclude<LayoutMode, "auto">;
   noteCount?: number;
   noteIndex?: number;
+  /**
+   * Mark the note the last note jump landed on. It shares the active card's bright border
+   * and `●`, but advertises no actions because the note keys do not address it.
+   */
+  revealed?: boolean;
   /** Join the card's top-right corner to the external range rail. */
   rangeGuideConnection?: "terminate" | "continue";
   draft?: VisibleAgentNote["draft"];
@@ -357,7 +363,9 @@ export function AgentInlineNote({
   const closeText = onClose ? "[x]" : "";
   const closeGapWidth = closeText ? 1 : 0;
   const closeWidth = closeText.length;
-  const savedBorderColor = active ? theme.accent : theme.noteBorder;
+  const marked = active || revealed;
+  // Built-in themes derive `noteBorder` from `accent`, so an accent border would mark nothing.
+  const savedBorderColor = marked ? theme.noteTitleText : theme.noteBorder;
   const savedTitleBudget = Math.max(0, boxWidth - 4 - closeGapWidth - closeWidth);
   const savedTitleText = (() => {
     if (!thread || !file) {
@@ -387,7 +395,7 @@ export function AgentInlineNote({
     const fittedRange = fitText(range, rangeBudget, "…");
     return ` ${fittedAuthor} · ${fittedPath} ${fittedRange} `;
   })();
-  const displayedSavedTitleText = active
+  const displayedSavedTitleText = marked
     ? fitText(` ● ${savedTitleText.trim()} `, savedTitleBudget)
     : savedTitleText;
   const savedTitleWidth = measureTextWidth(displayedSavedTitleText);
