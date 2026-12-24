@@ -84,12 +84,28 @@ export const MAX_SNAPSHOT_NOTE_SUMMARY_BYTES = 3 * 1024 * 1024;
 export type ReviewNoteCapacityIssue = "count" | "bytes";
 
 const collectionBytes = new WeakMap<readonly { note: ReviewNote }[], number>();
+const storedNoteBytes = new WeakMap<ReviewNote, number>();
 
-/** Total serialized bytes of one immutable note collection, cached by array identity. */
+/** Serialized bytes of one immutable stored note, cached by note identity. */
+function storedNoteByteLength(note: ReviewNote) {
+  let size = storedNoteBytes.get(note);
+  if (size === undefined) {
+    size = reviewNoteByteLength(note);
+    storedNoteBytes.set(note, size);
+  }
+  return size;
+}
+
+/**
+ * Total serialized bytes of one immutable note collection, cached by array identity.
+ *
+ * Every change makes a new array that keeps its unchanged notes, so the notes' own sizes are
+ * cached too: adding one note to a review of thousands then measures one note, not all of them.
+ */
 function storedNotesByteLength(notes: readonly { note: ReviewNote }[]) {
   let total = collectionBytes.get(notes);
   if (total === undefined) {
-    total = notes.reduce((sum, entry) => sum + reviewNoteByteLength(entry.note), 0);
+    total = notes.reduce((sum, entry) => sum + storedNoteByteLength(entry.note), 0);
     collectionBytes.set(notes, total);
   }
   return total;
