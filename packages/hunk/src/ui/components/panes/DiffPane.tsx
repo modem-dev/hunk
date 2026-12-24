@@ -291,7 +291,9 @@ function buildHighlightPrefetchFileIds({
 
 /** The viewport that the mounted overscan surrounds, how it is drawn, and how far it reaches. */
 interface OverscanAnchor {
+  layout: Exclude<LayoutMode, "auto">;
   overscanRows: number;
+  paneHeight: number | undefined;
   rowStyle: object;
   scrollTop: number;
   theme: AppTheme;
@@ -1891,13 +1893,21 @@ export function DiffPane({
     renderViewportHeight * (wrapLines ? 3 : 2),
     rapidScrollOverscanRows,
   );
+  // These changes move or grow the viewport after the rows for it are planned, so the first frame
+  // already shows rows of the overscan. Keep it mounted then, like while scrolling.
+  const viewportMoves =
+    overscanAnchor !== null &&
+    (overscanAnchor.layout !== layout ||
+      overscanAnchor.paneHeight !== height ||
+      (wrapLines && draftNoteId !== null && overscanAnchor.rowStyle !== rowStyle));
   const overscanSettled =
+    !viewportMoves &&
     overscanAnchor?.rowStyle === rowStyle &&
     overscanAnchor.theme === theme &&
     overscanAnchor.scrollTop === renderScrollTop &&
     overscanAnchor.viewportHeight === renderViewportHeight &&
     overscanAnchor.overscanRows === overscanTerminalRows;
-  const overscanMounted = overscanSettled || scrollContinues;
+  const overscanMounted = overscanSettled || scrollContinues || viewportMoves;
 
   const overscanStyle = overscanAnchor?.rowStyle ?? rowStyle;
   // A theme only recolors, so rows out of sight stay mounted and keep the last one until the visible
@@ -1914,7 +1924,9 @@ export function DiffPane({
 
     const mountOverscan = () =>
       setOverscanAnchor({
+        layout,
         overscanRows: overscanTerminalRows,
+        paneHeight: height,
         rowStyle,
         scrollTop: renderScrollTop,
         theme,
@@ -1927,6 +1939,8 @@ export function DiffPane({
     };
   }, [
     awaitsOverscan,
+    height,
+    layout,
     overscanTerminalRows,
     renderScrollTop,
     renderViewportHeight,

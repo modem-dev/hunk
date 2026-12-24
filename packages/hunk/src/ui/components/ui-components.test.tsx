@@ -2901,6 +2901,74 @@ describe("UI components", () => {
     }
   });
 
+  test.each([
+    ["the layout changes with the width", { layout: "unified", width: 60, height: 14 }],
+    ["the pane grows taller and wider", { layout: "split", width: 90, height: 26 }],
+  ] as const)("DiffPane never draws a blank review when %s", async (_case, next) => {
+    // Every other line changed, so a unified review is half as long again as a split one.
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let resize!: () => void;
+
+    /** Let the test change the pane's shape in one render, as a sidebar or terminal resize does. */
+    function ResizedDiffPane() {
+      const [shape, setShape] = useState<{
+        layout: "split" | "unified";
+        width: number;
+        height: number;
+      }>({ layout: "split", width: 80, height: 14 });
+      resize = () => setShape(next);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: shape.height })}
+          diffContentWidth={shape.width - 2}
+          layout={shape.layout}
+          scrollRef={scrollRef}
+          width={shape.width}
+        />
+      );
+    }
+
+    const setup = await testRender(<ResizedDiffPane />, { width: 100, height: 26 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const drawnRows: number[] = [];
+
+    try {
+      await drawFrames(6);
+      await act(async () => scrollRef.current!.scrollTo(36));
+      await drawFrames(6);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        drawnRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .filter((line) => /v\d+ = "/.test(line)).length,
+        ),
+      );
+      await act(async () => resize());
+      await drawFrames(8);
+      // Everything below the menu and file header shows code, from the first frame on.
+      expect(Math.min(...drawnRows)).toBe(next.height - 4);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
     const createFile = (id: string) =>
       createTestDiffFile(
