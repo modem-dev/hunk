@@ -99,6 +99,8 @@ export function useReviewInteraction(
   const openComposer = useCallback(
     (composer: Parameters<typeof composers.open>[0]) => {
       askedFor.current = noteComposerKey(composer);
+      // Saving closes a composer without canceling it, and a reopened edit has the same key.
+      revealed.current = undefined;
       composers.open(composer);
     },
     [composers],

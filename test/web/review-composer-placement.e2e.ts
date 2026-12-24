@@ -83,6 +83,19 @@ function composerInView(page: Page) {
   });
 }
 
+/** The number cell of the last line wholly in view, whose composer opens below the window. */
+function lastTestLineInView(page: Page) {
+  return page.evaluate(() => {
+    const bottom = document.querySelector(".review-stream")!.getBoundingClientRect().bottom;
+    const section = document.querySelector('section[aria-label="tall.ts"]')!;
+    const root = section.querySelector("diffs-container")!.shadowRoot!;
+    const numbers = Array.from(root.querySelectorAll("[data-column-number]"));
+    const last = numbers.filter((cell) => cell.getBoundingClientRect().bottom <= bottom).at(-1)!;
+    const box = last.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+}
+
 for (const layout of ["unified", "split"] as const) {
   test(`opens \`c\` on a line in view of a tall hunk (${layout})`, async ({ page }, testInfo) => {
     await openTestTallReview(page, testInfo, layout);
@@ -119,17 +132,8 @@ test("scrolls a composer clear of the edge and gives the place back on cancel", 
   await openTestTallReview(page, testInfo, "unified");
   for (let press = 0; press < 3; press += 1) await page.keyboard.press("f");
   const before = await settledScrollTop(page);
-  // The last line wholly in view: its composer opens below the window.
-  const point = await page.evaluate(() => {
-    const bottom = document.querySelector(".review-stream")!.getBoundingClientRect().bottom;
-    const section = document.querySelector('section[aria-label="tall.ts"]')!;
-    const root = section.querySelector("diffs-container")!.shadowRoot!;
-    const numbers = Array.from(root.querySelectorAll("[data-column-number]"));
-    const last = numbers.filter((cell) => cell.getBoundingClientRect().bottom <= bottom).at(-1)!;
-    const box = last.getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  });
-  await page.mouse.click(point.x, point.y);
+  const { x, y } = await lastTestLineInView(page);
+  await page.mouse.click(x, y);
 
   const composer = page.locator(".note-composer");
   await expect(composer.locator("textarea")).toBeFocused();
@@ -139,4 +143,36 @@ test("scrolls a composer clear of the edge and gives the place back on cancel", 
   await page.keyboard.press("Escape");
   await expect(composer).toHaveCount(0);
   expect(Math.abs((await settledScrollTop(page)) - before)).toBeLessThanOrEqual(1);
+});
+
+// Intent: a save ends a composer too, so canceling a second edit of the same note leaves the
+// reader where they are, not where the saved edit was opened.
+test("does not return to a saved edit's place", async ({ page }, testInfo) => {
+  await openTestTallReview(page, testInfo, "unified");
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press("f");
+  await settledScrollTop(page);
+  const { x, y } = await lastTestLineInView(page);
+  await page.mouse.click(x, y);
+  const composer = page.locator(".note-composer");
+  const text = composer.locator("textarea");
+  await text.fill("Saved.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(composer).toHaveCount(0);
+
+  const card = page.locator(".note-card", { hasText: "Saved" });
+  const edit = card.getByRole("button", { name: /^Edit/ });
+  await edit.click();
+  await text.fill("Saved again.");
+  const opened = await settledScrollTop(page);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(composer).toHaveCount(0);
+
+  await edit.click();
+  await expect(text).toBeFocused();
+  // Nothing had to scroll this time, so there is nothing to give back.
+  expect(await settledScrollTop(page)).toBe(opened);
+  await text.fill("");
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveCount(0);
+  expect(await settledScrollTop(page)).toBe(opened);
 });
