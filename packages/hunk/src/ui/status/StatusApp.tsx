@@ -16,7 +16,10 @@ import {
   type ViewPreferenceQuitScheduler,
 } from "../hooks/useViewPreferenceQuitController";
 import { useMenuController } from "../hooks/useMenuController";
-import { useThemeSelectorController } from "../hooks/useThemeSelectorController";
+import {
+  themeSelectorSectionForKey,
+  useThemeSelectorController,
+} from "../hooks/useThemeSelectorController";
 import { dispatchAppCommand, executeAppCommand } from "../lib/appCommands";
 import { resolveCommandKeys } from "../lib/keymap";
 import { buildSessionCommands } from "../lib/sessionRegistrations";
@@ -333,11 +336,13 @@ export function StatusApp({
       return;
     }
     if (themeSelector.themeSelectorOpen) {
+      const section = themeSelectorSectionForKey(key);
       if (key.name === "escape") themeSelector.closeThemeSelector();
       else if (key.name === "up") themeSelector.moveThemeSelector(-1);
       else if (key.name === "down" || key.name === "tab")
         themeSelector.moveThemeSelector(key.shift ? -1 : 1);
       else if (key.name === "return" || key.name === "enter") themeSelector.acceptThemeSelector();
+      else if (section) themeSelector.jumpThemeSelectorToSection(section);
       consume();
       return;
     }

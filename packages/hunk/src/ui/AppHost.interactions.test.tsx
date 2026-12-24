@@ -25,6 +25,7 @@ import { createEmptyExtensionLoadResult } from "../extensions/types";
 import { AGENT_SKILL_COMMAND, AGENT_SKILL_PROMPT } from "./components/chrome/AgentSkillDialog";
 import { App } from "./App";
 import { ThemeController } from "./theme/controller";
+import { orderThemesBySection } from "./hooks/useThemeSelectorController";
 import { availableThemes, resolveTheme } from "./themes";
 
 const { loadAppBootstrap } = await import("../core/changeset/loaders");
@@ -1020,7 +1021,7 @@ describe("App interactions", () => {
       const frame = await waitForFrame(setup, (nextFrame) =>
         nextFrame.includes("›  github-dark-default"),
       );
-      expect(frame).not.toContain("gruvbox-dark-medium");
+      expect(frame).not.toContain("houston");
       const selectedY = frame.split("\n").findIndex((line) => line.includes("github-dark-default"));
       expect(selectedY).toBeGreaterThanOrEqual(0);
 
@@ -1030,10 +1031,87 @@ describe("App interactions", () => {
       await waitForFrame(
         setup,
         (nextFrame) =>
-          nextFrame.includes("gruvbox-dark-medium") &&
+          nextFrame.includes("houston") &&
           nextFrame.includes("›  github-dark-default") &&
           !nextFrame.includes("›  github-dark-dimmed"),
       );
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("theme selector lists dark and light themes apart and jumps between them", async () => {
+    const setup = await testRender(<AppHost bootstrap={createSingleFileBootstrap()} />, {
+      width: 240,
+      height: 24,
+    });
+    const themes = orderThemesBySection(availableThemes());
+    const firstDark = themes.find(
+      (theme) => theme.id !== "terminal" && theme.appearance === "dark",
+    )!;
+    const firstLight = themes.find((theme) => theme.appearance === "light")!;
+    const lastDarkIndex = themes.findLastIndex((theme) => theme.appearance === "dark");
+
+    try {
+      await flush(setup);
+      // Every dark theme comes before every light one, so browsing one section never flashes the other.
+      expect(themes.slice(lastDarkIndex + 1).every((theme) => theme.appearance === "light")).toBe(
+        true,
+      );
+
+      await act(async () => {
+        await setup.mockInput.typeText("t");
+      });
+      await waitForFrame(setup, (frame) => frame.includes("›  github-dark-default"));
+
+      await act(async () => {
+        await setup.mockInput.pressArrow("right");
+      });
+      const lightFrame = await waitForFrame(setup, (frame) =>
+        frame.includes(`›  ${firstLight.label}`),
+      );
+      const lightRows = lightFrame.split("\n");
+      const lightTitleY = lightRows.findIndex((line) => /│ Light\s+│/.test(line));
+      expect(lightTitleY).toBeGreaterThanOrEqual(0);
+      expect(lightRows[lightTitleY + 1]).toContain(`›  ${firstLight.label}`);
+
+      await act(async () => {
+        await setup.mockInput.pressArrow("left");
+      });
+      const darkFrame = await waitForFrame(setup, (frame) =>
+        frame.includes(`›  ${firstDark.label}`),
+      );
+      expect(darkFrame).toMatch(/│ Dark\s+│/);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("theme selector keeps the selected theme visible in a one-row window", async () => {
+    const setup = await testRender(<AppHost bootstrap={createSingleFileBootstrap()} />, {
+      width: 100,
+      height: 8,
+    });
+
+    try {
+      await flush(setup);
+      await act(async () => {
+        await setup.mockInput.typeText("t");
+      });
+      await waitForFrame(setup, (frame) => frame.includes("Theme selector"));
+
+      // With room for one row, a section title must not take the place of the selected theme.
+      for (const key of ["right", "down", "up", "left"] as const) {
+        await act(async () => {
+          await setup.mockInput.pressArrow(key);
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("› ");
+      }
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -1230,7 +1308,11 @@ describe("App interactions", () => {
       });
       await flush(setup);
 
-      expect(themeEvents).toEqual([availableThemes([custom])[0]!.id]);
+      // The selector orders themes by section, so Down accepts the theme after the custom one.
+      const selectorThemes = orderThemesBySection(availableThemes([custom]));
+      const customIndex = selectorThemes.findIndex((theme) => theme.id === custom.id);
+      const nextTheme = selectorThemes[(customIndex + 1) % selectorThemes.length]!;
+      expect(themeEvents).toEqual([nextTheme.id]);
     } finally {
       await act(async () => {
         setup.renderer.destroy();

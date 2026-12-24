@@ -1,7 +1,10 @@
 import { useKeyboard } from "@opentui/react";
 import type { KeyEvent } from "@opentui/core";
 import type { useMenuController } from "../hooks/useMenuController";
-import type { useThemeSelectorController } from "../hooks/useThemeSelectorController";
+import {
+  themeSelectorSectionForKey,
+  type useThemeSelectorController,
+} from "../hooks/useThemeSelectorController";
 import { dispatchAppCommand, type AppCommand } from "../lib/appCommands";
 
 type MenuController = ReturnType<typeof useMenuController>;
@@ -16,7 +19,9 @@ function handleThemeKey(key: KeyEvent, selector: ThemeSelectorController) {
     return: selector.acceptThemeSelector,
   };
 
-  actions[key.name]?.();
+  const section = themeSelectorSectionForKey(key);
+  if (section) selector.jumpThemeSelectorToSection(section);
+  else actions[key.name]?.();
 }
 
 /** Consume menu navigation while leaving command accelerators available to the command table. */
