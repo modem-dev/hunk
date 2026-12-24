@@ -380,11 +380,12 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
   await page.locator("#probe-input").blur();
 
   // Browser and OS chords pass through untouched, including ones the catalog binds (Ctrl+D
-  // and Ctrl+U page in the terminal) and function keys.
+  // and Ctrl+U page in the terminal) and function keys. The chords the page claims (Ctrl+F for
+  // find among them) are covered with their commands.
   const prevented = await page.evaluate(() => {
     const chords: KeyboardEventInit[] = [
-      { key: "f", ctrlKey: true },
-      { key: "f", metaKey: true },
+      { key: "g", ctrlKey: true },
+      { key: "g", metaKey: true },
       { key: "c", ctrlKey: true },
       { key: "d", ctrlKey: true },
       { key: "u", ctrlKey: true },
