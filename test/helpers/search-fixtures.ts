@@ -1,4 +1,14 @@
+import { createTwoFilesPatch } from "diff";
 import type { ExtensionDiffFile } from "../../packages/hunk/src/extension-api/types";
+import { createTestDiffFile } from "./diff-helpers";
+
+/** Build a diff file that also carries its patch text, which is what content search reads. */
+export function createTestPatchedDiffFile(path: string, before: string, after: string) {
+  return {
+    ...createTestDiffFile({ id: path, path, before, after, context: 3 }),
+    patch: createTwoFilesPatch(path, path, before, after, "", "", { context: 3 }),
+  };
+}
 
 /** Build a minimal reviewed-file view carrying real patch text for content search. */
 export function createTestSearchFile(id: string, path: string, patch: string): ExtensionDiffFile {

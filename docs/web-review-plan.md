@@ -26,7 +26,7 @@ offer. It must work with no terminal UI running.
 | Sidebar tree                 | `@pierre/trees`, accepted as a shipped dependency while it is in beta.                                                                              |
 | Release flag                 | A plain `--web` flag, not gated behind `--experimental`.                                                                                            |
 | Web-only tools, first cut    | Viewed files and progress, notes panel, mouse line-range comments, command palette and go-to-file, stats overview, rich previews, minimap.          |
-| Deferred web-only tools      | Guide view, diff-aware find.                                                                                                                        |
+| Deferred web-only tools      | Guide view. Diff-aware find has since landed; see `docs/web-review-client.md`.                                                                      |
 
 ## Assumptions to confirm
 
@@ -282,8 +282,7 @@ Independent PRs, in suggested order:
 
 ## Deferred
 
-- Guide view and diff-aware find. Native browser find only sees mounted files; until find
-  lands, the filter and go-to-file are the cross-file search.
+- Guide view.
 - History, status, and document-browsing surfaces.
 - Remote access beyond loopback.
 - Host-only and extension commands other than refresh, including edit-in-`$EDITOR`.

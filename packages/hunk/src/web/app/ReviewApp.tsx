@@ -62,6 +62,7 @@ import {
 } from "../commands/webCommandTable";
 import { reviewFailureMessage, type ReviewSession } from "../session/reviewSession";
 import { REVIEW_SESSION_ENDED_MESSAGE } from "../session/failureMessages";
+import { useFindInDiff } from "../find/useFindInDiff";
 import { SessionEndedContext } from "../session/sessionEnded";
 import { FileSidebar } from "../sidebar/FileSidebar";
 import { formatCount } from "../format/lineCounts";
@@ -299,8 +300,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     const resolved: Map<string, readonly string[]> = presentation
       ? new Map(Object.entries(presentation.keymap))
       : new Map(defaultWebKeymap());
-    // The catalog ships the filter unbound (`/` is the terminal's content search); a page has
-    // no content search of its own, so `/` focuses the filter here unless the host bound it.
+    // The catalog ships the filter unbound (`/` is the terminal's content search); the page's
+    // find bar has its own Ctrl/Cmd+F, so `/` focuses the filter here unless the host bound it.
     if ((resolved.get("hunk.review.focusFilter") ?? []).length === 0) {
       resolved.set("hunk.review.focusFilter", ["/"]);
     }
@@ -713,6 +714,17 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     showFileDiff,
     keyHint,
   );
+  const find = useFindInDiff({
+    session,
+    slots: streamSlots,
+    files: minimapFiles,
+    layout,
+    loading: mirror.status === "loading",
+    stream: streamController,
+    setRevealPoint,
+    agentHighlights: shownShared?.agentHighlights ?? NO_HIGHLIGHTS,
+    onViewportFiles: prioritizeViewport,
+  });
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
   const filterRef = useRef<HTMLInputElement | null>(null);
@@ -864,6 +876,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         const fileKey = session.review.store.getSnapshot().selection.fileKey;
         if (fileKey) viewedRef.current.toggleViewed(fileKey);
       },
+      "hunk.web.findInDiff": find.open,
       "hunk.web.toggleHideViewed": () => viewedRef.current.toggleHideViewed(),
       "hunk.web.toggleMinimap": () =>
         setMinimapEnabled((current) => {
@@ -871,7 +884,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
           return !current;
         }),
     }),
-    [updatePanel],
+    [updatePanel, find.open],
   );
   const pageCommands = useMemo(
     () => [
@@ -895,6 +908,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     chooseSessionTheme: () => choose(SESSION_THEME_OPTION_ID),
     setSidebarMode: (sidebarMode) => updatePreferences({ sidebarMode }),
     localHandlers: panelHandlers,
+    leaveChordToBrowser: find.leaveChordToBrowser,
     expandFile: viewedControls.expand,
   });
   const toolsRef = useRef<typeof tools | undefined>(undefined);
@@ -1217,6 +1231,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
               </>
             ) : null}
             <div className="review-column">
+              {find.bar}
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
@@ -1250,11 +1265,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   columnWidth={columnWidth}
                   generation={mirror.address?.generation}
                   sidecarNotes={sidecarNotes}
-                  highlights={shownShared?.agentHighlights ?? NO_HIGHLIGHTS}
+                  highlights={find.highlights}
                   {...(streamRevealPoint ? { revealPoint: streamRevealPoint } : {})}
                   composers={composers}
                   interaction={interactive.interaction}
-                  onViewportFiles={prioritizeViewport}
+                  onViewportFiles={find.onViewportFiles}
                   loading={mirror.status === "loading"}
                   viewedStatuses={viewed.statuses}
                   collapsedFiles={viewed.collapsed}

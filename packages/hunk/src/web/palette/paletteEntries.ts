@@ -12,11 +12,7 @@ import { formatKeyChord } from "../../core/run/keyChordLabels";
 import { HELP_SECTIONS } from "../../core/run/helpSections";
 import { webCommandChords, type WebKeymap } from "../commands/keyboard";
 import { isWebImplementedCommand, type WebCommand } from "../commands/webCommandTable";
-import {
-  WEB_LOCAL_COMMANDS,
-  webModChordLabel,
-  type WebLocalCommandId,
-} from "../commands/webLocalCommands";
+import { WEB_LOCAL_COMMANDS, webModChordLabel } from "../commands/webLocalCommands";
 import { withWebLocalChords } from "../panel/panelCommands";
 import { rankFuzzy } from "./fuzzy";
 
@@ -149,22 +145,20 @@ export function buildWebHelpSections(
 /** The help rows for the page's own chords, plain ones as the resolved keymap binds them. */
 export function webLocalHelpRows(keymap: WebKeymap, apple?: boolean): WebHelpRow[] {
   const pageKeymap = withWebLocalChords(keymap);
-  const ids: readonly WebLocalCommandId[] = ["hunk.web.commandPalette", "hunk.web.goToFile"];
-  const dialogs = ids.flatMap((id) => {
-    const command = WEB_LOCAL_COMMANDS.find((candidate) => candidate.id === id)!;
-    return "modKey" in command
+  const modified = WEB_LOCAL_COMMANDS.flatMap((command): WebHelpRow[] =>
+    "modKey" in command
       ? [
           {
             keys: webModChordLabel(command.modKey, apple),
             description: command.title.toLowerCase(),
           },
         ]
-      : [];
-  });
+      : [],
+  );
   // Page commands with plain chords (the side panel's tools) are listed with them.
   const plain = WEB_LOCAL_COMMANDS.flatMap((command): WebHelpRow[] => {
     const keys = "keys" in command ? catalogKeys(pageKeymap, command.id) : undefined;
     return keys ? [{ keys, description: command.title.toLowerCase() }] : [];
   });
-  return [...dialogs, ...plain];
+  return [...modified, ...plain];
 }

@@ -78,24 +78,26 @@ The page and any terminal showing the same review are two views of one session.
 
 The page answers to the terminal's command ids and default keys, and to your `[keybindings]` table: `[` and `]` move between hunks, `r` refreshes, `c` adds a note, and so on. Press `?` for the full list as it applies in the page.
 
-Chords that use Ctrl, Cmd, Alt, Tab, or a function key stay with the browser and are not bound in the page. The page adds its own commands, under `hunk.web.*` ids in the palette; if your `[keybindings]` give one of their keys to another command, your binding wins and the page command stays in the palette without a key:
+Except for the ones listed here, chords that use Ctrl, Cmd, Alt, Tab, or a function key stay with the browser and are not bound in the page. The page adds its own commands, under `hunk.web.*` ids in the palette; if your `[keybindings]` give one of their keys to another command, your binding wins and the page command stays in the palette without a key:
 
-| Key                     | Action                                           |
-| ----------------------- | ------------------------------------------------ |
-| Ctrl+K (Cmd+K on macOS) | Command palette                                  |
-| Ctrl+P (Cmd+P on macOS) | Go to file                                       |
-| Ctrl+Enter (Cmd+Enter)  | Save the note you are writing                    |
-| Esc                     | Cancel the note, or close a dialog               |
-| `p`                     | Show or hide the side panel                      |
-| `O`                     | Side panel: Overview                             |
-| `N`                     | Side panel: Notes                                |
-| `V`                     | Mark the selected file viewed, or clear the mark |
+| Key                     | Action                                                      |
+| ----------------------- | ----------------------------------------------------------- |
+| Ctrl+K (Cmd+K on macOS) | Command palette                                             |
+| Ctrl+P (Cmd+P on macOS) | Go to file                                                  |
+| Ctrl+F (Cmd+F on macOS) | Find in the diff; press it again for the browser's own find |
+| Ctrl+Enter (Cmd+Enter)  | Save the note you are writing                               |
+| Esc                     | Cancel the note, or close a dialog                          |
+| `p`                     | Show or hide the side panel                                 |
+| `O`                     | Side panel: Overview                                        |
+| `N`                     | Side panel: Notes                                           |
+| `V`                     | Mark the selected file viewed, or clear the mark            |
 
 ## Tools only in the browser
 
 - **Line-range notes.** Drag in the line-number gutter to select lines and write a note on them. Several notes can be open at once, and an unsaved note survives reloading the tab.
 - **Notes.** Add, edit, reply to, and delete your notes from the note card or with the same keys as the terminal.
 - **Command palette and go to file.** Every command the page supports, searchable, with its key.
+- **Find in the diff.** Ctrl+F (Cmd+F on macOS) searches the changed lines and the context around them in every file the page shows, including files that have not been drawn yet, which the browser's own find misses. Enter goes to the next match, Shift+Enter to the previous one, and Esc closes the bar. A search in lowercase ignores case. It skips unchanged lines outside the hunks and files hidden by the filter or **Hide viewed**.
 - **Links.** The address bar follows the file, hunk, or note you are on, so back and forward work. **Copy link** copies a link to the review or to the current hunk or note. A link to something the page hides (a filtered file, a file "Hide viewed" hides, or an agent note while agent notes are off) says so in a notice instead of changing your view.
 - **Image previews.** Changed images compare side by side, by swipe, or by onion skin. Added and deleted images show their one side.
 - **Viewed files.** The **Viewed** checkbox on a file header or flat sidebar row, or `V` on the selected file, marks it viewed; the toolbar counts "N of M viewed". A viewed file collapses to one row that opens on click. Marks belong to the session, so every page on the review sees them, and a file whose content changes on reload loses its mark and says "Changed since viewed". **Hide viewed** (`hunk.web.toggleHideViewed`) takes viewed files out of the stream, sidebar, and minimap in this browser only.

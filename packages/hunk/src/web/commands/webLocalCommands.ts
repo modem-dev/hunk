@@ -3,14 +3,17 @@
  *
  * The rule: a command that means the same thing in the terminal belongs in the shared
  * catalog (`core/run/commandCatalog.ts`) and is classified in `webCommandTable.ts`; only a
- * command with no terminal meaning — the palette and go-to-file dialogs, copying a link, the
+ * command with no terminal meaning — the palette and go-to-file dialogs, the find bar (the
+ * terminal's content search belongs to a bundled extension, not the catalog), copying a link, the
  * per-browser theme override, the files panel's mode — is declared here. These ids never enter
  * the catalog, the host's keymap, or a review action. The palette, the help overlay, and the
  * page's keyboard read this list beside the catalog, so a command is declared once.
  *
- * The two dialog chords are deliberate browser chords (Ctrl/Cmd+K, Ctrl/Cmd+P): the catalog's
- * grammar masks every modified chord on the page so the browser keeps its shortcuts, and these
- * two are the exceptions the page claims, matched here rather than through the catalog keymap.
+ * The palette, go to file, and find take deliberate browser chords (Ctrl/Cmd+K, Ctrl/Cmd+P,
+ * Ctrl/Cmd+F): the catalog's grammar masks every modified chord on the page so the browser keeps
+ * its shortcuts, and these are the exceptions the page claims, matched here rather than through
+ * the catalog keymap. Find gives its chord back while its field has focus, so pressing it twice
+ * still reaches the browser's own find (`../find/useFindInDiff.tsx`).
  * A page command may also declare plain `keys` in the shared chord grammar (the side panel's
  * `p`); those bind through the page's keymap like catalog chords and must not collide with a
  * catalog default (`webLocalCommands.test.ts`).
@@ -33,6 +36,7 @@ export interface WebLocalCommand {
 export const WEB_LOCAL_COMMANDS = [
   { id: "hunk.web.commandPalette", title: "Command palette", category: "app", modKey: "k" },
   { id: "hunk.web.goToFile", title: "Go to file", category: "review", modKey: "p" },
+  { id: "hunk.web.findInDiff", title: "Find in the diff", category: "review", modKey: "f" },
   // Both links carry this tab's capability, so their titles say they include the access key,
   // matching the toolbar's "Copy link" tooltip.
   {

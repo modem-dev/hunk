@@ -97,6 +97,8 @@ export interface ReviewToolsOptions {
   setSidebarMode: (mode: "tree" | "flat") => void;
   /** Handlers for page commands another part of the page owns (the side panel's tools). */
   localHandlers?: Partial<Record<WebLocalCommandId, () => void>>;
+  /** Whether the browser should handle one page chord itself this time (its own find). */
+  leaveChordToBrowser?: (id: WebLocalCommandId, event: { repeat: boolean }) => boolean;
   /** Opens a file the stream shows collapsed (a viewed file), so a link can show its content. */
   expandFile?: (fileKey: string) => void;
 }
@@ -435,7 +437,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const id = matchWebLocalChord(event);
-      if (!id) return;
+      if (!id || latest.current.leaveChordToBrowser?.(id, event)) return;
       event.preventDefault();
       runLocal(id);
     };
