@@ -475,6 +475,7 @@ export function DiffPane({
   onScrollCodeHorizontally?: (delta: number) => void;
   onSelectFile: (fileId: string) => void;
   onToggleGap?: (fileId: string, gapKey: string) => void;
+  /** Receives every measured line, including while the marker is off. */
   onLineCursorsChange?: (cursors: LineCursorList) => void;
   onReviewVerticalStopsChange?: (stops: ReviewVerticalStops) => void;
   currentLinePaintRequested?: boolean;
@@ -1336,15 +1337,16 @@ export function DiffPane({
   );
 
   const measuredLineCursors = useMemo(
-    // Nothing reads the stops while the marker is off.
-    () => (cursorLine === "off" ? EMPTY_LINE_CURSORS : buildLineCursors(files, sectionGeometry)),
-    [cursorLine, files, sectionGeometry],
+    () => buildLineCursors(files, sectionGeometry),
+    [files, sectionGeometry],
   );
   const lineCursorStabilizerRef = useRef<ReturnType<typeof createLineCursorStabilizer> | null>(
     null,
   );
   lineCursorStabilizerRef.current ??= createLineCursorStabilizer();
-  const lineCursors = lineCursorStabilizerRef.current(measuredLineCursors);
+  const revealableLineCursors = lineCursorStabilizerRef.current(measuredLineCursors);
+  // No marker rests on a line while it is off, but a command can still reveal a measured one.
+  const lineCursors = cursorLine === "off" ? EMPTY_LINE_CURSORS : revealableLineCursors;
   /** Locate one measured row in whole-stream rows, addressed by its file and plan anchor. */
   const rowBoundsInStream = useCallback(
     (fileId: string, stableKey: string) => {
@@ -1371,8 +1373,8 @@ export function DiffPane({
   );
 
   useEffect(() => {
-    onLineCursorsChange?.(lineCursors);
-  }, [lineCursors, onLineCursorsChange]);
+    onLineCursorsChange?.(revealableLineCursors);
+  }, [onLineCursorsChange, revealableLineCursors]);
 
   const measuredReviewVerticalStops = useMemo(
     () => buildReviewVerticalStops(files, sectionGeometry, lineCursors),
