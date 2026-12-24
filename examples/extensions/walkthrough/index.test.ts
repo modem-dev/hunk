@@ -187,6 +187,19 @@ describe("walk sources", () => {
     expect(walk.files[0]!.path).toBe("src/a.ts");
   });
 
+  test("accepts a working directory that is spelled differently from the repository root", async () => {
+    const dir = createTestRepo({ "src/a.ts": "a\n" });
+    const linkParent = mkdtempSync(join(tmpdir(), "hunk-walk-link-"));
+    tempDirs.push(linkParent);
+    const linked = join(linkParent, "repo");
+    symlinkSync(dir, linked, "junction");
+
+    for (const path of ["a.ts", join(linked, "src", "a.ts"), join(dir, "src", "a.ts")]) {
+      const walk = await loadTestStops(dir, [{ path }], join(linked, "src"));
+      expect(walk.files[0]!.path).toBe("src/a.ts");
+    }
+  });
+
   test("refuses an unreadable named file but skips it inside a directory", async () => {
     const dir = createTestRepo({
       "src/a.ts": "a\n",
