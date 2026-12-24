@@ -1056,6 +1056,42 @@ describe("loadAppBootstrap", () => {
     ]);
   });
 
+  test("shows submodule updates when diff.submodule is log", async () => {
+    const submodule = createTempRepo("hunk-git-submodule-source-");
+    writeFileSync(join(submodule, "inner.txt"), "one\n");
+    git(submodule, "add", "inner.txt");
+    git(submodule, "commit", "-m", "initial");
+
+    const dir = createTempRepo("hunk-git-submodule-log-");
+    git(dir, "-c", "protocol.file.allow=always", "submodule", "add", submodule, "vendor");
+    git(dir, "commit", "-m", "add submodule");
+    git(dir, "config", "--local", "diff.submodule", "log");
+
+    const vendor = join(dir, "vendor");
+    writeFileSync(join(vendor, "inner.txt"), "two\n");
+    git(
+      vendor,
+      "-c",
+      "user.name=Test User",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-am",
+      "bump",
+    );
+
+    const options = { mode: "auto" } as const;
+    const workingTree = await loadFromRepo(dir, { kind: "vcs", staged: false, options });
+    git(dir, "commit", "-am", "bump submodule");
+    const commit = await loadFromRepo(dir, { kind: "show", options });
+
+    for (const { changeset } of [workingTree, commit]) {
+      expect(changeset.files.map((file) => [file.path, file.stats])).toEqual([
+        ["vendor", { additions: 1, deletions: 1 }],
+      ]);
+    }
+  });
+
   test("tags moved lines from git diff.colorMoved output", async () => {
     const dir = createTempRepo("hunk-git-color-moved-");
 
