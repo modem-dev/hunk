@@ -57,8 +57,8 @@ overlap there; Kitty keyboard events keep them distinct.
 
 File → **Copy all your notes** (`hunk.review.copyReviewerNotes`, unbound) copies every thread you
 wrote in as Markdown for a chat or an AI prompt: grouped by file, each with its lines, their code,
-and any replies. It ignores the file filter and leaves out threads only agents wrote and unsaved
-drafts.
+and any replies. It ignores the file filter. It leaves out unsaved drafts and threads you wrote in only
+from the browser review, or not at all.
 
 Inline saved notes also expose clickable **Edit**, **Reply**, and (for reply-free user notes)
 **Delete** actions. `E` edits the first editable user note in the selected hunk and `R` replies

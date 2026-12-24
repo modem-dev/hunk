@@ -69,6 +69,13 @@ describe("reviewNoteDiffExcerpt", () => {
     };
     expect(excerptOf(opened, { newRange: [8, 8] })).toEqual([" source 8"]);
     expect(excerptOf(opened, { newRange: [21, 21] })).toEqual(["+TWENTY"]);
+
+    // Closing a gap keeps its entry and its loaded source, but its lines are hidden again.
+    const closed = {
+      ...opened,
+      expandedGaps: [{ fileKey: file.key, gapId: "before:1", expanded: false }],
+    };
+    expect(excerptOf(closed, { newRange: [8, 8] })).toEqual([]);
   });
 
   test("quotes nothing for a note that names no lines", () => {

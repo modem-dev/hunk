@@ -120,4 +120,34 @@ describe("selectReviewerNoteThreads", () => {
       ["beta", [["mine", "reply"]]],
     ]);
   });
+
+  test("leaves out threads only a browser visitor and agents wrote in", () => {
+    /** One note written through the review link. */
+    const browserNote = (id: string, line: number, parentId?: string) => {
+      const stored = createTestStoredNote({
+        id,
+        fileKey: "alpha",
+        line,
+        source: "user",
+        parentId,
+      });
+      return { ...stored, note: { ...stored.note, originalSource: "browser" as const } };
+    };
+    const state = {
+      ...createTestReviewState(["alpha"], { showAgentNotes: true }),
+      liveNotes: [createTestStoredNote({ id: "agent", fileKey: "alpha", line: 1 })],
+      userNotes: [
+        browserNote("visitor-reply", 1, "agent"),
+        browserNote("visitor", 2),
+        createTestStoredNote({ id: "mine", fileKey: "alpha", line: 3, source: "user" }),
+        browserNote("visitor-answer", 3, "mine"),
+      ],
+    };
+
+    expect(
+      selectReviewerNoteThreads(state).flatMap((file) =>
+        file.threads.map(({ root, replies }) => [root, ...replies].map((entry) => entry.note.id)),
+      ),
+    ).toEqual([["mine", "visitor-answer"]]);
+  });
 });

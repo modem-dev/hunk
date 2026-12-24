@@ -21,7 +21,7 @@ export interface ReviewNotesMarkdownOptions {
   excerptFor?: (note: ReviewNote) => readonly string[];
 }
 
-/** Indent every line of a block by `indent`, leaving blank lines empty. */
+/** Indent every line of a note body by `indent`, leaving blank lines empty. */
 function indentLines(text: string, indent: string) {
   return text
     .split("\n")
@@ -29,15 +29,19 @@ function indentLines(text: string, indent: string) {
     .join("\n");
 }
 
-/** Fence diff lines with more backticks than any run inside them, so code cannot end the fence. */
-function diffFence(lines: readonly string[]) {
+/**
+ * Fence diff lines with more backticks than any run inside them, so code cannot end the fence.
+ *
+ * Every line is indented as it is: a blank context line is still a diff marker and whitespace.
+ */
+function diffFence(lines: readonly string[], indent: string) {
   let fence = "```";
   for (const line of lines) {
     for (const [run] of line.matchAll(/`+/g)) {
       if (run.length >= fence.length) fence = `${run}\``;
     }
   }
-  return [`${fence}diff`, ...lines, fence].join("\n");
+  return [`${fence}diff`, ...lines, fence].map((line) => `${indent}${line}`).join("\n");
 }
 
 /** One note's list item: author, location, stale mark, then its quoted code and body beneath. */
@@ -57,7 +61,7 @@ function noteItem(
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
   const lines = [`${indent}- ${heading}`];
-  if (excerpt.length > 0) lines.push(indentLines(diffFence(excerpt), `${indent}  `));
+  if (excerpt.length > 0) lines.push(diffFence(excerpt, `${indent}  `));
   if (body) lines.push(indentLines(body, `${indent}  `));
   return lines.join("\n");
 }

@@ -5,6 +5,7 @@
  * loaded. A note on a line neither holds has no excerpt: its line reference still names it.
  */
 import { reviewExpandedGapContents, reviewFileWithExpandedGaps } from "./expansion";
+import { selectExpandedGapIdsByFileKey } from "./selectors";
 import type { ReviewState } from "./state";
 import type { ReviewFile, ReviewLineRange, ReviewNote } from "./types";
 
@@ -20,9 +21,7 @@ function fileWithOpenedGaps(
 ) {
   const source = state.sourceStatusByFileKey[file.key];
   if (source?.kind !== "loaded") return file;
-  const gapIds = state.expandedGaps
-    .filter((gap) => gap.fileKey === file.key)
-    .map((gap) => gap.gapId);
+  const gapIds = [...(selectExpandedGapIdsByFileKey(state)[file.key] ?? [])];
   return reviewFileWithExpandedGaps(file, reviewExpandedGapContents(file, gapIds, source.text));
 }
 

@@ -180,6 +180,40 @@ describe("formatReviewNotesMarkdown", () => {
     );
   });
 
+  test("keeps the diff marker and whitespace of blank quoted lines, and empties blank body lines", () => {
+    const files = [
+      {
+        fileKey: "main",
+        path: "a.ts",
+        threads: [testThread(testEntry({ id: "a", summary: "Two\n \nparts" }, "reviewer"))],
+      },
+    ];
+
+    expect(
+      formatReviewNotesMarkdown(files, {
+        omitOwnAuthor: true,
+        excerptFor: () => [" ", " \t", "+"],
+      }),
+    ).toBe(
+      [
+        "# Review notes",
+        "",
+        "## `a.ts`",
+        "",
+        "- line 13",
+        "  ```diff",
+        "   ",
+        "   \t",
+        "  +",
+        "  ```",
+        "  Two",
+        "",
+        "  parts",
+        "",
+      ].join("\n"),
+    );
+  });
+
   test("is empty without notes", () => {
     expect(formatReviewNotesMarkdown([])).toBe("");
   });
