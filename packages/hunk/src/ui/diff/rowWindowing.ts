@@ -69,9 +69,9 @@ function findLastRowWithTopBefore(rowBounds: DiffSectionGeometry["rowBounds"], b
   return result;
 }
 
-/** Return whether one measured row overlaps the requested closed-open visible interval. */
-function rowOverlapsVisibleRange(
-  rowBounds: DiffSectionGeometry["rowBounds"][number],
+/** Return whether one measured row or section overlaps the closed-open visible interval. */
+export function rowOverlapsVisibleRange(
+  rowBounds: VisibleBodyBounds,
   minVisibleTop: number,
   maxVisibleBottom: number,
 ) {

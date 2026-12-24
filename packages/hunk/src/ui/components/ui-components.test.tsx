@@ -4,6 +4,7 @@ import {
   MouseButton,
   type Renderable,
   type ScrollBoxRenderable,
+  TextRenderable,
 } from "@opentui/core";
 import { MouseButtons } from "@opentui/core/testing";
 import { useKeyboard } from "@opentui/react";
@@ -2880,6 +2881,84 @@ describe("UI components", () => {
       expect(lastRow(frames[0]!.text)).not.toContain("600");
       expect(frames[0]!.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
       expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
+    const createFile = (id: string) =>
+      createTestDiffFile(
+        id,
+        `${id}.ts`,
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "old";`)),
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "new";`)),
+      );
+    const files = [createFile("first"), createFile("second")];
+    const viewportRows = 12;
+    const darkTheme = resolveTheme("github-dark-default", null);
+    const lightTheme = resolveTheme("github-light-default", null);
+    let changeTheme!: () => void;
+
+    /** Let the test preview another theme over an unchanged review. */
+    function ThemedDiffPane() {
+      const [theme, setTheme] = useState(darkTheme);
+      changeTheme = () => setTheme(lightTheme);
+      return <DiffPane {...createDiffPaneProps(files, theme, { height: viewportRows + 2 })} />;
+    }
+
+    const setup = await testRender(<ThemedDiffPane />, { width: 80, height: viewportRows + 2 });
+
+    /** Report for every mounted row whether it still shows the dark theme's added background. */
+    const readRows = () => {
+      const rows = new Map<string, boolean>();
+      const visit = (node: Renderable, rowId: string | undefined) => {
+        const id = node.id.startsWith("review-row:") ? node.id : rowId;
+        if (id && node instanceof TextRenderable) {
+          const isDark = node.content.chunks.some(
+            ({ bg }) => capturedTestColorToHex(bg) === darkTheme.addedBg,
+          );
+          rows.set(id, (rows.get(id) ?? false) || isDark);
+        }
+        for (const child of node.getChildren()) visit(child, id);
+      };
+      visit(setup.renderer.root, undefined);
+      return [...rows];
+    };
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async () => {
+      for (let frame = 0; frame < 6; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      await drawFrames();
+      const mounted = readRows();
+      const changedRow = (file: string, index: number) =>
+        `review-row:diff-row:${file}:split:0:change:${index}:${index}`;
+      expect(mounted).toContainEqual([changedRow("first", 0), true]);
+      expect(mounted).toContainEqual([changedRow("second", 0), true]);
+
+      const frames: Array<ReturnType<typeof readRows>> = [];
+      setup.renderer.on(CliRenderEvents.FRAME, () => frames.push(readRows()));
+      await act(async () => changeTheme());
+      await drawFrames();
+
+      const firstFrame = frames[0]!;
+      expect(firstFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(firstFrame).toContainEqual([changedRow("first", 0), false]);
+      expect(firstFrame).toContainEqual([changedRow("first", 19), true]);
+      expect(firstFrame).toContainEqual([changedRow("second", 0), true]);
+      expect(firstFrame.filter(([, isDark]) => !isDark).length).toBeLessThanOrEqual(viewportRows);
+
+      const lastFrame = frames.at(-1)!;
+      expect(lastFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(lastFrame.some(([, isDark]) => isDark)).toBe(false);
     } finally {
       await act(async () => setup.renderer.destroy());
     }

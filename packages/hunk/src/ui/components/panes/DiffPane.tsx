@@ -109,7 +109,12 @@ import {
   type ExtensionCurrentLinePaintUpdate,
 } from "../../lib/extensionCurrentLine";
 import { VerticalScrollbar, type VerticalScrollbarHandle } from "../scrollbar/VerticalScrollbar";
-import { planMountedRows, type VisibleBodyBounds } from "../../diff/rowWindowing";
+import { HeldRender } from "../../diff/HeldRender";
+import {
+  planMountedRows,
+  rowOverlapsVisibleRange,
+  type VisibleBodyBounds,
+} from "../../diff/rowWindowing";
 import type { ResolvedFileViewLayout } from "../../fileViews/useFileViews";
 import { measureFileViewGeometry } from "../../fileViews/geometry";
 import { buildFileViewRenderPlan } from "../../fileViews/renderPlan";
@@ -289,6 +294,7 @@ interface OverscanAnchor {
   overscanRows: number;
   rowStyle: object;
   scrollTop: number;
+  theme: AppTheme;
   viewportHeight: number;
 }
 
@@ -1868,11 +1874,15 @@ export function DiffPane({
   );
   const overscanMounted =
     overscanAnchor?.rowStyle === rowStyle &&
+    overscanAnchor.theme === theme &&
     overscanAnchor.scrollTop === renderScrollTop &&
     overscanAnchor.viewportHeight === renderViewportHeight &&
     overscanAnchor.overscanRows === overscanTerminalRows;
 
   const overscanStyle = overscanAnchor?.rowStyle ?? rowStyle;
+  // A theme only recolors, so rows out of sight stay mounted and keep the last one until the visible
+  // rows have been drawn.
+  const overscanKeepsTheme = overscanAnchor !== null && overscanAnchor.theme !== theme;
 
   // Mount the overscan once the frame showing this viewport has been drawn.
   useLayoutEffect(() => {
@@ -1883,6 +1893,7 @@ export function DiffPane({
         overscanRows: overscanTerminalRows,
         rowStyle,
         scrollTop: renderScrollTop,
+        theme,
         viewportHeight: renderViewportHeight,
       });
     renderer.once(CliRenderEvents.FRAME, mountOverscan);
@@ -1897,6 +1908,7 @@ export function DiffPane({
     renderViewportHeight,
     renderer,
     rowStyle,
+    theme,
   ]);
 
   // Wrapped reviews pre-mount every file their row overscan reaches, so scrolling through short
@@ -2873,66 +2885,82 @@ export function DiffPane({
                       return null;
                     }
 
+                    const { bodyTop, sectionBottom, sectionTop } = fileSectionLayouts[index]!;
+                    const sectionHeight = sectionBottom - sectionTop;
+                    const sectionKeepsTheme =
+                      overscanKeepsTheme &&
+                      !rowOverlapsVisibleRange(
+                        { top: sectionTop, height: sectionHeight },
+                        renderScrollTop,
+                        renderScrollTop + renderViewportHeight,
+                      );
+
                     return (
-                      <DiffSection
-                        key={file.id}
-                        codeHorizontalOffset={codeHorizontalOffset}
-                        expandedGapKeys={expandedGapsByFileId[file.id] ?? EMPTY_EXPANDED_GAP_KEYS}
-                        extensionLineHighlights={lineHighlights.get(file.id)}
-                        file={file}
-                        fileView={fileViewRenderPlans.get(file.id)?.fileView}
-                        headerLabelWidth={headerLabelWidth}
-                        headerStatsWidth={headerStatsWidth}
-                        layout={layout}
-                        selectedHunkIndex={file.id === selectedFileId ? selectedHunkIndex : -1}
-                        copySelectedRowRanges={copySelectedRowKeysByFile.get(file.id)}
-                        copySelectedSide={copySelectionSide}
-                        cursorHighlight={
-                          file.id === renderedLineCursor?.fileId ? cursorHighlight : undefined
-                        }
-                        shouldLoadHighlight={
-                          (!wrapLines || !isFirstPaint) && highlightPrefetchFileIds.has(file.id)
-                        }
-                        sectionGeometry={sectionGeometry[index]}
-                        separatorWidth={separatorWidth}
-                        showHeader={shouldRenderInStreamFileHeader(index)}
-                        separatorHeight={index > 0 ? fileGap : 0}
-                        showLineNumbers={showLineNumbers}
-                        showHunkHeaders={showHunkHeaders}
-                        sourceStatus={sourceStatusByFileId[file.id]}
-                        tabWidth={tabWidth}
-                        hunkGap={hunkGap}
-                        visibleHunkIndexes={visibleHunkIndexesByFileId?.get(file.id)}
-                        wrapLines={wrapLines}
-                        theme={theme}
-                        hoverActive={hoveredFileId === null || hoveredFileId === file.id}
-                        hoverClearSignal={
-                          addNoteHoverClearFileId === file.id ? addNoteHoverClearSignal : 0
-                        }
-                        viewWidth={diffContentWidth}
-                        visibleAgentNotes={
-                          visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
-                        }
-                        visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
-                        onHover={() => setHoveredFileForRowActions(file.id)}
-                        onMouseScroll={clearAddNoteHover}
-                        onFileViewRowFailure={onFileViewRowFailure}
-                        onActiveAddNoteAffordanceChange={
-                          onActiveAddNoteAffordanceChange
-                            ? activeAddNoteAffordanceCallback(file.id)
-                            : undefined
-                        }
-                        onStartUserNoteAtHunk={
-                          reserveAddNoteColumn ? startUserNoteAtHunkCallback(file.id) : undefined
-                        }
-                        onRowPlanChange={
-                          file.id === currentLinePaintFile?.id
-                            ? currentLineRowPlanCallback
-                            : undefined
-                        }
-                        onSelect={selectFileCallback(file.id)}
-                        onToggleGap={(gapKey) => onToggleGap(file.id, gapKey)}
-                      />
+                      <HeldRender key={file.id} held={sectionKeepsTheme} height={sectionHeight}>
+                        <DiffSection
+                          codeHorizontalOffset={codeHorizontalOffset}
+                          expandedGapKeys={expandedGapsByFileId[file.id] ?? EMPTY_EXPANDED_GAP_KEYS}
+                          extensionLineHighlights={lineHighlights.get(file.id)}
+                          file={file}
+                          fileView={fileViewRenderPlans.get(file.id)?.fileView}
+                          headerLabelWidth={headerLabelWidth}
+                          headerStatsWidth={headerStatsWidth}
+                          layout={layout}
+                          selectedHunkIndex={file.id === selectedFileId ? selectedHunkIndex : -1}
+                          copySelectedRowRanges={copySelectedRowKeysByFile.get(file.id)}
+                          copySelectedSide={copySelectionSide}
+                          cursorHighlight={
+                            file.id === renderedLineCursor?.fileId ? cursorHighlight : undefined
+                          }
+                          shouldLoadHighlight={
+                            (!wrapLines || !isFirstPaint) && highlightPrefetchFileIds.has(file.id)
+                          }
+                          sectionGeometry={sectionGeometry[index]}
+                          separatorWidth={separatorWidth}
+                          showHeader={shouldRenderInStreamFileHeader(index)}
+                          separatorHeight={index > 0 ? fileGap : 0}
+                          showLineNumbers={showLineNumbers}
+                          showHunkHeaders={showHunkHeaders}
+                          sourceStatus={sourceStatusByFileId[file.id]}
+                          tabWidth={tabWidth}
+                          hunkGap={hunkGap}
+                          visibleHunkIndexes={visibleHunkIndexesByFileId?.get(file.id)}
+                          wrapLines={wrapLines}
+                          theme={theme}
+                          hoverActive={hoveredFileId === null || hoveredFileId === file.id}
+                          hoverClearSignal={
+                            addNoteHoverClearFileId === file.id ? addNoteHoverClearSignal : 0
+                          }
+                          viewWidth={diffContentWidth}
+                          visibleAgentNotes={
+                            visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
+                          }
+                          visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
+                          redrawBodyBounds={
+                            overscanKeepsTheme
+                              ? { top: renderScrollTop - bodyTop, height: renderViewportHeight }
+                              : undefined
+                          }
+                          onHover={() => setHoveredFileForRowActions(file.id)}
+                          onMouseScroll={clearAddNoteHover}
+                          onFileViewRowFailure={onFileViewRowFailure}
+                          onActiveAddNoteAffordanceChange={
+                            onActiveAddNoteAffordanceChange
+                              ? activeAddNoteAffordanceCallback(file.id)
+                              : undefined
+                          }
+                          onStartUserNoteAtHunk={
+                            reserveAddNoteColumn ? startUserNoteAtHunkCallback(file.id) : undefined
+                          }
+                          onRowPlanChange={
+                            file.id === currentLinePaintFile?.id
+                              ? currentLineRowPlanCallback
+                              : undefined
+                          }
+                          onSelect={selectFileCallback(file.id)}
+                          onToggleGap={(gapKey) => onToggleGap(file.id, gapKey)}
+                        />
+                      </HeldRender>
                     );
                   })}
                 </box>
