@@ -82,7 +82,8 @@ interface AvailabilityRequest extends PaneAvailabilityRound {
  * probed, so moving through the review re-renders only when a pane changes its mind.
  */
 interface AvailabilitySnapshot {
-  probed: boolean;
+  /** Panes asked in the last round, or null before the first one. */
+  asked: ReadonlySet<RegisteredPane> | null;
   available: ReadonlySet<RegisteredPane>;
   preferredSizes: ReadonlyMap<RegisteredPane, number>;
 }
@@ -209,7 +210,7 @@ export function useExtensionPaneController({
     });
   const [paneFailureEpoch, setPaneFailureEpoch] = useState(0);
   const [availabilitySnapshot, setAvailabilitySnapshot] = useDistinctState<AvailabilitySnapshot>({
-    probed: false,
+    asked: null,
     available: new Set(),
     preferredSizes: new Map(),
   });
@@ -462,11 +463,16 @@ export function useExtensionPaneController({
       };
     }
     setAvailabilitySnapshot((current) =>
-      current.probed &&
       !quarantined &&
+      current.asked?.size === availabilityRequest.panes.length &&
+      availabilityRequest.panes.every(({ registered }) => current.asked?.has(registered)) &&
       sameAvailabilityAnswers(current, { available, preferredSizes })
         ? current
-        : { probed: true, available, preferredSizes },
+        : {
+            asked: new Set(availabilityRequest.panes.map(({ registered }) => registered)),
+            available,
+            preferredSizes,
+          },
     );
   }, [availabilityRequest, notifyWarning]);
 
@@ -483,6 +489,15 @@ export function useExtensionPaneController({
     if (!pane.registered.pane.available) return true;
     return availabilitySnapshot.available.has(pane.registered);
   });
+
+  // A pane that was never asked is planned as absent, which must not read as closed: the plan that
+  // follows its answer would slide it in after a resize or reload instead of just showing it.
+  const paneLayoutSettled =
+    availabilitySnapshot.asked !== null &&
+    candidatePanes.every(
+      ({ registered }) =>
+        !registered.pane.available || availabilitySnapshot.asked?.has(registered) === true,
+    );
 
   // A same-key reload may move a pane between axes; never reinterpret columns as rows.
   const paneSizes = useMemo(() => {
@@ -722,7 +737,7 @@ export function useExtensionPaneController({
     onCurrentLinePaintChange,
     paneAvailabilityRound: availabilityRequest,
     paneLayout,
-    paneLayoutSettled: availabilitySnapshot.probed,
+    paneLayoutSettled,
     reportPaneRenderFailure,
     renderSidebar: paneLayout.panes.some(
       ({ pane }) => pane.placement === "left" || pane.placement === "right",
