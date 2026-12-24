@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { REVIEW_INTENT_TYPES, type ReviewIntent } from "../core/review/intents";
 import { MAX_REVIEW_NOTE_BYTES, reviewNoteWithinSizeLimit } from "../core/review/noteSize";
 import {
+  REVIEW_BYTES_CONTENT_TYPE,
   REVIEW_CANONICAL_FILE_CONTENT_TYPE,
   REVIEW_PATCH_CONTENT_TYPE,
   REVIEW_SOURCE_CONTENT_TYPE,
@@ -364,10 +365,35 @@ describe("resource descriptors", () => {
   };
 
   test("accepts an unmeasured descriptor and a fully measured one", () => {
-    expect(parseReviewResourceDescriptor(patch)).toEqual(patch as never);
-    expect(
-      parseReviewResourceDescriptor({ ...patch, byteLength: 12, digest: "a".repeat(64) }),
-    ).toBeDefined();
+    const descriptors = [
+      patch,
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "canonical-file", fileKey: FILE_KEY }),
+        kind: "canonical-file",
+        contentType: REVIEW_CANONICAL_FILE_CONTENT_TYPE,
+      },
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "source", fileKey: FILE_KEY, side: "new" }),
+        kind: "source",
+        contentType: REVIEW_SOURCE_CONTENT_TYPE,
+        side: "new",
+        sourceIdentity: "source:abc",
+      },
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "bytes", fileKey: FILE_KEY, side: "old" }),
+        kind: "bytes",
+        contentType: REVIEW_BYTES_CONTENT_TYPE,
+        side: "old",
+      },
+    ];
+    for (const descriptor of descriptors) {
+      const measured = { ...descriptor, byteLength: 0, digest: "a".repeat(64) };
+      expect(parseReviewResourceDescriptor(descriptor)).toStrictEqual(descriptor as never);
+      expect(parseReviewResourceDescriptor(measured)).toStrictEqual(measured as never);
+    }
   });
 
   // Intent: a descriptor with half a measurement cannot be verified when read.
