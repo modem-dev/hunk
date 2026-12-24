@@ -9,6 +9,7 @@ import {
   normalizeLayoutModeInput,
   type CliInput,
   type CommonOptions,
+  isCursorLine,
   type CursorLine,
   type ExtensionManageCommandInput,
   type FeedbackCommandInput,
@@ -144,7 +145,7 @@ export const COMMON_REVIEW_OPTIONS = [
   },
   {
     flag: "--cursor-line <style>",
-    description: "current-line marker: row, number, off",
+    description: "current-line marker: row, number, gutter, off",
     parse: "cursorLine",
     values: CURSOR_LINE_VALUES,
   },
@@ -599,7 +600,7 @@ function parseLayoutMode(value: string): LayoutMode {
 
 /** Validate one requested current-line style from CLI input. */
 function parseCursorLine(value: string): CursorLine {
-  if (value === "row" || value === "number" || value === "off") {
+  if (isCursorLine(value)) {
     return value;
   }
 

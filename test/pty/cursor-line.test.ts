@@ -94,6 +94,79 @@ describe("PTY current line", () => {
     expect(defaultSteps).toBe(marginSteps);
   });
 
+  test("the gutter style marks split halves and expanded context without shifting columns", async () => {
+    const fixture = harness.createExpandableContextFilePair();
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--files",
+        fixture.before,
+        fixture.after,
+        "--mode",
+        "split",
+        "--cursor-line",
+        "gutter",
+      ],
+      cols: 120,
+      rows: 24,
+    });
+    /** List the screen cells that carry the marker. */
+    const markers = (text: string) =>
+      text
+        .split("\n")
+        .flatMap((line, row) =>
+          [...line].flatMap((cell, column) => (cell === "►" ? [{ row, column }] : [])),
+        );
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      const initial = await session.waitForText(/►/, { timeout: 5_000 });
+      const contextRow = lineIndexOf(initial, "line02 = 2;");
+      const changedRow = lineIndexOf(initial, "line05 = 5;");
+      const rails = [...initial.split("\n")[changedRow]!].flatMap((cell, column) =>
+        cell === "▌" ? [column] : [],
+      );
+      expect(rails).toHaveLength(2);
+      const [oldRail, newRail] = rails as [number, number];
+
+      // Both halves of a context row show one source line, so both are marked.
+      expect(markers(initial)).toEqual([
+        { row: contextRow, column: oldRail },
+        { row: contextRow, column: newRail },
+      ]);
+
+      // A changed row is two separate stops, one per side.
+      await session.writeRaw("jjj");
+      const oldSide = await harness.waitForSnapshot(
+        session,
+        (text) => markers(text)[0]?.row === changedRow,
+        5_000,
+      );
+      expect(markers(oldSide)).toEqual([{ row: changedRow, column: oldRail }]);
+      const newSide = await harness.pressAndWaitForSnapshot(
+        session,
+        "j",
+        (text) => markers(text)[0]?.column === newRail,
+        5_000,
+      );
+      expect(markers(newSide)).toEqual([{ row: changedRow, column: newRail }]);
+
+      const expanded = await harness.pressAndWaitForSnapshot(
+        session,
+        "z",
+        (text) => text.split("\n").some((line) => /►.*hiddenLine01/.test(line)),
+        5_000,
+      );
+      const expandedRow = lineIndexOf(expanded, "hiddenLine01");
+      expect(markers(expanded)).toEqual([
+        { row: expandedRow, column: oldRail },
+        { row: expandedRow, column: newRail },
+      ]);
+    } finally {
+      session.close();
+    }
+  });
+
   test("one-cell mouse jitter still selects the exact clicked line", async () => {
     const fixture = harness.createScrollableFilePair();
     const session = await harness.launchHunk({

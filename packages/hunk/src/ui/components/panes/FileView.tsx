@@ -246,7 +246,7 @@ function FileViewComponent({
                     overflow: "hidden" as const,
                   }),
               flexDirection: "row",
-              // Presentation rows carry no line-number column, so both marker styles paint a band.
+              // Presentation rows carry no rail or line-number column, so every marker style paints a band.
               backgroundColor: onCursorRow
                 ? cursorLineHighlightBg(rowBackground, theme)
                 : rowBackground,

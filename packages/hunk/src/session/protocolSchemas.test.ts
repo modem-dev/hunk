@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { z } from "zod";
-import type {
-  CliInput,
-  SessionCommentAddCommandInput,
-  SessionCommentApplyItemInput,
+import {
+  CURSOR_LINE_VALUES,
+  type CliInput,
+  type SessionCommentAddCommandInput,
+  type SessionCommentApplyItemInput,
 } from "../core/run/commandInputs";
 import {
   createTestSessionRegistration,
@@ -128,6 +129,14 @@ describe("session daemon request validation", () => {
     ).toMatchObject({
       nextInput: { options: { mode: "unified" } },
     });
+  });
+
+  test("accepts every current-line style in reload payloads", () => {
+    for (const cursorLine of CURSOR_LINE_VALUES) {
+      const nextInput: CliInput = { kind: "vcs", staged: false, options: { cursorLine } };
+
+      expect(cliInputSchema.parse(nextInput)).toEqual(nextInput);
+    }
   });
 
   test("rejects the removed fast option in reload payloads", () => {

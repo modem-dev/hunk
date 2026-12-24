@@ -393,6 +393,15 @@ const BUILTIN_COMMANDS = [
     closesMenu: true,
   },
   {
+    id: "hunk.view.cursorLineGutter",
+    title: "Mark the current line in the gutter",
+    category: "view",
+    defaultKeys: [],
+    locus: "client-local",
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
     id: "hunk.view.cursorLineOff",
     title: "Hide the current-line marker",
     category: "view",

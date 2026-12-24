@@ -34,8 +34,14 @@ export function normalizeLayoutModeInput(value: LayoutModeInput): LayoutMode {
   return value === "stack" ? "unified" : value;
 }
 
-export const CURSOR_LINE_VALUES = ["row", "number", "off"] as const;
+export const CURSOR_LINE_VALUES = ["row", "number", "gutter", "off"] as const;
 export type CursorLine = (typeof CURSOR_LINE_VALUES)[number];
+
+/** Return whether an unknown value names a current-line style. */
+export function isCursorLine(value: unknown): value is CursorLine {
+  return CURSOR_LINE_VALUES.some((style) => style === value);
+}
+
 export type SidebarVisibility = boolean | "auto";
 export type VcsMode = string;
 

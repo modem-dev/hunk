@@ -51,6 +51,6 @@ cursor_line = "row"
 
 Set `animations = false` to make panes open and close immediately.
 
-`cursor_line` chooses how the line you are on is marked: `row` highlights the whole row, `number` marks only its line number, and `off` removes the marker and returns `k` / `j` to scrolling the view one row at a time. Switch it mid-review from the View menu, or set `--cursor-line <style>` for a single run.
+`cursor_line` chooses how the line you are on is marked: `row` highlights the whole row, `number` marks only its line number, `gutter` puts a `►` in the gutter and leaves the line's own diff and syntax colors alone, and `off` removes the marker and returns `k` / `j` to scrolling the view one row at a time. Switch it mid-review from the View menu, or set `--cursor-line <style>` for a single run.
 
 `file_gap` is the number of rows between files, including the `─` rule. `1` is the current look; `0` hides the rule; larger values add blank rows above it. `hunk_gap` inserts blank rows before each hunk after the first in a file.

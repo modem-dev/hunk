@@ -45,6 +45,7 @@ import {
   type CliInput,
   type ConfigurableInput,
   type CommonOptions,
+  isCursorLine,
   type CursorLine,
   type LayoutMode,
   type SidebarVisibility,
@@ -282,7 +283,7 @@ function upsertTopLevelTomlValue(source: string, key: string, value: string | bo
 
 /** Accept only the current-line styles the review stream can draw. */
 function normalizeCursorLine(value: unknown): CursorLine | undefined {
-  return value === "row" || value === "number" || value === "off" ? value : undefined;
+  return isCursorLine(value) ? value : undefined;
 }
 
 /**
@@ -431,10 +432,10 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     key: "cursor_line",
     property: "cursorLine",
     type: "string",
-    accepted: "`row`, `number`, or `off`",
+    accepted: "`row`, `number`, `gutter`, or `off`",
     runtimeDefault: DEFAULT_VIEW_PREFERENCES.cursorLine,
     description:
-      "Mark the current line as a full-row highlight or on its line number. `off` restores plain `j`/`k` scrolling.",
+      "Mark the current line as a full-row highlight, on its line number, or with a `►` in the gutter that leaves the line's own colors alone. `off` restores plain `j`/`k` scrolling.",
   },
   {
     key: "vcs",
