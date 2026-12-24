@@ -11,7 +11,7 @@
  */
 import { Icon } from "../icons/Icon";
 import { useMemo, useState } from "react";
-import { reviewNoteThreadTitle } from "../../core/review/noteLabels";
+import { reviewNoteLocationWords, reviewNoteThreadTitle } from "../../core/review/noteLabels";
 import type {
   ReviewNoteListEntry,
   ReviewNoteListFile,
@@ -19,7 +19,6 @@ import type {
   ReviewNoteListThread,
 } from "../../core/review/noteList";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
-import { webNoteLocationLabel } from "../format/noteLocation";
 import { RevealedText } from "../format/RevealedText";
 import { browserNoteTitle } from "../notes/noteProjection";
 import { countNoteList, filterNoteList } from "./noteFilters";
@@ -58,7 +57,7 @@ function NoteRow({
   onSelect: NotesTabProps["onSelectNote"];
 }) {
   // Worded as the note's card in the stream words it (`line 13`).
-  const range = webNoteLocationLabel(entry.note.anchor);
+  const range = reviewNoteLocationWords(entry.note.anchor);
   return (
     <button
       type="button"

@@ -3,7 +3,7 @@ import {
   createTestReviewState,
   createTestStoredNote,
 } from "../../../../../test/helpers/review-store-helpers";
-import { reviewNoteListOrigin, selectReviewNoteList } from "./noteList";
+import { reviewNoteListOrigin, selectReviewerNoteThreads, selectReviewNoteList } from "./noteList";
 import type { ReviewNote } from "./types";
 
 /** One sidecar annotation on a new-side line. */
@@ -85,5 +85,39 @@ describe("selectReviewNoteList", () => {
     expect(reviewNoteListOrigin({ ...base, source: "user", originalSource: "browser" })).toBe(
       "browser",
     );
+  });
+});
+
+describe("selectReviewerNoteThreads", () => {
+  test("lists threads the reviewer wrote in, whatever the filter and agent-note visibility", () => {
+    const state = {
+      ...createTestReviewState(["alpha", "beta"], { showAgentNotes: false }),
+      filter: "beta",
+      liveNotes: [
+        createTestStoredNote({ id: "agent-only", fileKey: "alpha", line: 1 }),
+        createTestStoredNote({ id: "answered", fileKey: "alpha", line: 2 }),
+        createTestStoredNote({ id: "reply", fileKey: "beta", line: 2, parentId: "mine" }),
+      ],
+      userNotes: [
+        createTestStoredNote({ id: "mine", fileKey: "beta", line: 2, source: "user" }),
+        createTestStoredNote({
+          id: "answer",
+          fileKey: "alpha",
+          line: 2,
+          source: "user",
+          parentId: "answered",
+        }),
+      ],
+    };
+
+    expect(
+      selectReviewerNoteThreads(state).map((file) => [
+        file.fileKey,
+        file.threads.map(({ root, replies }) => [root, ...replies].map((entry) => entry.note.id)),
+      ]),
+    ).toEqual([
+      ["alpha", [["answered", "answer"]]],
+      ["beta", [["mine", "reply"]]],
+    ]);
   });
 });

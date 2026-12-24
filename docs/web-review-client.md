@@ -579,7 +579,7 @@ the shared-state snapshot lists only marks that still match each file's `content
   the sidebar's jump. The bar also shows key hints read from the page keymap by command id
   (`app/reviewBarHints.ts`; hidden from assistive technology, since help is the accessible
   list), the note count, which opens the Notes tab, and "Copy notes for agent", which copies
-  the visible notes as Markdown (`notes/notesMarkdown.ts`). Its actions are page-local, so they
+  the visible notes as Markdown (`core/review/notesMarkdown.ts`). Its actions are page-local, so they
   work after the session ends.
 - **Changed since viewed.** The snapshot cannot say a file _was_ viewed before its content
   changed, so the page remembers per session and per browser the content each file was last

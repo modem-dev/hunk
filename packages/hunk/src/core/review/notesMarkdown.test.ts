@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  ReviewNoteListEntry,
-  ReviewNoteListFile,
-  ReviewNoteListThread,
-} from "../../core/review/noteList";
-import type { ReviewNote } from "../../core/review/types";
+import type { ReviewNoteListEntry, ReviewNoteListFile, ReviewNoteListThread } from "./noteList";
 import { formatReviewNotesMarkdown } from "./notesMarkdown";
+import type { ReviewNote } from "./types";
 
 /** One list entry for a test note. */
 function testEntry(
@@ -122,6 +118,66 @@ describe("formatReviewNotesMarkdown", () => {
       "_Agent notes are hidden in this review and are left out._",
     );
     expect(formatReviewNotesMarkdown(files)).not.toContain("hidden");
+  });
+
+  test("leaves the author off a thread only the reviewer wrote, and names both sides otherwise", () => {
+    const own = testThread(testEntry({ id: "a", summary: "Rename this" }, "reviewer"));
+    const answered = testThread(testEntry({ id: "b", summary: "Why?" }, "reviewer"), [
+      testEntry({ id: "c", author: "sonnet", summary: "Legacy callers." }, "agent"),
+    ]);
+    const files = [{ fileKey: "main", path: "a.ts", threads: [own, answered] }];
+
+    expect(formatReviewNotesMarkdown(files, { omitOwnAuthor: true })).toBe(
+      [
+        "# Review notes",
+        "",
+        "## `a.ts`",
+        "",
+        "- line 13",
+        "  Rename this",
+        "- **Reviewer** · line 13",
+        "  Why?",
+        "  - **sonnet** (agent) · line 13",
+        "    Legacy callers.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("quotes code under roots in a fence the code cannot close, and never for a stale note", () => {
+    const files = [
+      {
+        fileKey: "main",
+        path: "a.md",
+        threads: [
+          testThread(testEntry({ id: "a", summary: "Fix" }, "reviewer"), [
+            testEntry({ id: "b", summary: "Done" }, "reviewer"),
+          ]),
+          testThread(testEntry({ id: "c", summary: "Old" }, "reviewer", true)),
+        ],
+      },
+    ];
+
+    expect(
+      formatReviewNotesMarkdown(files, { omitOwnAuthor: true, excerptFor: () => ["+```ts"] }),
+    ).toBe(
+      [
+        "# Review notes",
+        "",
+        "## `a.md`",
+        "",
+        "- line 13",
+        "  ````diff",
+        "  +```ts",
+        "  ````",
+        "  Fix",
+        "  - line 13",
+        "    Done",
+        "- line 13 · stale",
+        "  Old",
+        "",
+      ].join("\n"),
+    );
   });
 
   test("is empty without notes", () => {

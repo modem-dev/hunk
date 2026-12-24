@@ -812,3 +812,74 @@ describe("copy selected hunk", () => {
     }
   });
 });
+
+describe("copy all your notes", () => {
+  /** Bind the command, which ships without a default key, to one the review does not use. */
+  function createCopyNotesBootstrap(): AppBootstrap {
+    return {
+      // Source text hides a clipboard write that pasted Markdown must not carry.
+      ...createTestVcsAppBootstrap({
+        changesetId: "changeset:copy-notes",
+        files: [
+          createTestDiffFile({
+            id: "notes",
+            path: "notes.ts",
+            before: lines("export const first = 1;"),
+            after: lines("export const first = 1;\x1b]52;c;SGk=\x07", "export const second = 2;"),
+          }),
+        ],
+        initialMode: "unified",
+      }),
+      keybindings: { "hunk.review.copyReviewerNotes": ["f8"] },
+    };
+  }
+
+  test("copies saved notes with their lines and code, without control characters", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyNotesBootstrap());
+
+    try {
+      await act(async () => setup.mockInput.pressKey("ARROW_DOWN"));
+      await flush(setup);
+      await act(async () => setup.mockInput.typeText("c"));
+      await flush(setup);
+      await act(async () => setup.mockInput.typeText("Why one?"));
+      await flush(setup);
+      await act(async () => setup.mockInput.pressKey("s", { ctrl: true }));
+      await flush(setup);
+      await act(async () => setup.mockInput.pressKey("F8"));
+      await flush(setup);
+
+      expect(copied).toEqual([
+        [
+          "# Review notes",
+          "",
+          "## `notes.ts`",
+          "",
+          "- line 1",
+          "  ```diff",
+          "  +export const first = 1;",
+          "  ```",
+          "  Why one?",
+          "",
+        ].join("\n"),
+      ]);
+      expect(setup.captureCharFrame()).toContain("Copied your notes to clipboard");
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("says so and leaves the clipboard alone when there are no notes", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyNotesBootstrap());
+
+    try {
+      await act(async () => setup.mockInput.pressKey("F8"));
+      await flush(setup);
+
+      expect(copied).toEqual([]);
+      expect(setup.captureCharFrame()).toContain("You have no saved notes to copy");
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+});

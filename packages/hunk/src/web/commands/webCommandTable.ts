@@ -70,6 +70,9 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.review.copySelectedHunk": terminalOnly(
     "Copies through OSC 52; the browser copies a hunk by selecting its rows natively.",
   ),
+  "hunk.review.copyReviewerNotes": terminalOnly(
+    "Copies through OSC 52; the review bar's Copy notes for agent button copies the page's notes.",
+  ),
   "hunk.review.clearSelection": terminalOnly("A native selection clears by clicking elsewhere."),
   "hunk.review.startNote": IMPLEMENTED,
   "hunk.review.editActiveNote": IMPLEMENTED,

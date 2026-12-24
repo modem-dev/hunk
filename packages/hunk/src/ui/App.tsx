@@ -21,6 +21,9 @@ import { extractHunk } from "../core/patch/hunk";
 import { isVcsReviewInput } from "../core/vcs";
 import type { AppBootstrap } from "../core/bootstrap";
 import { REVIEW_EMPTY_MESSAGE, REVIEW_FILTER_NO_MATCH_MESSAGE } from "../core/review/emptyState";
+import { reviewNoteDiffExcerpt } from "../core/review/noteExcerpt";
+import { selectReviewerNoteThreads } from "../core/review/noteList";
+import { formatReviewNotesMarkdown } from "../core/review/notesMarkdown";
 import {
   selectActiveEditableReviewNoteId,
   selectActiveRemovableReviewNote,
@@ -1260,16 +1263,24 @@ export function App({
     setShowAgentSkill(true);
   }, []);
 
-  /** Copy the agent skill prompt through the terminal clipboard integration. */
-  const copyAgentSkillPrompt = useCallback(() => {
-    if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
-      renderer.copyToClipboardOSC52(AGENT_SKILL_PROMPT);
-      showTransientNotice("Copied agent skill prompt to clipboard");
-      return;
-    }
+  /** Copy text through the terminal clipboard integration and report whether it could. */
+  const copyToClipboard = useCallback(
+    (text: string, copiedNotice: string) => {
+      if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
+        renderer.copyToClipboardOSC52(text);
+        showTransientNotice(copiedNotice);
+        return;
+      }
 
-    showTransientNotice("Clipboard copy unsupported in this terminal (enable OSC 52)");
-  }, [renderer, showTransientNotice]);
+      showTransientNotice("Clipboard copy unsupported in this terminal (enable OSC 52)");
+    },
+    [renderer, showTransientNotice],
+  );
+
+  /** Copy the agent skill prompt. */
+  const copyAgentSkillPrompt = useCallback(() => {
+    copyToClipboard(AGENT_SKILL_PROMPT, "Copied agent skill prompt to clipboard");
+  }, [copyToClipboard]);
 
   const selectedHunkText = useMemo(
     () => (selectedFile ? extractHunk(selectedFile.patch, selectedHunkIndex) : undefined),
@@ -1286,16 +1297,27 @@ export function App({
     const { fileId, hunkIndex } = review.getSelection();
     const file = fileId ? review.allFiles.find((entry) => entry.id === fileId) : undefined;
     const hunkText = file && hunkIndex !== null ? extractHunk(file.patch, hunkIndex) : undefined;
-    if (!hunkText) return;
+    if (hunkText) copyToClipboard(hunkText, "Copied hunk to clipboard");
+  }, [copyToClipboard, review.allFiles, review.getSelection]);
 
-    if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
-      renderer.copyToClipboardOSC52(hunkText);
-      showTransientNotice("Copied hunk to clipboard");
+  /** Copy the threads the reviewer took part in as Markdown, read from the store at invocation. */
+  const copyReviewerNotes = useCallback(() => {
+    const state = review.store.getSnapshot();
+    const files = selectReviewerNoteThreads(state);
+    if (files.length === 0) {
+      showTransientNotice("You have no saved notes to copy");
       return;
     }
 
-    showTransientNotice("Clipboard copy unsupported in this terminal (enable OSC 52)");
-  }, [renderer, review.allFiles, review.getSelection, showTransientNotice]);
+    const markdown = formatReviewNotesMarkdown(files, {
+      omitOwnAuthor: true,
+      excerptFor: (note) => reviewNoteDiffExcerpt(state, note),
+    });
+    // Notes and code are untrusted and may be pasted into a shell. Each line is cleaned alone, so
+    // an unterminated escape sequence in one note cannot swallow the notes after it.
+    const safeMarkdown = markdown.split("\n").map(sanitizeTerminalLine).join("\n");
+    copyToClipboard(safeMarkdown, "Copied your notes to clipboard");
+  }, [copyToClipboard, review.store, showTransientNotice]);
 
   /** Toggle the modal keyboard help overlay. */
   const toggleHelp = useCallback(() => {
@@ -1533,6 +1555,7 @@ export function App({
         copySelection: () => selectionActionsRef.current?.copy(),
         canCopySelectedHunk: selectedHunkText !== undefined,
         copySelectedHunk,
+        copyReviewerNotes,
         clearSelection: () => selectionActionsRef.current?.clear(),
         startUserNote: () => {
           if (!selectionActionsRef.current?.comment()) startUserNote();

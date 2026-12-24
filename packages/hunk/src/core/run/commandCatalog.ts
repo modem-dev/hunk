@@ -199,6 +199,14 @@ const BUILTIN_COMMANDS = [
     publicToExtensions: true,
   },
   {
+    id: "hunk.review.copyReviewerNotes",
+    title: "Copy all your notes",
+    category: "review",
+    defaultKeys: [],
+    locus: "client-local",
+    publicToExtensions: true,
+  },
+  {
     id: "hunk.review.clearSelection",
     title: "Clear selection",
     category: "review",

@@ -15,8 +15,14 @@
  * order the producer lists them in.
  */
 import { reviewCanonicalHunkLine, type ReviewHunkSpan } from "../../core/review/geometry";
-import { reviewNoteAge, reviewNoteThreadTitle } from "../../core/review/noteLabels";
-import { reviewNoteListOrigin } from "../../core/review/noteList";
+import {
+  DEFAULT_REVIEWER_AUTHOR,
+  reviewNoteAge,
+  reviewNoteAuthor,
+  reviewNoteLocationWords,
+  reviewNoteThreadTitle,
+  type ReviewNoteAuthor,
+} from "../../core/review/noteLabels";
 import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
   reviewNoteAnchorLine,
@@ -26,20 +32,9 @@ import {
 } from "../../core/review/state";
 import type { ReviewNote, ReviewSide } from "../../core/review/types";
 import type { ReviewSharedNote } from "../../session/reviewSharedState";
-import { webNoteLocationLabel } from "../format/noteLocation";
 
 /** The deepest reply indent a card shows, as the terminal caps its thread gutter. */
 export const MAX_NOTE_THREAD_DEPTH = 3;
-
-/** Who wrote one note, as its card's header names them. */
-export interface WebNoteAuthor {
-  /** Which avatar the card draws: an agent's or a person's. */
-  kind: "agent" | "person";
-  /** The author name the note carries, or the origin's plain word (`Agent`, `Reviewer`). */
-  name: string;
-  /** The quiet role chip (`agent`, `reviewer`, `browser`), left out when it repeats the name. */
-  role?: string;
-}
 
 /** One note card, ready to draw. */
 export interface WebNoteCard {
@@ -51,7 +46,7 @@ export interface WebNoteCard {
   stale: boolean;
   /** Reply depth, capped at `MAX_NOTE_THREAD_DEPTH`. */
   depth: number;
-  author: WebNoteAuthor;
+  author: ReviewNoteAuthor;
   /** A compact age (`now`, `5m`), or empty when the note has no timestamp. */
   age: string;
   /** The lines in words (`line 13`, `lines 14–16`, `old line 3`), or `hunk`. */
@@ -117,9 +112,6 @@ export function reviewComposerPlacement(
   return (owner && reviewCanonicalHunkLine(owner, own.side)) ?? own;
 }
 
-/** The author `notes/add-user` records when its caller names none. */
-const DEFAULT_REVIEWER_AUTHOR = "user";
-
 /**
  * Title a note written through the review link, or nothing for any other note.
  *
@@ -131,33 +123,6 @@ export function browserNoteTitle(note: ReviewNote, now: number) {
   const author =
     note.author && note.author !== DEFAULT_REVIEWER_AUTHOR ? note.author : "Browser note";
   return reviewNoteThreadTitle({ ...note, source: "agent", author }, now);
-}
-
-/** The plain word and role chip each origin falls back to when a note names no author. */
-const ORIGIN_WORDS = {
-  agent: { name: "Agent", role: "agent" },
-  reviewer: { name: "Reviewer", role: "reviewer" },
-  browser: { name: "Reviewer", role: "browser" },
-} as const;
-
-/**
- * Name who wrote one note: its author, or the plain word for where it came from.
- *
- * Only identity the note carries is used. A note written through the review link is never
- * "You": anyone holding the link may have written it, so it is a reviewer whose chip says it
- * came from a browser. The reviewer's default author (`user`) counts as no name.
- */
-export function webNoteAuthor(note: ReviewNote): WebNoteAuthor {
-  const origin = reviewNoteListOrigin(note);
-  const words = ORIGIN_WORDS[origin];
-  const author = note.author?.trim() ?? "";
-  const named = origin === "agent" ? author : author === DEFAULT_REVIEWER_AUTHOR ? "" : author;
-  const name = named || words.name;
-  return {
-    kind: origin === "agent" ? "agent" : "person",
-    name,
-    ...(name.toLowerCase() === words.role ? {} : { role: words.role }),
-  };
 }
 
 /** Build one card's model. */
@@ -176,9 +141,9 @@ function cardFor(
     origin,
     stale,
     depth: Math.min(Math.max(0, depth), MAX_NOTE_THREAD_DEPTH),
-    author: webNoteAuthor(note),
+    author: reviewNoteAuthor(note),
     age: reviewNoteAge(note.createdAt, now),
-    location: webNoteLocationLabel(note.anchor),
+    location: reviewNoteLocationWords(note.anchor),
     actions:
       origin === "sidecar"
         ? []

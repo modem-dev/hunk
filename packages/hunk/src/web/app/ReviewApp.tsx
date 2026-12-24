@@ -95,6 +95,7 @@ import {
 } from "../view/viewPreferences";
 import { reviewHunkIndexForLine } from "../../core/review/geometry";
 import { selectReviewNoteList } from "../../core/review/noteList";
+import { formatReviewNotesMarkdown } from "../../core/review/notesMarkdown";
 import { Minimap } from "../minimap/Minimap";
 import { readMinimapEnabled, storeMinimapEnabled } from "../minimap/minimapPreference";
 import {
@@ -133,7 +134,6 @@ import { useReviewTools } from "./useReviewTools";
 import { useViewedFiles, type ViewedFiles } from "../viewed/useViewedFiles";
 import type { ReviewViewedControls } from "../stream/FileSection";
 import { nextUnviewedFile } from "../viewed/nextUnviewed";
-import { formatReviewNotesMarkdown } from "../notes/notesMarkdown";
 import { countNoteList } from "../notesPanel/noteFilters";
 import { ReviewBar } from "./ReviewBar";
 import { reviewBarHints } from "./reviewBarHints";

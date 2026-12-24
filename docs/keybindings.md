@@ -55,6 +55,11 @@ explicit Alt events and the Escape-prefixed form used by legacy terminals. A
 legacy terminal cannot distinguish Alt from Meta, so `alt+n` and `meta+n` may
 overlap there; Kitty keyboard events keep them distinct.
 
+File → **Copy all your notes** (`hunk.review.copyReviewerNotes`, unbound) copies every thread you
+wrote in as Markdown for a chat or an AI prompt: grouped by file, each with its lines, their code,
+and any replies. It ignores the file filter and leaves out threads only agents wrote and unsaved
+drafts.
+
 Inline saved notes also expose clickable **Edit**, **Reply**, and (for reply-free user notes)
 **Delete** actions. `E` edits the first editable user note in the selected hunk and `R` replies
 to its first visible stored note. Replies inherit the code anchor and may be nested without a
@@ -128,6 +133,7 @@ Review and shared commands:
 | `hunk.review.alignCurrentLineCenter`           | Center current line in viewport                | _(none)_                     |
 | `hunk.review.alignCurrentLineTop`              | Align current line to viewport top             | _(none)_                     |
 | `hunk.review.clearSelection`                   | Clear the active visual selection              | _(none)_                     |
+| `hunk.review.copyReviewerNotes`                | Copy all your notes                            | _(none)_                     |
 | `hunk.review.copySelectedHunk`                 | Copy the selected hunk                         | `Y`                          |
 | `hunk.review.copySelection`                    | Copy the active visual selection               | `y`                          |
 | `hunk.review.deleteActiveNote`                 | Delete active review note                      | `D`                          |
