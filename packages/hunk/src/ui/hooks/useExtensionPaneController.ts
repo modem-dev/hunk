@@ -44,6 +44,7 @@ import {
   type SessionPane,
 } from "../lib/extensionPanes";
 import { resizeSidebarWidth } from "../lib/sidebar";
+import { useDistinctState } from "./useDistinctState";
 
 type PaneResizeAxis = "width" | "height";
 
@@ -62,7 +63,13 @@ interface PaneResizeState {
   minSize: number;
 }
 
-interface AvailabilityRequest {
+/** One round of asking the panes whether they are available. Every round is a new object. */
+export interface PaneAvailabilityRound {
+  /** Panes whose standing rests on their answer to this round. */
+  askedPaneKeys: readonly string[];
+}
+
+interface AvailabilityRequest extends PaneAvailabilityRound {
   panes: readonly SessionPane[];
   context: Omit<ExtensionPaneAvailabilityContext, "placement" | "currentLine">;
   currentLine: ExtensionCurrentLinePaint | null;
@@ -70,8 +77,12 @@ interface AvailabilityRequest {
   retainedPreferredSizes?: ReadonlyMap<RegisteredPane, number>;
 }
 
+/**
+ * What the panes last answered. Rendering keeps using these answers while a newer request is being
+ * probed, so moving through the review re-renders only when a pane changes its mind.
+ */
 interface AvailabilitySnapshot {
-  request: AvailabilityRequest | null;
+  probed: boolean;
   available: ReadonlySet<RegisteredPane>;
   preferredSizes: ReadonlyMap<RegisteredPane, number>;
 }
@@ -84,6 +95,7 @@ export interface ExtensionPaneController {
   endPaneResize: (event?: TuiMouseEvent) => void;
   filesPaneVisible: boolean;
   onCurrentLinePaintChange: (update: ExtensionCurrentLinePaintUpdate) => void;
+  paneAvailabilityRound: PaneAvailabilityRound;
   paneLayout: ExtensionPaneLayoutPlan;
   paneLayoutSettled: boolean;
   reportPaneRenderFailure: (pane: SessionPane) => void;
@@ -125,6 +137,21 @@ function activeResizePane(
 /** Format one contained availability failure for the extension warning channel. */
 function availabilityFailureMessage(pane: SessionPane, error: unknown): string {
   return `Extension ${pane.registered.extensionId} pane "${pane.registered.pane.id}" availability failed • ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/** Return whether two probes accepted the same panes at the same preferred sizes. */
+function sameAvailabilityAnswers(
+  left: Pick<AvailabilitySnapshot, "available" | "preferredSizes">,
+  right: Pick<AvailabilitySnapshot, "available" | "preferredSizes">,
+): boolean {
+  return (
+    left.available.size === right.available.size &&
+    left.preferredSizes.size === right.preferredSizes.size &&
+    [...left.available].every((registered) => right.available.has(registered)) &&
+    [...left.preferredSizes].every(
+      ([registered, size]) => right.preferredSizes.get(registered) === size,
+    )
+  );
 }
 
 /** Own pane preferences, availability, recovery, responsive reveal, and resize transitions. */
@@ -174,15 +201,15 @@ export function useExtensionPaneController({
     return { left: revealFiles && edge === "left", right: revealFiles && edge === "right" };
   });
   const [currentLinePaintState, setCurrentLinePaintState] =
-    useState<ExtensionCurrentLinePaintState>({
+    useDistinctState<ExtensionCurrentLinePaintState>({
       status: "unavailable",
       fileId: null,
       cursorKey: null,
       paint: null,
     });
   const [paneFailureEpoch, setPaneFailureEpoch] = useState(0);
-  const [availabilitySnapshot, setAvailabilitySnapshot] = useState<AvailabilitySnapshot>({
-    request: null,
+  const [availabilitySnapshot, setAvailabilitySnapshot] = useDistinctState<AvailabilitySnapshot>({
+    probed: false,
     available: new Set(),
     preferredSizes: new Map(),
   });
@@ -374,6 +401,16 @@ export function useExtensionPaneController({
   );
   const availabilityRequest = useMemo<AvailabilityRequest>(
     () => ({
+      askedPaneKeys: candidatePanes
+        .filter(
+          ({ registered }) =>
+            registered.pane.available &&
+            !(
+              currentLinePaintPending &&
+              retainedCurrentLinePaneRegistrationsRef.current.has(registered)
+            ),
+        )
+        .map(({ key }) => key),
       panes: candidatePanes,
       context: availabilityContext,
       currentLine: currentLinePaint,
@@ -401,6 +438,7 @@ export function useExtensionPaneController({
   useLayoutEffect(() => {
     let available: ReadonlySet<RegisteredPane>;
     let preferredSizes: ReadonlyMap<RegisteredPane, number>;
+    let quarantined = false;
     const cached = lastAvailabilityProbeRef.current;
     if (cached?.request === availabilityRequest) {
       available = cached.available;
@@ -409,6 +447,7 @@ export function useExtensionPaneController({
       const probe = probeExtensionPaneAvailability(availabilityRequest);
       available = probe.available;
       preferredSizes = probe.preferredSizes;
+      quarantined = probe.failures.length > 0;
       for (const failure of probe.failures) {
         quarantinedRef.current.add(failure.pane.registered);
         if (!reportedAvailabilityFailuresRef.current.has(failure.pane.registered)) {
@@ -423,11 +462,11 @@ export function useExtensionPaneController({
       };
     }
     setAvailabilitySnapshot((current) =>
-      current.request === availabilityRequest &&
-      current.available === available &&
-      current.preferredSizes === preferredSizes
+      current.probed &&
+      !quarantined &&
+      sameAvailabilityAnswers(current, { available, preferredSizes })
         ? current
-        : { request: availabilityRequest, available, preferredSizes },
+        : { probed: true, available, preferredSizes },
     );
   }, [availabilityRequest, notifyWarning]);
 
@@ -442,10 +481,7 @@ export function useExtensionPaneController({
       return true;
     }
     if (!pane.registered.pane.available) return true;
-    return (
-      availabilitySnapshot.request === availabilityRequest &&
-      availabilitySnapshot.available.has(pane.registered)
-    );
+    return availabilitySnapshot.available.has(pane.registered);
   });
 
   // A same-key reload may move a pane between axes; never reinterpret columns as rows.
@@ -467,10 +503,7 @@ export function useExtensionPaneController({
         panes: sessionPanes,
         openKeys: acceptedOpenPaneKeys,
         sizes: paneSizes,
-        preferredSizes:
-          availabilitySnapshot.request === availabilityRequest
-            ? availabilitySnapshot.preferredSizes
-            : undefined,
+        preferredSizes: availabilitySnapshot.preferredSizes,
         bodyWidth,
         bodyHeight,
         minReviewWidth,
@@ -478,8 +511,7 @@ export function useExtensionPaneController({
       }),
     [
       acceptedOpenPaneKeys.join("\0"),
-      availabilityRequest,
-      availabilitySnapshot,
+      availabilitySnapshot.preferredSizes,
       bodyHeight,
       bodyWidth,
       minReviewHeight,
@@ -688,8 +720,9 @@ export function useExtensionPaneController({
     endPaneResize,
     filesPaneVisible: visiblePaneKeys.includes(visibleFilesPaneKey),
     onCurrentLinePaintChange,
+    paneAvailabilityRound: availabilityRequest,
     paneLayout,
-    paneLayoutSettled: availabilitySnapshot.request === availabilityRequest,
+    paneLayoutSettled: availabilitySnapshot.probed,
     reportPaneRenderFailure,
     renderSidebar: paneLayout.panes.some(
       ({ pane }) => pane.placement === "left" || pane.placement === "right",

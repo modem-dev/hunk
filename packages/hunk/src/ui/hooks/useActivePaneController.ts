@@ -2,11 +2,14 @@
  * Tracks the review or docked pane the user most recently engaged.
  *
  * Pointer activation and focused descendants converge here while modal focus leaves the underlying
- * workspace surface intact. Panes that leave the committed layout fall back to the review.
+ * workspace surface intact. Panes that leave the committed layout, or have to answer again whether
+ * they belong in it, fall back to the review.
  */
 
 import type { BoxRenderable, CliRenderer, Renderable } from "@opentui/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useDistinctState } from "./useDistinctState";
+import type { PaneAvailabilityRound } from "./useExtensionPaneController";
 
 /** Resolve a focused renderable to its containing workspace surface, when it has one. */
 export function paneKeyFromFocusedRenderable(
@@ -23,13 +26,15 @@ export function paneKeyFromFocusedRenderable(
 
 /** Own logical workspace activation independently from concrete OpenTUI editor focus. */
 export function useActivePaneController({
+  paneAvailabilityRound,
   renderer,
   visiblePaneKeys,
 }: {
+  paneAvailabilityRound: PaneAvailabilityRound;
   renderer: CliRenderer;
   visiblePaneKeys: readonly string[];
 }) {
-  const [activePaneKey, setActivePaneKey] = useState<string | null>(null);
+  const [activePaneKey, setActivePaneKey] = useDistinctState<string | null>(null);
   const surfaceRootsRef = useRef(new Map<Renderable, string | null>());
   const paneRootsRef = useRef(new Map<string, BoxRenderable>());
   const paneRootCallbacksRef = useRef(
@@ -96,6 +101,12 @@ export function useActivePaneController({
       current !== null && !visiblePaneKeys.includes(current) ? null : current,
     );
   }, [visiblePaneKeys]);
+
+  useLayoutEffect(() => {
+    setActivePaneKey((current) =>
+      current !== null && paneAvailabilityRound.askedPaneKeys.includes(current) ? null : current,
+    );
+  }, [paneAvailabilityRound]);
 
   const activatePane = useCallback((paneKey: string) => setActivePaneKey(paneKey), []);
   const activateReview = useCallback(() => setActivePaneKey(null), []);

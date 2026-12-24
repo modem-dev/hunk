@@ -93,12 +93,14 @@ async function renderController({
   let setSelectedFileId!: (value: string | null) => void;
   let setSize!: (value: { width: number; height: number }) => void;
   const committedFreshOpen: boolean[] = [];
+  let renders = 0;
   const warnings: string[] = [];
   const notifyWarning = (message: string) => warnings.push(message);
   const createReviewCapabilityLease = () => ({ isLive: () => live });
   const emptyFiles: ExtensionPaneAvailabilityContext["files"] = [];
 
   function Harness() {
+    renders += 1;
     const [currentExtensions, updateExtensions] = useState(extensions);
     const [responsiveShowsSidebar, updateResponsiveShowsSidebar] = useState(
       initialResponsiveShowsSidebar,
@@ -166,6 +168,7 @@ async function renderController({
   return {
     committedFreshOpen,
     current: () => controller,
+    renderCount: () => renders,
     retire: () => {
       live = false;
     },
@@ -373,6 +376,38 @@ describe("useExtensionPaneController", () => {
       expect(
         harness.current().paneLayout.panes.some(({ pane }) => pane.key === "meta:detail"),
       ).toBeTrue();
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
+  test("a selection that every pane answers the same way renders the review once", async () => {
+    const asked: Array<string | null> = [];
+    const pane = registeredPane("meta", "detail", {
+      placement: "bottom",
+      height: { preferred: 3, min: 3, max: 3 },
+      defaultOpen: true,
+      available: ({ selectedFileId }) => {
+        asked.push(selectedFileId);
+        return selectedFileId !== "without-detail";
+      },
+    });
+    const harness = await renderController({ extensions: loadResultWith([pane]) });
+    /** Select one file and return how many renders it took to settle. */
+    const rendersToSelect = async (fileId: string) => {
+      const before = harness.renderCount();
+      await act(async () => harness.setSelectedFileId(fileId));
+      await harness.settle();
+      return harness.renderCount() - before;
+    };
+    try {
+      expect(await rendersToSelect("first")).toBe(1);
+      expect(await rendersToSelect("second")).toBe(1);
+      expect(harness.current().createPaneControls("meta").isVisible("detail")).toBeTrue();
+
+      expect(await rendersToSelect("without-detail")).toBe(2);
+      expect(harness.current().createPaneControls("meta").isVisible("detail")).toBeFalse();
+      expect(asked.slice(1)).toEqual(["first", "second", "without-detail"]);
     } finally {
       await destroy(harness.setup);
     }

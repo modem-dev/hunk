@@ -656,6 +656,7 @@ export function App({
     endPaneResize,
     filesPaneVisible,
     onCurrentLinePaintChange,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     reportPaneRenderFailure,
@@ -688,6 +689,7 @@ export function App({
     bodyHeight,
     bodyWidth,
     enabled: bootstrap.input.options.animations !== false,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     resizing: resizingPaneKey !== null,
@@ -698,7 +700,7 @@ export function App({
     [paneLayout.panes],
   );
   const { activePaneKey, activatePane, activateReview, paneSurfaceRef, reviewSurfaceRef } =
-    useActivePaneController({ renderer, visiblePaneKeys });
+    useActivePaneController({ paneAvailabilityRound, renderer, visiblePaneKeys });
 
   useEffect(() => {
     if (resizingPaneKey === null) {
