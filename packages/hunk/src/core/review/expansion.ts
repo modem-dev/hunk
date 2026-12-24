@@ -11,7 +11,12 @@
  * terminal's row builder can resolve an address without projecting a document first;
  * `reviewGapSourceForFile` adapts a semantic file onto the same shape.
  */
-import { normalizedReviewSourceLines, rebaseReviewHunk, type ReviewHunkSpan } from "./geometry";
+import {
+  normalizedReviewSourceLines,
+  rebaseReviewHunk,
+  type ReviewHunkContent,
+  type ReviewHunkSpan,
+} from "./geometry";
 import type {
   ReviewFileChangeKind,
   ReviewFile,
@@ -22,24 +27,33 @@ import type {
 
 export type ReviewGapPosition = "before" | "trailing";
 
-export interface ReviewGapHunk extends ReviewHunkSpan {
+export interface ReviewGapHunk extends ReviewHunkSpan, ReviewHunkContent {
   collapsedBefore: number;
   additionLineIndex: number;
   deletionLineIndex: number;
+  noEOFCRAdditions?: boolean;
+  noEOFCRDeletions?: boolean;
+}
+
+/** The full source behind a file's gaps, whose text is present once a surface has loaded it. */
+export interface ReviewGapFullSource {
+  text?: string;
 }
 
 /**
  * The parsed facts gap addressing needs.
  *
  * `additionLines` / `deletionLines` are the patch's per-side line arrays; their lengths
- * are the file's line totals only when the patch is complete, which is why a partial
- * patch has no trailing gap.
+ * are the file's line totals only when the patch is complete. A partial patch says nothing
+ * about where the file ends, so its trailing gap depends on `fullSource`.
  */
 export interface ReviewGapSource {
   hunks: readonly ReviewGapHunk[];
   additionLines: readonly string[];
   deletionLines: readonly string[];
   isPartial: boolean;
+  /** Absent when nothing can read the lines a partial patch omitted after its last hunk. */
+  fullSource?: ReviewGapFullSource;
 }
 
 export interface ReviewGapAddress {
@@ -47,8 +61,22 @@ export interface ReviewGapAddress {
   hunkIndex: number;
   oldRange: ReviewLineRange;
   newRange: ReviewLineRange;
-  /** Rows the gap renders; both sides always span exactly this many lines. */
+  /** Lines the gap reveals; both sides always span exactly this many. */
   lineCount: number;
+  /**
+   * Set on a partial patch's trailing gap while nothing has established how long it is.
+   *
+   * Both ranges are then empty (each ends one line before it starts) and `lineCount` is zero,
+   * so no line can be addressed inside the gap until loaded source measures it.
+   */
+  unmeasured?: true;
+}
+
+/** Name what one gap holds, without claiming a length nobody has measured. */
+export function reviewGapLabel(gap: Pick<ReviewGapAddress, "lineCount" | "unmeasured">) {
+  return gap.unmeasured
+    ? "rest of file"
+    : `${gap.lineCount} unchanged ${gap.lineCount === 1 ? "line" : "lines"}`;
 }
 
 /** Build the stable id of one collapsed gap inside a single file. */
@@ -68,13 +96,39 @@ export function parseReviewGapId(gapId: string) {
     : undefined;
 }
 
-/** Adapt one projected semantic file onto the geometry gap addressing reads. */
-export function reviewGapSourceForFile(file: ReviewFile): ReviewGapSource {
+/**
+ * Decide whether full source can extend a file past its last hunk.
+ *
+ * An added or deleted file's patch already carries every line, so its source never does.
+ */
+export function reviewGapFullSource(input: {
+  changeKind: ReviewFileChangeKind;
+  readable: boolean;
+  text: string | undefined;
+}): ReviewGapFullSource | undefined {
+  if (!input.readable || input.changeKind === "new" || input.changeKind === "deleted") {
+    return undefined;
+  }
+  return input.text === undefined ? {} : { text: input.text };
+}
+
+/**
+ * Adapt one projected semantic file onto the geometry gap addressing reads.
+ *
+ * `sourceText` is the expansion side's full text when the caller holds it; without it a
+ * partial patch's trailing gap stays unmeasured.
+ */
+export function reviewGapSourceForFile(file: ReviewFile, sourceText?: string): ReviewGapSource {
   return {
     hunks: file.hunks,
     additionLines: file.additionLines,
     deletionLines: file.deletionLines,
     isPartial: file.flags.partial,
+    fullSource: reviewGapFullSource({
+      changeKind: file.changeKind,
+      readable: file.sourceIdentity !== undefined,
+      text: sourceText,
+    }),
   };
 }
 
@@ -117,38 +171,128 @@ export function reviewLeadingGap(
 }
 
 /**
+ * The last line of one side that lies at or before the end of a hunk.
+ *
+ * A side with no rows is positioned at the line before it, which is therefore that last line.
+ */
+function lastLineThroughHunk(hunk: ReviewHunkSpan, side: ReviewSide) {
+  const start = side === "new" ? hunk.additionStart : hunk.deletionStart;
+  const count = side === "new" ? hunk.additionCount : hunk.deletionCount;
+  return count > 0 ? start + count - 1 : start;
+}
+
+/** Count the context rows at one edge of a hunk. */
+function edgeContextLines(hunk: ReviewHunkContent, edge: "leading" | "trailing") {
+  const block = hunk.hunkContent.at(edge === "leading" ? 0 : -1);
+  return block?.type === "context" ? (block.lines ?? 0) : 0;
+}
+
+/** Context rows a diff keeps around a change when nothing in the patch shows another width. */
+const DEFAULT_CONTEXT_LINES = 3;
+
+/**
+ * Return whether a partial patch itself shows that its last hunk reaches the end of the file.
+ *
+ * A missing final newline marks the last line. Otherwise a diff cuts context short only where
+ * the file runs out, so trailing context narrower than the patch's width ends it. The width is
+ * the widest context any hunk shows; a lone hunk at the top of a file has both edges cut or
+ * unknown, so it is read at the default width. A narrower diff there withholds the gap until
+ * source is loaded, which is better than offering the rest of every one-line file.
+ */
+function patchReachesFileEnd(hunks: readonly ReviewGapHunk[]) {
+  const last = hunks.at(-1)!;
+  if (last.noEOFCRAdditions || last.noEOFCRDeletions) {
+    return true;
+  }
+  const loneAtTop = hunks.length === 1 && last.collapsedBefore === 0;
+  const width = hunks.reduce(
+    (widest, hunk) =>
+      Math.max(widest, edgeContextLines(hunk, "leading"), edgeContextLines(hunk, "trailing")),
+    loneAtTop ? DEFAULT_CONTEXT_LINES : 0,
+  );
+  return edgeContextLines(last, "trailing") < width;
+}
+
+/**
+ * Count the new-side source lines after the last hunk, or undefined when the source is not the
+ * text the patch was made from.
+ *
+ * The hunk's own rows have to be where the patch says they are; a file edited since the diff
+ * was taken would otherwise be counted from the wrong line.
+ */
+function countSourceTail(source: ReviewGapSource, text: string) {
+  const hunk = source.hunks.at(-1)!;
+  const sourceLines = normalizedReviewSourceLines(text);
+  for (let offset = 0; offset < hunk.additionCount; offset += 1) {
+    const patchLine = source.additionLines[hunk.additionLineIndex + offset];
+    if (patchLine?.replace(/\r?\n$/u, "") !== sourceLines[hunk.additionStart - 1 + offset]) {
+      return undefined;
+    }
+  }
+  const tail = sourceLines.length - lastLineThroughHunk(hunk, "new");
+  return tail >= 0 ? tail : undefined;
+}
+
+// Splitting a source is linear in its size and every row plan of a file asks again, so the
+// answer is kept per parsed hunk list for the text it was computed from.
+const SOURCE_TAILS = new WeakMap<
+  readonly ReviewGapHunk[],
+  { text: string; tail: number | undefined }
+>();
+
+/** Read the source tail behind one partial patch, counting each loaded text once. */
+function sourceTail(source: ReviewGapSource, text: string) {
+  const known = SOURCE_TAILS.get(source.hunks);
+  if (known?.text === text) {
+    return known.tail;
+  }
+  const tail = countSourceTail(source, text);
+  SOURCE_TAILS.set(source.hunks, { text, tail });
+  return tail;
+}
+
+/** The unchanged lines a complete patch holds after its last hunk, when both sides agree. */
+function completePatchTail(source: ReviewGapSource) {
+  const hunk = source.hunks.at(-1)!;
+  const oldTail = source.deletionLines.length - lastLineThroughHunk(hunk, "old");
+  const newTail = source.additionLines.length - lastLineThroughHunk(hunk, "new");
+  return oldTail === newTail ? oldTail : 0;
+}
+
+/**
  * The gap of unchanged lines after the file's last hunk.
  *
- * Length comes from what each side's line array has left over once the last hunk is
- * consumed, and the two leftovers must agree because the gap renders as paired rows. A
- * partial patch has no authoritative totals, so it has no trailing gap.
- *
- * Known limitation (A2): a last hunk with a zero-count side leaves the two leftovers one
- * apart, so no trailing gap is offered even though the file has unchanged lines after
- * the hunk. Every consumer agrees on hiding it — correcting the count changes what the
- * terminal renders and is staged as its own change.
+ * A complete patch holds the whole file, so what each side has left is the length, and the two
+ * must agree because the gap renders as paired rows. A partial patch does not say where the
+ * file ends. Its gap is exact once the full source is loaded; before that it is offered as
+ * `unmeasured` when a source could be read and the patch does not already show the file ending.
  */
 export function reviewTrailingGap(source: ReviewGapSource): ReviewGapAddress | undefined {
   const hunkIndex = source.hunks.length - 1;
   const hunk = source.hunks[hunkIndex];
-  if (!hunk || source.isPartial) {
+  if (!hunk || (source.isPartial && !source.fullSource)) {
     return undefined;
   }
 
-  const oldCount = source.deletionLines.length - (hunk.deletionLineIndex + hunk.deletionCount);
-  const newCount = source.additionLines.length - (hunk.additionLineIndex + hunk.additionCount);
-  if (oldCount !== newCount || oldCount <= 0) {
+  const text = source.fullSource?.text;
+  const lineCount = !source.isPartial
+    ? completePatchTail(source)
+    : text !== undefined
+      ? sourceTail(source, text)
+      : undefined;
+  if (lineCount === undefined ? patchReachesFileEnd(source.hunks) : lineCount <= 0) {
     return undefined;
   }
 
-  const oldStart = hunk.deletionStart + hunk.deletionCount;
-  const newStart = hunk.additionStart + hunk.additionCount;
+  const oldStart = lastLineThroughHunk(hunk, "old") + 1;
+  const newStart = lastLineThroughHunk(hunk, "new") + 1;
   return {
     position: "trailing",
     hunkIndex,
-    oldRange: [oldStart, oldStart + oldCount - 1],
-    newRange: [newStart, newStart + newCount - 1],
-    lineCount: oldCount,
+    oldRange: [oldStart, oldStart + (lineCount ?? 0) - 1],
+    newRange: [newStart, newStart + (lineCount ?? 0) - 1],
+    lineCount: lineCount ?? 0,
+    ...(lineCount === undefined ? { unmeasured: true as const } : {}),
   };
 }
 
@@ -191,16 +335,18 @@ export interface ReviewExpandedLineClaim {
  * gap is gone, the line falls outside it, or the source behind it has been replaced. The
  * gap's `hunkIndex` is what an anchor uses as the owning hunk, so a note on an expanded
  * line stays attached to the hunk the reviewer was reading (`docs/browser-review-seam-
- * audit.md`, B10/D3).
+ * audit.md`, B10/D3). `sourceText` is the file's source as the session last read it; a line
+ * after a partial patch's last hunk cannot be proven to exist without it.
  */
 export function resolveReviewExpandedLine(
   file: ReviewFile,
   claim: ReviewExpandedLineClaim,
+  sourceText?: string,
 ): ReviewGapAddress | undefined {
   if (file.sourceIdentity === undefined || file.sourceIdentity !== claim.sourceIdentity) {
     return undefined;
   }
-  const address = reviewGapAddress(reviewGapSourceForFile(file), claim.gapId);
+  const address = reviewGapAddress(reviewGapSourceForFile(file, sourceText), claim.gapId);
   if (!address) {
     return undefined;
   }
@@ -238,13 +384,13 @@ export function reviewExpandedGapContents(
   expandedGapIds: readonly string[],
   sourceText: string,
 ): ReviewExpandedGapContent[] {
-  const source = reviewGapSourceForFile(file);
+  const source = reviewGapSourceForFile(file, sourceText);
   const side = reviewExpansionSide(file.changeKind);
   const sourceLines = normalizedReviewSourceLines(sourceText);
   const contents: ReviewExpandedGapContent[] = [];
   for (const gapId of new Set(expandedGapIds)) {
     const address = reviewGapAddress(source, gapId);
-    if (!address) continue;
+    if (!address || address.unmeasured) continue;
     const [start, end] = side === "old" ? address.oldRange : address.newRange;
     const lines = sourceLines.slice(start - 1, end);
     if (lines.length === address.lineCount) {
@@ -276,12 +422,14 @@ function contextBlock(lines: number) {
  * draws all of it (Pierre in the browser) needs the expansion expressed as hunk geometry
  * instead. A leading gap becomes a context block at the start of the hunk after it and a
  * trailing gap one at the end of the last hunk, with the hunk's starts, counts, and row
- * spans widened by the gap and its collapsed count cleared. Row totals do not change: a
- * collapsed gap's rows are already counted in the file's split and unified totals.
+ * spans widened by the gap and its collapsed count cleared. Row totals change only for a
+ * partial patch's trailing gap: every other gap's rows are already counted in the file's split
+ * and unified totals, collapsed or not.
  *
  * A complete patch already holds every line, so only the hunk moves. A partial patch holds
  * just the patch's lines, so the gap's lines are inserted into both line arrays where the
- * hunk's content begins and every later hunk is re-based past them with `rebaseReviewHunk`.
+ * hunk's content begins and every later hunk is re-based past them with `rebaseReviewHunk`;
+ * a trailing gap's lines go at the end.
  *
  * The result is a render view of the same file — key and identities unchanged — never a
  * publishable file.
@@ -302,8 +450,15 @@ export function reviewFileWithExpandedGaps(
 
   const partial = file.flags.partial;
   const terminated = (line: string) => line.endsWith("\n");
+  // Parsed lines keep their terminators; inserted ones follow the file's convention so a
+  // renderer that joins lines cannot run two of them together.
   const terminator =
     file.additionLines.some(terminated) || file.deletionLines.some(terminated) ? "\n" : "";
+  const insertLines = (content: ReviewExpandedGapContent) => {
+    const inserted = content.lines.map((line) => `${line}${terminator}`);
+    appendLines(additionLines, inserted);
+    appendLines(deletionLines, inserted);
+  };
   const additionLines: string[] = partial ? [] : file.additionLines;
   const deletionLines: string[] = partial ? [] : file.deletionLines;
   let copiedAdditions = 0;
@@ -321,11 +476,7 @@ export function reviewFileWithExpandedGaps(
       copiedAdditions = hunk.additionLineIndex;
       copiedDeletions = hunk.deletionLineIndex;
       if (leading) {
-        // Parsed lines keep their terminators; inserted ones follow the file's convention so
-        // a renderer that joins lines cannot run two of them together.
-        const inserted = leading.lines.map((line) => `${line}${terminator}`);
-        appendLines(additionLines, inserted);
-        appendLines(deletionLines, inserted);
+        insertLines(leading);
       }
     }
     if (!leading && !after && shift === 0) {
@@ -334,14 +485,20 @@ export function reviewFileWithExpandedGaps(
 
     const leadingCount = leading?.address.lineCount ?? 0;
     const trailingCount = after?.address.lineCount ?? 0;
-    // A complete patch holds line N of each side at index N - 1, so a widened hunk starts at
-    // its gap's first line; a partial patch had the gap inserted at the hunk's old origin.
+    // Where the widened hunk begins on each side: at a leading gap's first line, else where it
+    // began. A side with no rows of its own is positioned at the line before it, so the rows a
+    // trailing gap gives it start one line later.
+    const additionStart = leading
+      ? leading.address.newRange[0]
+      : hunk.additionStart + (after && hunk.additionCount === 0 ? 1 : 0);
+    const deletionStart = leading
+      ? leading.address.oldRange[0]
+      : hunk.deletionStart + (after && hunk.deletionCount === 0 ? 1 : 0);
+    // A complete patch holds line N of each side at index N - 1; a partial patch had the
+    // leading gap inserted at the hunk's old origin.
     const origins =
-      leading && !partial
-        ? {
-            additionLineIndex: leading.address.newRange[0] - 1,
-            deletionLineIndex: leading.address.oldRange[0] - 1,
-          }
+      (leading || after) && !partial
+        ? { additionLineIndex: additionStart - 1, deletionLineIndex: deletionStart - 1 }
         : {
             additionLineIndex: hunk.additionLineIndex + shift,
             deletionLineIndex: hunk.deletionLineIndex + shift,
@@ -355,10 +512,8 @@ export function reviewFileWithExpandedGaps(
         ...(after ? [contextBlock(trailingCount)] : []),
       ],
       collapsedBefore: hunk.collapsedBefore - leadingCount,
-      // The gap's first line on each side, which also corrects a side with no rows of its
-      // own: such a side is positioned at the line before it, not on it.
-      additionStart: leading ? leading.address.newRange[0] : hunk.additionStart,
-      deletionStart: leading ? leading.address.oldRange[0] : hunk.deletionStart,
+      additionStart,
+      deletionStart,
       additionCount: hunk.additionCount + leadingCount + trailingCount,
       deletionCount: hunk.deletionCount + leadingCount + trailingCount,
       splitLineStart: hunk.splitLineStart - leadingCount,
@@ -372,6 +527,15 @@ export function reviewFileWithExpandedGaps(
   if (partial) {
     appendLines(additionLines, file.additionLines.slice(copiedAdditions));
     appendLines(deletionLines, file.deletionLines.slice(copiedDeletions));
+    if (trailing) insertLines(trailing);
   }
-  return { ...file, hunks, additionLines, deletionLines };
+  const addedRows = partial ? (trailing?.address.lineCount ?? 0) : 0;
+  return {
+    ...file,
+    hunks,
+    additionLines,
+    deletionLines,
+    splitLineCount: file.splitLineCount + addedRows,
+    unifiedLineCount: file.unifiedLineCount + addedRows,
+  };
 }

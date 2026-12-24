@@ -38,6 +38,7 @@ import {
   type ReviewResourceErrorCode,
   type ReviewRequestErrorCode,
 } from "../../core/review/resources";
+import { selectLoadedReviewSourceText } from "../../core/review/selectors";
 import type { ReviewDigestFn } from "../../core/review/validation";
 import type { ReviewStore } from "../../core/review/store";
 import type { DiffFile } from "../../core/changeset/model";
@@ -326,6 +327,20 @@ export class ReviewProducer {
    */
   getReviewState() {
     return this.currentStore()?.getSnapshot();
+  }
+
+  /**
+   * One file's full source, when this session's own expansion or a remote reader loaded it.
+   *
+   * A surface that expanded a gap read the text through one of the two, so a claim about an
+   * expanded line can be checked against it without reading the source again.
+   */
+  getLoadedSourceText(fileKey: string): string | undefined {
+    const state = this.getReviewState();
+    return (
+      (state && selectLoadedReviewSourceText(state, fileKey)) ??
+      this.resourceStore.servedSourceText(fileKey)
+    );
   }
 
   /**

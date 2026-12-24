@@ -135,7 +135,7 @@ function checkExpandedLine(
       `The expanded-line proof describes ${proof.side} line ${proof.line}, not the ${target.side} line ${target.line} it accompanies.`,
     );
   }
-  return resolveReviewExpandedLine(file, proof)
+  return resolveReviewExpandedLine(file, proof, producer.getLoadedSourceText(file.key))
     ? undefined
     : fail(
         producer,

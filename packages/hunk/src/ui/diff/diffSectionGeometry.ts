@@ -2,6 +2,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
+import { reviewTrailingGap } from "../../core/review/expansion";
 import type { ReviewHunkSpan } from "../../core/review/geometry";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
@@ -10,6 +11,7 @@ import type { SectionGeometry, VerticalBounds } from "../lib/diffSpatial";
 import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
 import { findMaxLineNumber } from "./codeColumns";
+import { diffFileFullSource } from "./diffRowBlocks";
 import { measureDiffSectionExtent, measureSectionNoteHeights } from "./diffSectionExtent";
 import {
   bindingHunkScope,
@@ -123,11 +125,20 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
 
 /** Stable suffix that captures expansion state for the geometry cache key. */
 function expansionCacheKey(
+  file: DiffFile,
   expandedKeys: ReadonlySet<string>,
   sourceStatus: FileSourceStatus | undefined,
 ) {
   if (expandedKeys.size === 0) {
-    return "";
+    // With nothing expanded, loaded source still measures (or removes) the trailing gap row.
+    const trailing =
+      sourceStatus?.kind === "loaded"
+        ? reviewTrailingGap({
+            ...file.metadata,
+            fullSource: diffFileFullSource(file, sourceStatus),
+          })
+        : undefined;
+    return sourceStatus?.kind === "loaded" ? `:tail:${trailing?.lineCount ?? "none"}` : "";
   }
 
   const sortedKeys = [...expandedKeys].sort().join(",");
@@ -412,6 +423,7 @@ function createLazySectionGeometry(
           file,
           hunkGap: rowPlanInputs.hunkGap,
           noteHeights,
+          sourceStatus: rowPlanInputs.sourceStatus,
           tabWidth: rowPlanInputs.tabWidth,
           visibleHunkIndexes: rowPlanInputs.visibleHunkIndexes,
           ...heightOptions,
@@ -521,7 +533,7 @@ export function measureDiffSectionGeometry(
   const scopeCacheKey = scopedHunkIndexes
     ? `:scope:${[...scopedHunkIndexes].sort((a, b) => a - b).join(",")}`
     : "";
-  const expansionKey = expansionCacheKey(expandedKeys, sourceStatus);
+  const expansionKey = expansionCacheKey(file, expandedKeys, sourceStatus);
   const cacheKey = `${file.id}:${layout}:${showHunkHeaders ? 1 : 0}:${themeCacheKey}:${geometryCacheWidth}:${showLineNumbers ? 1 : 0}:${wrapLines ? 1 : 0}:${reserveAddNoteColumn ? 1 : 0}:tabs:${tabWidth}:hunkGap:${hunkGap}${scopeCacheKey}${expansionKey}${notesCacheKey(visibleAgentNotes)}`;
   const cacheSlot = sectionGeometryCacheSlot(visibleAgentNotes);
   const cached = getCachedSectionGeometry(file, cacheSlot, cacheKey);

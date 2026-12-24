@@ -7,7 +7,11 @@
  */
 import { cleanLastNewline, renderDiffWithHighlighter, type FileDiffMetadata } from "@pierre/diffs";
 import { formatHunkHeader } from "../../core/changeset/hunkHeader";
-import type { ReviewGapAddress } from "../../core/review/expansion";
+import {
+  reviewGapLabel,
+  type ReviewGapAddress,
+  type ReviewGapFullSource,
+} from "../../core/review/expansion";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile, DiffLineMoveKind } from "../../core/changeset/model";
 import { blendHex, hexColorDistance } from "../lib/color";
@@ -385,11 +389,6 @@ function makeUnifiedCell(
   } satisfies UnifiedLineCell;
 }
 
-/** Describe one collapsed unchanged region in the diff stream. */
-function collapsedRowText(lines: number) {
-  return `${lines} unchanged ${lines === 1 ? "line" : "lines"}`;
-}
-
 /** Build the collapsed row one resolved gap address renders as. */
 function collapsedGapRow(
   file: DiffFile,
@@ -401,10 +400,11 @@ function collapsedGapRow(
     key: `${file.id}:${keyPrefix}${address.position === "trailing" ? "trailing" : address.hunkIndex}`,
     fileId: file.id,
     hunkIndex: address.hunkIndex,
-    text: collapsedRowText(address.lineCount),
+    text: reviewGapLabel(address),
     position: address.position,
     oldRange: [...address.oldRange] as [number, number],
     newRange: [...address.newRange] as [number, number],
+    ...(address.unmeasured ? { unmeasured: true as const } : {}),
   };
 }
 
@@ -682,6 +682,7 @@ export function buildSplitRows(
   theme: AppTheme,
   tabWidth = DEFAULT_TAB_WIDTH,
   visibleHunkIndexes?: ReadonlySet<number>,
+  fullSource?: ReviewGapFullSource,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
 
@@ -703,7 +704,7 @@ export function buildSplitRows(
       compactRunsForHighlightedLine(highlighted, side, lineIndex),
     );
 
-  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       rows.push(collapsedGapRow(file, block.gap, "collapsed:"));
       continue;
@@ -765,6 +766,7 @@ export function buildUnifiedRows(
   theme: AppTheme,
   tabWidth = DEFAULT_TAB_WIDTH,
   visibleHunkIndexes?: ReadonlySet<number>,
+  fullSource?: ReviewGapFullSource,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
 
@@ -797,7 +799,7 @@ export function buildUnifiedRows(
     });
   };
 
-  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       rows.push(collapsedGapRow(file, block.gap, "unified:collapsed:"));
       continue;

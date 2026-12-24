@@ -1,4 +1,4 @@
-import { reviewGapId } from "../../core/review/expansion";
+import { reviewGapId, reviewGapLabel } from "../../core/review/expansion";
 import { normalizedReviewSourceLines } from "../../core/review/geometry";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { sanitizeTerminalLine, sanitizeTerminalSpans } from "../../lib/terminalText";
@@ -31,20 +31,8 @@ export interface ExpandCollapsedRowsOptions {
   side?: "old" | "new";
 }
 
-function expandedRowText(lineCount: number) {
-  return `Hide ${lineCount} unchanged ${lineCount === 1 ? "line" : "lines"}`;
-}
-
-function loadingRowText(lineCount: number) {
-  return `Loading ${lineCount} unchanged ${lineCount === 1 ? "line" : "lines"}…`;
-}
-
-function errorRowText(lineCount: number, reason?: "too-large") {
-  if (reason === "too-large") {
-    return `Source too large to expand ${lineCount} unchanged ${lineCount === 1 ? "line" : "lines"}`;
-  }
-
-  return `Could not load ${lineCount} unchanged ${lineCount === 1 ? "line" : "lines"}`;
+function errorRowText(label: string, reason?: "too-large") {
+  return reason === "too-large" ? `Source too large to expand ${label}` : `Could not load ${label}`;
 }
 
 function spansFor(line: string | undefined, tabWidth: number): RenderSpan[] {
@@ -151,14 +139,15 @@ export function expandCollapsedRows(
 
     const range = side === "old" ? row.oldRange : row.newRange;
     const lineCount = Math.max(0, range[1] - range[0] + 1);
+    const label = reviewGapLabel({ lineCount, unmeasured: row.unmeasured });
 
     if (sourceStatus?.kind === "loading") {
-      result.push({ ...row, text: loadingRowText(lineCount), expanded: true });
+      result.push({ ...row, text: `Loading ${label}…`, expanded: true });
       continue;
     }
 
     if (sourceStatus?.kind === "error") {
-      result.push({ ...row, text: errorRowText(lineCount, sourceStatus.reason), expanded: true });
+      result.push({ ...row, text: errorRowText(label, sourceStatus.reason), expanded: true });
       continue;
     }
 
@@ -172,18 +161,20 @@ export function expandCollapsedRows(
     const sourceStartIndex = range[0] - 1;
     const sourceEndIndex = range[1] - 1;
     if (
-      lineCount > 0 &&
-      (sourceStartIndex < 0 ||
-        sourceEndIndex < sourceStartIndex ||
-        sourceEndIndex >= sourceLines.length)
+      // Loaded text that still leaves the gap unmeasured is not the text the patch came from.
+      row.unmeasured ||
+      (lineCount > 0 &&
+        (sourceStartIndex < 0 ||
+          sourceEndIndex < sourceStartIndex ||
+          sourceEndIndex >= sourceLines.length))
     ) {
-      result.push({ ...row, text: errorRowText(lineCount), expanded: true });
+      result.push({ ...row, text: errorRowText(label), expanded: true });
       continue;
     }
 
     result.push({
       ...row,
-      text: expandedRowText(lineCount),
+      text: `Hide ${label}`,
       expanded: true,
     });
 

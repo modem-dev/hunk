@@ -72,7 +72,7 @@ defaults; viewed files join it in M2b. Selection stays per-surface and is not tr
   `test/review-conformance/geometryFixtures.ts`; core and terminal render planning both registered.
   _Residual repaid (Pierre 1.3.5)_: the parser now reports the complete leading gap when the
   anchor side has zero rows, so `pure-deletion-hunk` pins lines 1–5 instead of preserving the
-  former one-line undercount. A2's separate trailing-gap residual remains.
+  former one-line undercount.
 - **A2. Trailing-context existence — 3 formulations.** `pierre.ts` `trailingCollapsedLines`,
   producer `packages/hunk/src/app/session/registration.ts` (~:131-139, boolean `hasTrailingContext`), core
   `expansion.ts`. The browser can offer a "Trailing context" button whose expansion core then
@@ -82,6 +82,13 @@ defaults; viewed files join it in M2b. Selection stays per-surface and is not tr
   in that function: a last hunk with a zero-count side leaves the two line-array tails one apart,
   so no trailing gap is offered even though the file has one. Every consumer now agrees on hiding
   it; correcting the count changes terminal output and is staged separately.
+  _Residual repaid (#1154)_: `reviewTrailingGap` counts each tail from the last line at or before
+  the hunk, so a zero-count side no longer hides the gap. A partial patch gains a trailing gap too:
+  `ReviewGapSource.fullSource` says whether its source can be read, and the loaded text measures
+  the gap. Until then the address is `unmeasured`, with empty ranges, so no consumer can state a
+  count or accept a line in it; `reviewGapLabel` is the one wording for both. The producer checks
+  a claim about such a line against source its own expansion or a resource read loaded. Fixtures
+  `partial-patch-before-its-source` and `partial-patch-with-loaded-source`.
 - **A3. Per-side hunk range — 4 implementations, one wrong.** `core/liveComments.ts`
   `hunkLineRange`, `core/review/anchors.ts` `reviewHunkRange` (correct), web
   `pierreDocument.ts` `sideRange` (uses changed-line counts `deletionLines`/`additionLines` as

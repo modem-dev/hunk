@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { createTestPartialDiffFile } from "../../../../../test/helpers/diff-helpers";
 import { createTestReviewFile } from "../../../../../test/helpers/review-store-helpers";
+import { projectReviewDocument } from "./document";
 import {
   parseReviewGapId,
   resolveReviewExpandedLine,
   reviewExpansionSide,
   reviewGapAddress,
   reviewGapId,
+  reviewGapLabel,
+  reviewGapSourceForFile,
   reviewLeadingGap,
   reviewTrailingGap,
   type ReviewGapHunk,
@@ -24,6 +28,9 @@ function hunk(input: {
     ...input,
     additionLineIndex: input.additionStart - 1,
     deletionLineIndex: input.deletionStart - 1,
+    hunkContent: [
+      { type: "change", additions: input.additionCount, deletions: input.deletionCount },
+    ],
   };
 }
 
@@ -196,9 +203,8 @@ describe("reviewTrailingGap", () => {
     expect(reviewTrailingGap(file)).toBeUndefined();
   });
 
-  test("has no address when the two sides' tails disagree", () => {
-    // A last hunk with a zero-count side leaves tails of different lengths; the gap
-    // renders as paired rows, so an unequal pair is no gap at all (audit A2).
+  test("counts both tails from the line a zero-count side is positioned at", () => {
+    // @@ -6,0 +7,1 @@: old lines 7-12 are new lines 8-13 (audit A2).
     const file = source(
       [
         hunk({
@@ -212,10 +218,31 @@ describe("reviewTrailingGap", () => {
       { old: 12, new: 13 },
     );
 
+    expect(reviewTrailingGap(file)).toMatchObject({
+      oldRange: [7, 12],
+      newRange: [8, 13],
+      lineCount: 6,
+    });
+  });
+
+  test("has no address when the two sides' tails disagree", () => {
+    const file = source(
+      [
+        hunk({
+          collapsedBefore: 5,
+          additionStart: 6,
+          additionCount: 1,
+          deletionStart: 6,
+          deletionCount: 1,
+        }),
+      ],
+      { old: 12, new: 13 },
+    );
+
     expect(reviewTrailingGap(file)).toBeUndefined();
   });
 
-  test("has no address for a partial patch, which has no line totals", () => {
+  test("has no address for a partial patch nothing can read the rest of", () => {
     const file = {
       ...source(
         [
@@ -233,6 +260,133 @@ describe("reviewTrailingGap", () => {
     };
 
     expect(reviewTrailingGap(file)).toBeUndefined();
+  });
+});
+
+describe("reviewTrailingGap of a partial patch", () => {
+  const NUMBERED = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}`);
+
+  /** Resolve the trailing gap of one edit, with the given source text loaded. */
+  function trailingGapOf(
+    after: string[],
+    options: { before?: string[]; context?: number; loaded?: string; readable?: boolean } = {},
+  ) {
+    const { before = NUMBERED, context, loaded, readable } = options;
+    const [file] = projectReviewDocument([
+      createTestPartialDiffFile({
+        before: before.map((line) => `${line}\n`).join(""),
+        after: after.map((line) => `${line}\n`).join(""),
+        context,
+        readable,
+      }),
+    ]).files;
+    expect(file!.flags.partial).toBe(true);
+    return reviewTrailingGap(reviewGapSourceForFile(file!, loaded));
+  }
+
+  /** Replace, insert at, or delete one numbered line. */
+  const changed = (line: number) => NUMBERED.with(line - 1, "changed");
+  const textOf = (values: string[]) => `${values.join("\n")}\n`;
+
+  // Intent: a count nobody has established is never stated, and no line is claimed to exist.
+  test("offers the rest of the file unmeasured until its source is loaded", () => {
+    const gap = trailingGapOf(changed(10));
+    expect(gap).toEqual({
+      position: "trailing",
+      hunkIndex: 0,
+      oldRange: [14, 13],
+      newRange: [14, 13],
+      lineCount: 0,
+      unmeasured: true,
+    });
+    expect(reviewGapLabel(gap!)).toBe("rest of file");
+  });
+
+  test("measures it exactly from loaded source, with or without a final newline", () => {
+    for (const loaded of [textOf(changed(10)), changed(10).join("\n"), changed(10).join("\r\n")]) {
+      const gap = trailingGapOf(changed(10), { loaded });
+      expect(gap).toMatchObject({ oldRange: [14, 20], newRange: [14, 20], lineCount: 7 });
+      expect(gap?.unmeasured).toBeUndefined();
+    }
+  });
+
+  test("has nothing to offer once the source shows the hunk ends the file", () => {
+    // Three context lines reach line 20, which the patch alone cannot tell from a longer file.
+    expect(trailingGapOf(changed(17))?.unmeasured).toBe(true);
+    expect(trailingGapOf(changed(17), { loaded: textOf(changed(17)) })).toBeUndefined();
+  });
+
+  test("stays unmeasured when the source is not the text the patch came from", () => {
+    const loaded = textOf(["edited since", ...changed(10)]);
+    expect(trailingGapOf(changed(10), { loaded })?.unmeasured).toBe(true);
+  });
+
+  test("has no address when nothing can read the source", () => {
+    expect(trailingGapOf(changed(10), { readable: false })).toBeUndefined();
+  });
+
+  test("has no address for an added or deleted file", () => {
+    for (const [before, after, changeKind] of [
+      [[], NUMBERED, "new"],
+      [NUMBERED, [], "deleted"],
+    ] as const) {
+      const diffFile = createTestPartialDiffFile({
+        before: before.map((line) => `${line}\n`).join(""),
+        after: after.map((line) => `${line}\n`).join(""),
+      });
+      diffFile.metadata.type = changeKind;
+      const [file] = projectReviewDocument([diffFile]).files;
+      expect(reviewTrailingGap(reviewGapSourceForFile(file!))).toBeUndefined();
+    }
+  });
+
+  test("does not offer the rest of a file too short for full context", () => {
+    expect(trailingGapOf(["changed"], { before: ["one"] })).toBeUndefined();
+    expect(trailingGapOf(["one", "changed", "three"], { before: ["one", "two", "three"] })).toBe(
+      undefined,
+    );
+  });
+
+  test("ends at a hunk that shows the file's missing final newline", () => {
+    const [file] = projectReviewDocument([
+      createTestPartialDiffFile({
+        before: "one\ntwo\nthree",
+        after: "ONE\ntwo\nthree",
+        context: 2,
+      }),
+    ]).files;
+    expect(reviewTrailingGap(reviewGapSourceForFile(file!))).toBeUndefined();
+  });
+
+  // Intent: whatever the edit and context width, loaded source yields exactly the lines both
+  // files share after the last hunk, and a gap withheld before that really is empty.
+  test("agrees with the files themselves for every single edit", () => {
+    for (const context of [0, 1, 3]) {
+      for (let line = 1; line <= NUMBERED.length; line += 1) {
+        const edits = [
+          changed(line),
+          NUMBERED.toSpliced(line, 0, "inserted"),
+          NUMBERED.toSpliced(line - 1, 1),
+          NUMBERED.with(0, "first").with(line - 1, "changed"),
+        ];
+        for (const after of edits) {
+          const loaded = trailingGapOf(after, { context, loaded: textOf(after) });
+          const expectedCount = Math.max(0, NUMBERED.length - line - context);
+          expect(loaded?.lineCount ?? 0).toBe(expectedCount);
+          if (loaded) {
+            const [oldStart, oldEnd] = loaded.oldRange;
+            const [newStart, newEnd] = loaded.newRange;
+            expect(after.slice(newStart - 1, newEnd)).toEqual(NUMBERED.slice(oldStart - 1, oldEnd));
+            expect([oldEnd, newEnd]).toEqual([NUMBERED.length, after.length]);
+          }
+          // A lone hunk at the top (one or both edits) does not show a narrow context width.
+          const loneNarrowAtTop = context < 3 && line <= 2 * context + 2;
+          if (!loneNarrowAtTop && !trailingGapOf(after, { context })) {
+            expect(expectedCount).toBe(0);
+          }
+        }
+      }
+    }
   });
 });
 
@@ -301,6 +455,25 @@ describe("resolveReviewExpandedLine", () => {
   test("rejects a gap the file does not have", () => {
     expect(resolveReviewExpandedLine(file, { ...claim, gapId: "before:0" })).toBeUndefined();
     expect(resolveReviewExpandedLine(file, { ...claim, gapId: "nonsense" })).toBeUndefined();
+  });
+
+  // Intent: only source the session has read can prove a line past a partial patch exists.
+  test("accepts a line after a partial patch only against loaded source", () => {
+    const text = (value: string) => `${"a\n".repeat(5)}${value}\n${"b\n".repeat(9)}`;
+    const [partial] = projectReviewDocument([
+      createTestPartialDiffFile({ before: text("old"), after: text("new"), context: 1 }),
+    ]).files;
+    const trailing = {
+      gapId: "trailing:0",
+      side: "new" as const,
+      line: 15,
+      sourceIdentity: partial!.sourceIdentity!,
+    };
+    expect(resolveReviewExpandedLine(partial!, trailing)).toBeUndefined();
+    expect(resolveReviewExpandedLine(partial!, trailing, text("new"))?.hunkIndex).toBe(0);
+    expect(
+      resolveReviewExpandedLine(partial!, { ...trailing, line: 16 }, text("new")),
+    ).toBeUndefined();
   });
 
   // Intent: the same gap over replaced source text is a different set of lines, so a claim

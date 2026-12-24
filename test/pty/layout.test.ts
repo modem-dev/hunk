@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import stringWidth from "string-width";
-import { createPtyHarness, dragMouse, rightmostColumnOf, sleep } from "./harness";
+import { createPtyHarness, dragMouse, lineIndexOf, rightmostColumnOf, sleep } from "./harness";
 
 const harness = createPtyHarness();
 
@@ -382,6 +382,65 @@ describe("PTY layout", () => {
       expect(collapsed).not.toContain("hiddenLine01");
     } finally {
       session.close();
+    }
+  });
+
+  // Intent: a Git diff does not say where the file ends (#1154), so the row after the last hunk
+  // names no count, holds its place in the stream, and is measured once its source is read.
+  test("the rest of a Git file expands after its last hunk without a guessed count", async () => {
+    const before = Array.from({ length: 30 }, (_, i) => `export const line${i + 1} = ${i + 1};\n`);
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: before.join(""),
+        after: before.toSpliced(9, 0, "export const inserted = true;\n").join(""),
+      },
+      {
+        path: "beta.ts",
+        before: "export const beta = 1;\n",
+        after: "export const beta = 2;\n",
+      },
+    ]);
+
+    for (const mode of ["split", "unified"] as const) {
+      const session = await harness.launchHunk({
+        args: ["diff", "--mode", mode],
+        cwd: fixture.dir,
+        cols: 140,
+        rows: 40,
+      });
+
+      try {
+        await harness.ensureKeyboardIsLive(session);
+        const initial = await session.waitForText(/▸ rest of file/, { timeout: 15_000 });
+        expect(initial).toContain("▸ 6 unchanged lines");
+        expect(initial).not.toContain("line13 =");
+        // beta.ts is one line long, which its patch shows, so it offers nothing more.
+        expect(harness.countMatches(initial, /rest of file/g)).toBe(1);
+
+        const expanded = await harness.clickAndWaitForSnapshot(
+          session,
+          /rest of file/,
+          (text) => text.includes("▾ Hide 18 unchanged lines"),
+          { timeout: 10_000 },
+        );
+        // Old line 13 is new line 14: the inserted line is above both.
+        expect(expanded).toMatch(/13 .*line13 = 13;/);
+        expect(expanded).toMatch(/30 .*31 .*line30 = 30;/);
+        // The row took the unmeasured one's place, so nothing above it moved.
+        const toggleRow = lineIndexOf(expanded, "Hide 18 unchanged lines");
+        expect(toggleRow).toBe(lineIndexOf(initial, "rest of file"));
+
+        const collapsed = await harness.clickAndWaitForSnapshot(
+          session,
+          /Hide 18 unchanged lines/,
+          (text) => text.includes("▸ 18 unchanged lines"),
+          { timeout: 10_000 },
+        );
+        expect(collapsed).not.toContain("line13 =");
+      } finally {
+        session.close();
+      }
     }
   });
 

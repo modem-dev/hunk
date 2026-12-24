@@ -1038,6 +1038,14 @@ body {
   background: var(--hunk-accent-muted);
 }
 
+/* The row after a partial patch's last hunk sits below Pierre's diff rather than in its gutter,
+   so it takes the frame's width. */
+.gap-separator-trailing {
+  width: 100%;
+  height: auto;
+  margin-right: 0;
+}
+
 .gap-separator:disabled {
   cursor: default;
 }

@@ -37,6 +37,7 @@ import {
   reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
   selectActiveStoredReviewNote,
+  selectLoadedReviewSourceText,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
   selectReviewFileByKey,
@@ -263,7 +264,8 @@ export interface ReviewDraftStartedOutcome {
  * The resolved address travels with the outcome rather than being looked up again: the
  * side whose source text fills the gap, both per-side ranges, and the identity of the
  * content behind them. A caller that re-derived any of those could expand a different
- * range than the one the review just recorded as expanded.
+ * range than the one the review just recorded as expanded. Expanding a gap whose length
+ * waits on the source reports empty ranges and a zero line count.
  */
 export interface ReviewExpansionToggledOutcome {
   type: "expansion/toggled";
@@ -660,7 +662,10 @@ function planExpansionToggle(
   const file = requireReviewFile(state, intent.fileKey);
   // Validated against the same addressing every renderer draws and every note-line check
   // accepts, so a gap a surface can offer is exactly a gap this intent can expand (A1).
-  const address = reviewGapAddress(reviewGapSourceForFile(file), intent.gapId);
+  const address = reviewGapAddress(
+    reviewGapSourceForFile(file, selectLoadedReviewSourceText(state, file.key)),
+    intent.gapId,
+  );
   if (!address) {
     throw new ReviewIntentPlanningError(
       "gap-not-found",

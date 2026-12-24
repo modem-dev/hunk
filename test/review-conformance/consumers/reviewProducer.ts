@@ -73,7 +73,8 @@ export const reviewProducerConsumer: ReviewGeometryConsumer = {
       },
     );
     const publication = producer.getPublication();
-    producer.attachStore(createReviewStore(publication.document));
+    const store = createReviewStore(publication.document);
+    producer.attachStore(store);
 
     return {
       files: publication.manifest.files.map((file, fileIndex) => {
@@ -84,7 +85,13 @@ export const reviewProducerConsumer: ReviewGeometryConsumer = {
         const expansion =
           fixture.expansion?.fileIndex === fileIndex ? fixture.expansion : undefined;
         let expandedRows: ConformanceExpandedRow[] | undefined;
+        let gaps = gapsOf(file);
         if (expansion) {
+          store.dispatch({
+            type: "expansion/set-source-status",
+            fileKey: file.key,
+            status: { kind: "loaded", text: expansion.sourceText },
+          });
           try {
             const outcome = producer.applyIntent({
               type: "expansion/toggle",
@@ -92,6 +99,13 @@ export const reviewProducerConsumer: ReviewGeometryConsumer = {
               gapId: expansion.gapId,
             });
             expandedRows = expandedRowsOf(outcome, expansion.sourceText);
+            // The manifest is published before any source is read, so a gap it could not
+            // measure is stated by the intent that expands it over the loaded source.
+            gaps = gaps.map((gap) =>
+              gap.gapId === expansion.gapId && gap.lineCount === 0
+                ? toConformanceGap(outcome)
+                : gap,
+            );
           } catch (error) {
             // A gap the file does not have reveals nothing, which is the same answer the
             // model gives; anything else is a real failure.
@@ -103,7 +117,7 @@ export const reviewProducerConsumer: ReviewGeometryConsumer = {
 
         return {
           path: file.path,
-          gaps: gapsOf(file),
+          gaps,
           hunkRanges: file.hunks.map((hunk) => ({
             oldRange: [...hunk.oldRange] as [number, number],
             newRange: [...hunk.newRange] as [number, number],

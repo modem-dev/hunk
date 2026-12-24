@@ -20,7 +20,7 @@ import {
   reviewTrailingGap,
   type ReviewGapAddress,
 } from "../../core/review/expansion";
-import { isReviewGapExpanded } from "../../core/review/selectors";
+import { isReviewGapExpanded, selectLoadedReviewSourceText } from "../../core/review/selectors";
 import type { ReviewState } from "../../core/review/state";
 import type { ReviewFile } from "../../core/review/types";
 
@@ -42,13 +42,19 @@ export interface ReviewFileRenderPlan {
   metadata?: FileDiffMetadata;
   /** Every gap the file offers, in render order, with its current state. */
   gaps: ReviewGapView[];
-  /** Rows Pierre will draw in each layout, reserved before the file mounts. */
+  /**
+   * The gap after a partial patch's last hunk, while it is not filled in.
+   *
+   * Pierre ends a partial diff at its last hunk, so the page draws this row below it.
+   */
+  trailingRow?: ReviewGapView;
+  /** Rows the file will draw in each layout, reserved before it mounts. */
   reservedRows: { split: number; unified: number };
 }
 
 /** Every gap one file offers, in render order: before each hunk, then trailing. */
-export function reviewFileGaps(file: ReviewFile): ReviewGapAddress[] {
-  const source = reviewGapSourceForFile(file);
+export function reviewFileGaps(file: ReviewFile, sourceText?: string): ReviewGapAddress[] {
+  const source = reviewGapSourceForFile(file, sourceText);
   const gaps = file.hunks.flatMap((_hunk, index) => {
     const gap = reviewLeadingGap(source, index);
     return gap ? [gap] : [];
@@ -168,20 +174,22 @@ export function planReviewFileRender(
 
   const status = state.sourceStatusByFileKey[file.key];
   const expandedIds: string[] = [];
-  const gaps = reviewFileGaps(file).map((address): ReviewGapView => {
-    const gapId = reviewGapId(address.position, address.hunkIndex);
-    if (!isReviewGapExpanded(state, file.key, gapId)) {
-      return { gapId, address, state: "collapsed" };
-    }
-    if (status?.kind === "loaded") {
-      expandedIds.push(gapId);
-      return { gapId, address, state: "expanded" };
-    }
-    if (status?.kind === "error") {
-      return { gapId, address, state: status.reason === "too-large" ? "too-large" : "error" };
-    }
-    return { gapId, address, state: "loading" };
-  });
+  const gaps = reviewFileGaps(file, selectLoadedReviewSourceText(state, file.key)).map(
+    (address): ReviewGapView => {
+      const gapId = reviewGapId(address.position, address.hunkIndex);
+      if (!isReviewGapExpanded(state, file.key, gapId)) {
+        return { gapId, address, state: "collapsed" };
+      }
+      if (status?.kind === "loaded") {
+        expandedIds.push(gapId);
+        return { gapId, address, state: "expanded" };
+      }
+      if (status?.kind === "error") {
+        return { gapId, address, state: status.reason === "too-large" ? "too-large" : "error" };
+      }
+      return { gapId, address, state: "loading" };
+    },
+  );
 
   const contents =
     status?.kind === "loaded" ? reviewExpandedGapContents(file, expandedIds, status.text) : [];
@@ -192,19 +200,23 @@ export function planReviewFileRender(
     gap.state === "expanded" && !filled.has(gap.gapId) ? { ...gap, state: "error" as const } : gap,
   );
   const rendered = reviewFileWithExpandedGaps(file, contents);
+  const trailingRow = file.flags.partial
+    ? settledGaps.find((gap) => gap.address.position === "trailing" && gap.state !== "expanded")
+    : undefined;
 
   // A collapsed gap draws one separator row in place of its lines, which the file's totals
-  // count in full.
+  // count in full, except for the lines past a partial patch's end, which they never count.
   const folded = settledGaps
     .filter((gap) => gap.state !== "expanded")
-    .reduce((rows, gap) => rows + gap.address.lineCount - 1, 0);
+    .reduce((rows, gap) => rows + (gap === trailingRow ? 0 : gap.address.lineCount) - 1, 0);
   return {
     file,
     metadata: toPierreFileDiff(rendered, [file.contentIdentity, ...filled].join("+")),
     gaps: settledGaps,
+    ...(trailingRow ? { trailingRow } : {}),
     reservedRows: {
-      split: Math.max(1, file.splitLineCount - folded),
-      unified: Math.max(1, file.unifiedLineCount - folded),
+      split: Math.max(1, rendered.splitLineCount - folded),
+      unified: Math.max(1, rendered.unifiedLineCount - folded),
     },
   };
 }

@@ -85,6 +85,8 @@ export class ReviewResourceStore {
   private readonly materialized = new Map<string, MaterializedReviewResource>();
   /** One production per resource id; concurrent readers await this exact promise. */
   private readonly inFlight = new Map<string, Promise<ReviewResourceLoad>>();
+  /** Source text already served, by file: what an expanded line past the patch is checked in. */
+  private readonly servedSourceTexts = new Map<string, string>();
   private cachedBytes = 0;
   private active = 0;
   private readonly waiting: Array<() => void> = [];
@@ -212,6 +214,11 @@ export class ReviewResourceStore {
     };
   }
 
+  /** The source text a reader of this generation was given for one file, if it asked for it. */
+  servedSourceText(fileKey: string): string | undefined {
+    return this.servedSourceTexts.get(fileKey);
+  }
+
   /** Produce one resource's bytes from whatever backs its kind. */
   private async produce(resourceId: string): Promise<ReviewResourceLoad> {
     const descriptor = reviewPublicationResource(this.publication, resourceId);
@@ -311,12 +318,14 @@ export class ReviewResourceStore {
     // expand context needs to know which file refused before the generic measure does.
     const ceiling = reviewResourceCeiling(descriptor.kind);
     const bytes = Buffer.from(text, "utf8");
-    return bytes.byteLength > ceiling
-      ? reviewResourceFailure(
-          "resource-too-large",
-          `Source for ${file.path} is ${bytes.byteLength} bytes, over the ${ceiling}-byte source limit.`,
-        )
-      : this.measure(descriptor, bytes);
+    if (bytes.byteLength > ceiling) {
+      return reviewResourceFailure(
+        "resource-too-large",
+        `Source for ${file.path} is ${bytes.byteLength} bytes, over the ${ceiling}-byte source limit.`,
+      );
+    }
+    this.servedSourceTexts.set(descriptor.fileKey, text);
+    return this.measure(descriptor, bytes);
   }
 
   /**
