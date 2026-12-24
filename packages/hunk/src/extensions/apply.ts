@@ -573,13 +573,20 @@ function describeChangesetIssue(value: unknown): string | undefined {
  *
  * Nothing in the public contract stops a transform from assigning to `files` or to a file's
  * own fields before it throws or forgets to return, so each one works on its own envelope,
- * file list, file records, and stats. The parsed `metadata` stays shared: it is the whole diff
+ * file list, file records, stats, and agent notes. The parsed `metadata` stays shared: it is the whole diff
  * model, and transforms are documented to pass it through untouched.
  */
 function copyChangesetForTransform(changeset: Changeset): Changeset {
   return {
     ...changeset,
-    files: changeset.files.map((file) => ({ ...file, stats: { ...file.stats } })),
+    files: changeset.files.map((file) => ({
+      ...file,
+      stats: { ...file.stats },
+      agent: file.agent && {
+        ...file.agent,
+        annotations: file.agent.annotations.map((annotation) => ({ ...annotation })),
+      },
+    })),
   };
 }
 
