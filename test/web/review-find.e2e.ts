@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import {
   startTestWebReview,
   waitForTestCondition,
@@ -56,6 +56,30 @@ function writeTestPatch(lines: readonly string[]) {
   const path = join(directory, "find.patch");
   writeFileSync(path, `${lines.join("\n")}\n`);
   return path;
+}
+
+/**
+ * Count the page's reads of review content, and return a wait for them to go quiet. Ending a
+ * session fails the reads it still owes (a reloaded image's bytes), which is not under test.
+ */
+function trackTestReads(page: Page) {
+  const open = new Set<Request>();
+  let changedAt = Date.now();
+  const isRead = (request: Request) => new URL(request.url()).pathname.includes("/resources/");
+  page.on("request", (request) => {
+    if (!isRead(request)) return;
+    open.add(request);
+    changedAt = Date.now();
+  });
+  for (const event of ["requestfinished", "requestfailed"] as const) {
+    page.on(event as "requestfinished", (request) => {
+      if (open.delete(request)) changedAt = Date.now();
+    });
+  }
+  return () =>
+    waitForTestCondition("the page's reads to go quiet", async () =>
+      open.size === 0 && Date.now() - changedAt > 500 ? true : undefined,
+    );
 }
 
 /** The stream section of one file. */
@@ -204,6 +228,7 @@ test("searches only the files the filter shows, and opens a collapsed file", asy
 });
 
 test("keeps the search over a reload and after the session ends", async ({ page }) => {
+  const readsQuiet = trackTestReads(page);
   await openTestReview(page);
   await page.keyboard.press("Control+f");
   await page.keyboard.type("threshold = 25");
@@ -214,7 +239,7 @@ test("keeps the search over a reload and after the session ends", async ({ page 
   await page.keyboard.press("Enter");
   await expectCurrentOnScreen(page, "src/app/main.ts");
 
-  await expect(page.getByTestId("load-progress")).toHaveCount(0);
+  await readsQuiet();
   await review!.endSession();
   await expect(page.getByTestId("session-ended")).toBeVisible();
   await page.getByTestId("find-input").fill("module 39");
