@@ -2969,6 +2969,89 @@ describe("UI components", () => {
     }
   });
 
+  test.each([
+    ["a new width wraps the rows above an open draft again", { draft: true, scrollBy: 0 }],
+    [
+      "the review scrolls in the frame that lays its rows out again",
+      { draft: false, scrollBy: 12 },
+    ],
+  ])("DiffPane never draws a blank review when %s", async (_case, { draft, scrollBy }) => {
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
+    const file = createTestDiffFile(
+      "wrapped-file",
+      "wrapped-file.ts",
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let narrow!: () => void;
+
+    function NarrowedDiffPane() {
+      const [width, setWidth] = useState(80);
+      narrow = () => setWidth(60);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: 20 })}
+          diffContentWidth={width - 2}
+          draftNote={
+            draft
+              ? {
+                  body: "a draft",
+                  fileId: file.id,
+                  filePath: file.path,
+                  hunkIndex: 0,
+                  id: "draft-1",
+                  kind: "create",
+                  line: 31,
+                  newRange: [31, 31],
+                  side: "new",
+                }
+              : null
+          }
+          scrollRef={scrollRef}
+          width={width}
+          wrapLines
+        />
+      );
+    }
+
+    const setup = await testRender(<NarrowedDiffPane />, { width: 100, height: 20 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const blankRows: number[] = [];
+
+    try {
+      await drawFrames(8);
+      await act(async () => scrollRef.current!.scrollTo(60));
+      await drawFrames(8);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        blankRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .slice(0, 20)
+            .filter((line) => line.trim() === "").length,
+        ),
+      );
+      await act(async () => {
+        if (scrollBy) scrollRef.current!.scrollTo(scrollRef.current!.scrollTop + scrollBy);
+        narrow();
+      });
+      await drawFrames(10);
+      expect(Math.max(...blankRows)).toBeLessThanOrEqual(2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
     const createFile = (id: string) =>
       createTestDiffFile(

@@ -1893,11 +1893,13 @@ export function DiffPane({
     renderViewportHeight * (wrapLines ? 3 : 2),
     rapidScrollOverscanRows,
   );
-  // These changes move or grow the viewport after the rows for it are planned, so the first frame
-  // already shows rows of the overscan. Keep it mounted then, like while scrolling.
+  // These changes move or grow the viewport after the rows for it are planned, and a scroll that is
+  // not reported yet has moved it already, so the first frame shows rows of the overscan. Keep it
+  // mounted then, like while scrolling.
   const viewportMoves =
     overscanAnchor !== null &&
-    (overscanAnchor.layout !== layout ||
+    (effectiveScrollTop !== renderScrollTop ||
+      overscanAnchor.layout !== layout ||
       overscanAnchor.paneHeight !== height ||
       (wrapLines && draftNoteId !== null && overscanAnchor.rowStyle !== rowStyle));
   const overscanSettled =
