@@ -169,6 +169,18 @@ test("keeps every state visible under forced colors", async ({ page }) => {
     expect(await styleOf(page.locator(mark).first(), "background-color")).not.toBe(canvas);
   }
 
+  // Pointing at a pressed button does not make it look off.
+  const pressed = page.getByTestId("toggle-sidebar");
+  const pressedColor = await styleOf(pressed, "background-color");
+  expect(pressedColor).not.toBe(canvas);
+  await pressed.hover();
+  expect(await styleOf(pressed, "background-color")).toBe(pressedColor);
+
+  // The tree draws its selected row inside its own shadow root.
+  await page.locator(".sidebar-mode").getByRole("radio", { name: /tree/i }).click();
+  const selectedRow = page.locator('[data-type="item"][data-item-selected="true"]');
+  expect(await styleOf(selectedRow, "background-color", "::after")).toBe(pressedColor);
+
   await openTestViewMenu(page);
   const on = page.locator('.menu-row[aria-checked="true"] .menu-switch').first();
   const off = page.locator('.menu-row[aria-checked="false"] .menu-switch').first();

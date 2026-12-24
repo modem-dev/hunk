@@ -3174,7 +3174,8 @@ body {
   .segmented button[aria-checked="true"],
   .segmented.icon-segmented button[aria-checked="true"],
   .tool-button[aria-pressed="true"],
-  .toolbar .tool-button[aria-pressed="true"] {
+  .toolbar .tool-button[aria-pressed="true"],
+  .toolbar .tool-button[aria-pressed="true"]:hover:not(:disabled) {
     color: HighlightText;
     background: Highlight;
   }
