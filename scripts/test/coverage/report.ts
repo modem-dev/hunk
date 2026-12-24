@@ -69,6 +69,8 @@ export async function findExecutableLines(modulePath: string) {
     entrypoints: [modulePath],
     target: "bun",
     sourcemap: "external",
+    // An unused private function is still untested code, so it must stay in the map.
+    treeShaking: false,
     // Imports stay unresolved: only this module's own statements are of interest.
     plugins: [
       {

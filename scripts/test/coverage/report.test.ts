@@ -68,8 +68,8 @@ describe("measured sources", () => {
 });
 
 describe("executable lines", () => {
-  test("counts code the module never calls but not types, comments, or closing lines", async () => {
-    const root = createTestRepository({ "module.ts": `${MODULE}export { unused };\n` });
+  test("counts unused private code but not types, comments, or closing lines", async () => {
+    const root = createTestRepository({ "module.ts": MODULE });
     const lines = await findExecutableLines(path.join(root, "module.ts"));
     expect(lines).toContain(5);
     expect(lines).toContain(8);
