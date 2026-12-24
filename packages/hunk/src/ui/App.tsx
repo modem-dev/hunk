@@ -117,8 +117,8 @@ import {
   isBundledExtensionId,
 } from "./lib/sessionRegistrations";
 import type { CurrentLineAlignment } from "./lib/hunkScroll";
-import type { LineCursor } from "./lib/lineCursors";
-import type { ReviewVerticalStop } from "./lib/reviewVerticalStops";
+import { EMPTY_LINE_CURSORS } from "./lib/lineCursors";
+import { EMPTY_REVIEW_VERTICAL_STOPS } from "./lib/reviewVerticalStops";
 import { useFilePresentationController } from "./fileViews/useFilePresentationController";
 import { useFilePresentationRendering } from "./fileViews/useFilePresentationRendering";
 import { mergeLineHighlightMaps } from "./highlights/merge";
@@ -259,8 +259,8 @@ export function App({
   // App computes layout geometry below this hook call, so the controller reads
   // the current values through a ref instead of a render-time parameter.
   const noteGeometryRef = useRef<AgentNoteGeometrySnapshot | null>(null);
-  const [lineCursors, setLineCursors] = useState<LineCursor[]>([]);
-  const [reviewVerticalStops, setReviewVerticalStops] = useState<ReviewVerticalStop[]>([]);
+  const [lineCursors, setLineCursors] = useState(EMPTY_LINE_CURSORS);
+  const [reviewVerticalStops, setReviewVerticalStops] = useState(EMPTY_REVIEW_VERTICAL_STOPS);
   const getReviewGeneration = useCallback(
     () => reviewProducer?.getPositionedReviewState()?.generation ?? null,
     [reviewProducer],

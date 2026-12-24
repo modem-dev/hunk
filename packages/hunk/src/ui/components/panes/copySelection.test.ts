@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseDiffFromFile } from "@pierre/diffs";
+import { TEST_SECTION_IDENTITIES } from "../../../../../../test/helpers/file-section-helpers";
 import type { DiffFile } from "../../../core/changeset/model";
 import { resolveTheme } from "../../themes";
 import {
@@ -122,7 +123,7 @@ describe("selectionInvalidationIdentity", () => {
     showLineNumbers: true,
     showHunkHeaders: true,
     fileIdentities: ["file:key:content-a"],
-    rowIdentities: ["row:a:1"],
+    rowLayoutIdentities: ["row:a:1"],
   };
 
   test("changes for semantic content and height-only resize facts", () => {
@@ -407,13 +408,14 @@ describe("findLineCursorForClick", () => {
     const file = createDiffFile();
     const { fileSectionLayouts, sectionGeometry } = buildContext("split", 120, file);
     const cursors = buildLineCursors([file], sectionGeometry);
-    const oldCursor = cursors.find(
+    const fileCursors = cursors.inFile(file.id);
+    const oldCursor = fileCursors.find(
       (cursor) => cursor.target.side === "old" && cursor.target.line === 1,
     );
-    const newCursor = cursors.find(
+    const newCursor = fileCursors.find(
       (cursor) => cursor.target.side === "new" && cursor.target.line === 1,
     );
-    const contextCursor = cursors.find((cursor) => cursor.target.line === 2);
+    const contextCursor = fileCursors.find((cursor) => cursor.target.line === 2);
     expect(oldCursor).toBeDefined();
     expect(newCursor).toBeDefined();
     expect(contextCursor).toBeDefined();
@@ -464,9 +466,9 @@ describe("findLineCursorForClick", () => {
     const file = createDiffFile();
     const { fileSectionLayouts, sectionGeometry } = buildContext("unified", 120, file);
     const cursors = buildLineCursors([file], sectionGeometry);
-    const cursor = cursors.find(
-      (candidate) => candidate.target.side === "new" && candidate.target.line === 1,
-    )!;
+    const cursor = cursors
+      .inFile(file.id)
+      .find((candidate) => candidate.target.side === "new" && candidate.target.line === 1)!;
     const section = fileSectionLayouts[0]!;
     const bounds = sectionGeometry[0]!.rowBoundsByStableKey.get(cursor.stableKey)!;
 
@@ -650,7 +652,7 @@ describe("projectCommentSelection", () => {
     });
     const section = fileSectionLayouts[0]!;
     const geometry = sectionGeometry[0]!;
-    const cursors = buildLineCursors([file], sectionGeometry).filter(
+    const cursors = [...buildLineCursors([file], sectionGeometry)].filter(
       (cursor) => cursor.target.side === "new",
     );
     const boundsForLine = (line: number) => {
@@ -696,7 +698,7 @@ describe("projectCommentSelection", () => {
     const { fileSectionLayouts, sectionGeometry } = buildContext("unified", 120, file);
     const section = fileSectionLayouts[0]!;
     const geometry = sectionGeometry[0]!;
-    const cursors = buildLineCursors([file], sectionGeometry);
+    const cursors = [...buildLineCursors([file], sectionGeometry)];
     const rows = (cursor: (typeof cursors)[number]) => {
       const bounds = geometry.rowBounds.find(
         (candidate) =>
@@ -844,6 +846,7 @@ describe("projectCommentSelection presentation crossings", () => {
     height: 1,
   }));
   const geometry: DiffSectionGeometry = {
+    ...TEST_SECTION_IDENTITIES,
     bodyHeight: 5,
     hunkAnchorRows: new Map(),
     hunkBounds: new Map(),
@@ -1546,6 +1549,7 @@ describe("buildCopySelectedRowKeys", () => {
     ];
     const sectionGeometry = [
       {
+        ...TEST_SECTION_IDENTITIES,
         bodyHeight: 20,
         hunkAnchorRows: new Map(),
         hunkBounds: new Map(),

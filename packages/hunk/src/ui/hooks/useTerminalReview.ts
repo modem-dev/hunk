@@ -88,13 +88,17 @@ import {
   lineCursorAt,
   resolveLineCursor,
   type LineCursor,
+  type LineCursorList,
 } from "../lib/lineCursors";
 import {
   EMPTY_REVIEW_VERTICAL_STOPS,
   findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
   findNextReviewVerticalStop,
+  findReviewNoteStop,
+  retainReviewNoteStops,
   type ReviewVerticalStop,
+  type ReviewVerticalStops,
 } from "../lib/reviewVerticalStops";
 import { agentNoteMarkupWidth } from "../lib/agentNoteGeometry";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
@@ -312,9 +316,9 @@ export function useTerminalReview({
    * Navigable lines in rendered order, published by the pane that measures the review stream.
    * Headless callers get none, which leaves `j` and `k` scrolling the viewport.
    */
-  lineCursors?: LineCursor[];
+  lineCursors?: LineCursorList;
   /** Mixed rendered line and semantic-note stops used by vertical keyboard movement. */
-  reviewVerticalStops?: ReviewVerticalStop[];
+  reviewVerticalStops?: ReviewVerticalStops;
   /**
    * Identity of the review's input as a whole.
    *
@@ -709,16 +713,14 @@ export function useTerminalReview({
     const pending = pendingLineCursorRef.current;
     if (pending?.kind === "reveal") {
       const alreadyStopped = new Set(
-        previousCursors
-          .filter((cursor) => cursor.fileId === pending.fileId)
-          .map((cursor) => cursor.stableKey),
+        previousCursors.inFile(pending.fileId).map((cursor) => cursor.stableKey),
       );
-      const firstRevealed = lineCursors.find(
-        (cursor) =>
-          cursor.fileId === pending.fileId &&
-          cursor.expandedGapKey === pending.gapKey &&
-          !alreadyStopped.has(cursor.stableKey),
-      );
+      const firstRevealed = lineCursors
+        .inFile(pending.fileId)
+        .find(
+          (cursor) =>
+            cursor.expandedGapKey === pending.gapKey && !alreadyStopped.has(cursor.stableKey),
+        );
       if (firstRevealed) {
         pendingLineCursorRef.current = null;
         revealLineCursor(firstRevealed);
@@ -785,27 +787,21 @@ export function useTerminalReview({
 
   /** Retire deleted note stops before the renderer publishes the next measurement. */
   const pruneDeletedReviewVerticalStops = useCallback(() => {
-    const stops = reviewVerticalStopsRef.current;
     const { liveNotes, userNotes } = store.getSnapshot();
     const remainingIds = new Set<string>();
     for (const { note } of liveNotes) remainingIds.add(note.id);
     for (const { note } of userNotes) remainingIds.add(note.id);
-    const isSurvivingStop = (stop: ReviewVerticalStop) =>
-      stop.kind === "line" || remainingIds.has(stop.noteId);
-    if (!stops.every(isSurvivingStop)) {
-      reviewVerticalStopsRef.current = stops.filter(isSurvivingStop);
-    }
+    reviewVerticalStopsRef.current = retainReviewNoteStops(
+      reviewVerticalStopsRef.current,
+      (noteId) => remainingIds.has(noteId),
+    );
   }, [store]);
 
   /** Read the exact rendered stop that currently owns keyboard focus. */
   const currentReviewVerticalStop = useCallback((): ReviewVerticalStop | null => {
     const activeNoteId = selectActiveStoredReviewNote(store.getSnapshot())?.note.id;
     if (activeNoteId) {
-      return (
-        reviewVerticalStopsRef.current.find(
-          (stop) => stop.kind === "note" && stop.noteId === activeNoteId,
-        ) ?? null
-      );
+      return findReviewNoteStop(reviewVerticalStopsRef.current, activeNoteId) ?? null;
     }
     return lineCursorRef.current ? { kind: "line", cursor: lineCursorRef.current } : null;
   }, [store]);

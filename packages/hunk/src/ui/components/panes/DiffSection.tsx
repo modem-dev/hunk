@@ -168,9 +168,12 @@ function DiffSectionComponent({
               hunkSpans: file.metadata.hunks,
               lineNumberDigits: 1,
               plannedRows: [],
+              lineStopIdentity: "",
+              noteStopIdentity: "",
               rowBounds: [],
               rowBoundsByKey: new Map(),
               rowBoundsByStableKey: new Map(),
+              rowLayoutIdentity: "",
             }
           }
           cursorHighlight={cursorHighlight}
