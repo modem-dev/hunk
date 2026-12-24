@@ -537,6 +537,38 @@ describe("GitVcsAdapter", () => {
     }
   });
 
+  test("accepts a stash number wherever Git does", async () => {
+    const repo = createTempRepo("hunk-git-adapter-stash-number-");
+    writeFileSync(join(repo, "file.txt"), "one\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    for (const content of ["older\n", "newer\n"]) {
+      writeFileSync(join(repo, "file.txt"), content);
+      git(repo, "stash", "push", "-m", content.trim());
+    }
+
+    const file = { path: "file.txt", changeType: "change", isUntracked: false } as const;
+    for (const [ref, content] of [
+      ["0", "newer\n"],
+      ["1", "older\n"],
+      ["stash@{1}", "older\n"],
+    ] as const) {
+      const result = await gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref, options: {} },
+        { cwd: repo },
+      );
+      expect(result.patchText).toContain(`+${content}`);
+      expect(await result.readFileSource?.({ ...file, side: "old" })).toBe("one\n");
+      expect(await result.readFileSource?.({ ...file, side: "new" })).toBe(content);
+    }
+    await expect(
+      gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref: "2", options: {} },
+        { cwd: repo },
+      ),
+    ).rejects.toThrow("could not resolve stash entry `2`");
+  });
+
   test("keeps stash reflogs observable for ordinal selectors", () => {
     const repo = createTempRepo("hunk-git-adapter-stash-plan-");
     const plan = GitVcsAdapter.operations["stash-show"]!.watchPlan!(

@@ -17,6 +17,7 @@ import {
   resolveGitMetadata,
   resolveGitRepoRootAsync,
   resolveGitSubmoduleLogAsync,
+  resolveGitStashRevision,
   runGitTextAsync,
   shouldSkipLargeTrackedDiff,
   type GitBackedInput,
@@ -568,7 +569,7 @@ export function createGitVcsAdapter({
           const { revisionId: _revisionId, ...sourceCapability } =
             await createGitRevisionSourceCapabilityAsync(
               input,
-              input.ref ?? "stash@{0}",
+              resolveGitStashRevision(input.ref),
               repoRoot,
               gitExecutable,
               signal,

@@ -336,6 +336,11 @@ export function buildGitStashShowArgs(
   return withNormalizedDiffPrefixes(withGitMovedLineColorConfig(args, colorMoved));
 }
 
+/** Name the commit behind one stash entry, reading a bare number as Git's own stash commands do. */
+export function resolveGitStashRevision(ref = "0") {
+  return /^\d+$/.test(ref) ? `stash@{${ref}}` : ref;
+}
+
 function formatGitCommandLabel(input: GitBackedInput) {
   switch (input.kind) {
     case "vcs": {
