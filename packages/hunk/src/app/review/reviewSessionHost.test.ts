@@ -574,6 +574,49 @@ describe("ReviewSessionHost dismissed sidecar notes", () => {
     expect(exportedTestBodies(host)).toEqual(["First, reworded", "Second"]);
   });
 
+  /** Build a reload whose first file carries id-less notes on one line, worded as given. */
+  function createTestSameLineFiles(...summaries: string[]) {
+    return [
+      createTestNumberedFile({
+        agent: {
+          path: "alpha.ts",
+          annotations: summaries.map((summary) => ({
+            newRange: [8, 8] as [number, number],
+            summary,
+          })),
+        },
+      }),
+      createTestTwoHunkFile(),
+    ];
+  }
+
+  test("never hide an identical note the reviewer did not dismiss", () => {
+    const host = createTestHost(createTestSameLineFiles("Same", "Same"));
+    host.dismissNote(host.getSnapshot().sidecarNotes![0]!.id);
+    expect(exportedTestBodies(host)).toEqual(["Same"]);
+
+    // An unchanged sidecar keeps the dismissal; rewording the dismissed note ends it.
+    host.replaceFiles(createTestSameLineFiles("Same", "Same"));
+    expect(exportedTestBodies(host)).toEqual(["Same"]);
+    host.replaceFiles(createTestSameLineFiles("Reworded", "Same"));
+    expect(exportedTestBodies(host)).toEqual(["Reworded", "Same"]);
+
+    // The old list coming back holds the untouched note first now, so nothing is hidden.
+    host.replaceFiles(createTestSameLineFiles("Same", "Same"));
+    expect(exportedTestBodies(host)).toEqual(["Same", "Same"]);
+  });
+
+  test("end a dismissal once an identical note joins it", () => {
+    const host = createTestHost(createTestSameLineFiles("Same"));
+    host.dismissNote(host.getSnapshot().sidecarNotes![0]!.id);
+
+    host.replaceFiles(createTestSameLineFiles("Same", "Same"));
+    expect(exportedTestBodies(host)).toEqual(["Same", "Same"]);
+
+    host.replaceFiles(createTestSameLineFiles("Reworded", "Same"));
+    expect(exportedTestBodies(host)).toEqual(["Reworded", "Same"]);
+  });
+
   test("keep the ids session exports gave the notes after them", () => {
     const host = createTestHost(createTestAnnotatedFiles());
     const before = host.getReviewNoteSummaries()[1]!.noteId;

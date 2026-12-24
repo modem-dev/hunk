@@ -87,29 +87,72 @@ function annotationText(value: unknown) {
  * Sidecar notes carry an optional id and never enter the note store, so a dismissal needs an
  * address a reload reproduces. The producer's id places the note when there is one, and its
  * lines place it otherwise; its text is always part of the name, so a reworded note is a new
- * note. Notes one file repeats exactly are told apart by order.
+ * note.
+ *
+ * Only position tells exact repeats apart, and any edit to the file's notes can shift it onto a
+ * different repeat. A repeat's id therefore also names the whole list it was counted in: once
+ * that list changes, a dismissed repeat is shown again rather than another one hidden for it.
  */
 export function reviewSidecarNoteIds(
   fileKey: string,
   annotations: readonly AgentAnnotation[],
 ): string[] {
-  const occurrences = new Map<string, number>();
-  return annotations.map((annotation) => {
+  const contentIds = annotations.map((annotation) => {
     const place = annotation.id
       ? ["id", annotationText(annotation.id)]
       : ["lines", annotationText(annotation.oldRange), annotationText(annotation.newRange)];
-    const digest = reviewContentDigest([
+    return `sidecar:${reviewContentDigest([
       fileKey,
       ...place,
       annotationText(annotation.title),
       annotationText(annotation.summary),
       annotationText(annotation.rationale),
       annotationText(annotation.markup),
-    ]);
-    const occurrence = (occurrences.get(digest) ?? 0) + 1;
-    occurrences.set(digest, occurrence);
-    return occurrence === 1 ? `sidecar:${digest}` : `sidecar:${digest}:${occurrence}`;
+    ])}`;
   });
+  if (new Set(contentIds).size === contentIds.length) {
+    return contentIds;
+  }
+
+  const totals = new Map<string, number>();
+  for (const contentId of contentIds) {
+    totals.set(contentId, (totals.get(contentId) ?? 0) + 1);
+  }
+  // Repeats that share a producer id can sit on different lines, so the list includes them.
+  const listDigest = reviewContentDigest(
+    annotations.flatMap((annotation, index) => [
+      contentIds[index]!,
+      annotationText(annotation.oldRange),
+      annotationText(annotation.newRange),
+    ]),
+  );
+  return contentIds.map((contentId, index) =>
+    totals.get(contentId) === 1 ? contentId : `${contentId}:${listDigest}:${index}`,
+  );
+}
+
+/** Read the part of a sidecar note id that exact repeats share. */
+function sidecarContentId(noteId: string) {
+  return noteId.split(":", 2).join(":");
+}
+
+/**
+ * Drops dismissals that no longer name one certain note, or returns the same list.
+ *
+ * When a dismissed note's text is still loaded but its id is not, the note gained, lost, or was
+ * recounted among exact repeats. Keeping the id would hide whichever repeat next takes it. An id
+ * whose text is absent altogether stays, so a note that is briefly missing returns dismissed.
+ */
+export function retainCertainDismissals(
+  dismissedNoteIds: readonly string[],
+  sidecarNotes: readonly Pick<ReviewSidecarNote, "id">[],
+): readonly string[] {
+  const loaded = new Set(sidecarNotes.map((note) => note.id));
+  const loadedContent = new Set(sidecarNotes.map((note) => sidecarContentId(note.id)));
+  const retained = dismissedNoteIds.filter(
+    (noteId) => loaded.has(noteId) || !loadedContent.has(sidecarContentId(noteId)),
+  );
+  return retained.length === dismissedNoteIds.length ? dismissedNoteIds : retained;
 }
 
 /** Describe every sidecar annotation of a review as the notes its state can address. */

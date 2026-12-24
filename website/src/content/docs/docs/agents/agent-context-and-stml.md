@@ -16,7 +16,7 @@ Use `--agent-context -` to read the sidecar from stdin. With `--watch`, Hunk als
 
 Sidecar annotations are agent notes, so they start hidden. Press `a` to show them, or launch with `--agent-notes`.
 
-To put away an annotation you have dealt with, select its card (click it, or step onto it with `j` / `k`) and press `D`. It stays hidden for the rest of the review, across reloads, until its text changes. **Agent → Restore dismissed note** brings back the last one you dismissed. Hunk never edits the sidecar file, so a new launch shows every annotation again; `hunk resume` keeps your dismissals.
+To put away an annotation you have dealt with, select its card (click it, or step onto it with `j` / `k`) and press `D`. It stays hidden for the rest of the review, across reloads, until its text changes. If the same file repeats a note exactly (same place, same text), dismissing one copy lasts only until that file's notes change, so Hunk never hides the other copy by mistake. **Agent → Restore dismissed note** brings back the last one you dismissed. Hunk never edits the sidecar file, so a new launch shows every annotation again; `hunk resume` keeps your dismissals.
 
 ## Sidecar format
 

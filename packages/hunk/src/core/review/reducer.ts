@@ -7,6 +7,7 @@
  */
 import type { ReviewAction } from "./actions";
 import { resolveReviewNoteAnchor, reviewGapOwnerHunkIndex, reviewLineAnchor } from "./anchors";
+import { retainCertainDismissals } from "./annotations";
 import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geometry";
 import { clamp } from "./navigation";
 import {
@@ -214,6 +215,14 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         userNotes,
         ...(viewedFiles ? { viewedFiles } : {}),
         ...(action.sidecarNotes ? { sidecarNotes: action.sidecarNotes } : {}),
+        ...(action.sidecarNotes && state.dismissedNoteIds
+          ? {
+              dismissedNoteIds: retainCertainDismissals(
+                state.dismissedNoteIds,
+                action.sidecarNotes,
+              ),
+            }
+          : {}),
       };
     }
     case "selection/select": {
@@ -311,11 +320,13 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       if (current.includes(action.noteId) === action.dismissed) {
         return state;
       }
+      // A resumed review replays saved dismissals, which its sidecar may have outdated.
+      const dismissedNoteIds = action.dismissed
+        ? retainCertainDismissals([...current, action.noteId], state.sidecarNotes ?? [])
+        : current.filter((noteId) => noteId !== action.noteId);
       return {
         ...state,
-        dismissedNoteIds: action.dismissed
-          ? [...current, action.noteId]
-          : current.filter((noteId) => noteId !== action.noteId),
+        dismissedNoteIds,
         activeNoteId:
           action.dismissed && state.activeNoteId === action.noteId ? null : state.activeNoteId,
       };

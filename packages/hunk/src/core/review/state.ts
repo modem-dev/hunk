@@ -245,8 +245,9 @@ export interface ReviewState {
   /** Notes loaded with the changeset; absent on surfaces that receive notes another way. */
   sidecarNotes?: readonly ReviewSidecarNote[];
   /**
-   * Sidecar notes the reviewer dismissed, oldest first. A reload keeps every id, so a note
-   * that is briefly missing stays dismissed when it returns. Absent until the first dismissal.
+   * Sidecar notes the reviewer dismissed, oldest first. A reload keeps an id whose note is
+   * briefly missing, so it stays dismissed when it returns, and drops one that exact repeats
+   * made ambiguous (`retainCertainDismissals`). Absent until the first dismissal.
    */
   dismissedNoteIds?: readonly string[];
 }

@@ -37,10 +37,36 @@ describe("reviewSidecarNoteIds", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test("tells exact repeats apart by order", () => {
-    const [first, second] = reviewSidecarNoteIds("alpha", [NOTE, { ...NOTE }]);
+  test("tells exact repeats apart only while the file's notes stay the same", () => {
+    const other = { ...NOTE, summary: "Other" };
+    const repeats = reviewSidecarNoteIds("alpha", [NOTE, NOTE, other]);
 
-    expect(first).toBe(testNoteId(NOTE));
-    expect(second).toBe(`${first}:2`);
+    expect(new Set(repeats).size).toBe(3);
+    expect(reviewSidecarNoteIds("alpha", [{ ...NOTE }, { ...NOTE }, { ...other }])).toEqual(
+      repeats,
+    );
+    // A note that is not repeated keeps the id it has on its own.
+    expect(repeats[2]).toBe(testNoteId(other));
+
+    for (const edited of [
+      [NOTE],
+      [other, NOTE],
+      [other, NOTE, NOTE],
+      [NOTE, NOTE, NOTE],
+      [NOTE, NOTE, { ...other, summary: "Other, reworded" }],
+    ]) {
+      const ids = reviewSidecarNoteIds("alpha", edited);
+      expect(ids.filter((id) => repeats.slice(0, 2).includes(id))).toEqual([]);
+    }
+  });
+
+  test("does not match repeats that share a producer id after they trade lines", () => {
+    const near = { ...NOTE, id: "n1" };
+    const far = { ...near, newRange: [20, 20] as [number, number] };
+    const before = reviewSidecarNoteIds("alpha", [near, far]);
+
+    expect(reviewSidecarNoteIds("alpha", [far, near]).some((id) => before.includes(id))).toBe(
+      false,
+    );
   });
 });
