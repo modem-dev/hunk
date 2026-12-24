@@ -421,7 +421,9 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
 test("keeps focus order sane and the open theme menu accessible", async ({ page }) => {
   await openTestReview(page);
 
-  // Toolbar first, then the sidebar, then the stream.
+  // The skip link first, then the toolbar, the sidebar, and the stream.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to review" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("toggle-sidebar")).toBeFocused();
   const order: string[] = [];
