@@ -126,6 +126,7 @@ export function buildReviewPresentationDefaults(
   return {
     title: bootstrap.changeset.title,
     sourceLabel: bootstrap.changeset.sourceLabel,
+    ...(bootstrap.review ? { review: bootstrap.review } : {}),
     theme: themeDefaults(
       theme,
       themeFollowsTerminalMode(bootstrap.initialTheme, bootstrap.customThemes ?? []),

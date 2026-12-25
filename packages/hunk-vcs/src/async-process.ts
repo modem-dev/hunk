@@ -97,6 +97,12 @@ function readSpoolFile(fd: number) {
   return output.subarray(0, length);
 }
 
+export class CommandOutputLimitError extends Error {
+  constructor(maxBytes: number) {
+    super(`Command exceeded ${maxBytes} output bytes.`);
+  }
+}
+
 export interface AsyncCommandResult {
   stdout: string;
   stderr: string;
@@ -236,7 +242,7 @@ export async function runAbortableCommand(
         if (done) break;
         outputBytes += value.byteLength;
         if (maxOutputBytes !== undefined && outputBytes > maxOutputBytes) {
-          failure ??= new Error(`Command exceeded ${maxOutputBytes} output bytes.`);
+          failure ??= new CommandOutputLimitError(maxOutputBytes);
           abort();
         }
         if (!failure) chunks.push(value);

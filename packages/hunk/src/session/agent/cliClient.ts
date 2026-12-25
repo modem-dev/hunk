@@ -508,10 +508,10 @@ export function formatReviewOutput(review: SessionReview) {
     `Agent notes visible: ${review.showAgentNotes ? "yes" : "no"}`,
     `Live comments: ${review.liveCommentCount}`,
     `Review notes: ${review.reviewNoteCount ?? review.reviewNotes?.length ?? 0}`,
-    ...(review.reviewNotes
+    ...((review.reviewNotes?.length ?? 0) > 0
       ? [
           "Notes:",
-          ...review.reviewNotes.map(
+          ...review.reviewNotes!.map(
             (note) =>
               `  - ${sanitizeTerminalText(note.noteId)} [${note.source}] ${formatSessionPath(note.filePath)}: ${sanitizeTerminalText(note.body)}`,
           ),
@@ -523,6 +523,7 @@ export function formatReviewOutput(review: SessionReview) {
       ...file.hunks.map(
         (hunk) => `      hunk ${hunk.index + 1}: ${sanitizeTerminalText(hunk.header)}`,
       ),
+      ...(file.patch === undefined ? [] : ["      patch:", sanitizeTerminalText(file.patch)]),
     ]),
     "",
   ].join("\n");
