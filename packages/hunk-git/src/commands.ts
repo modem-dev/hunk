@@ -851,10 +851,43 @@ export interface GitMetadata {
   commonDir: string;
 }
 
-/** Resolve repository, per-worktree, and shared Git metadata directories. */
+/**
+ * Resolve repository, per-worktree, and shared Git metadata directories.
+ *
+ * Watch mode asks after every reload and blocks the UI while it waits, so one process answers all
+ * three. Git before 2.31 echoes `--path-format` back instead of applying it, and a path can hold a
+ * newline; any answer that is not three absolute paths is asked again one directory at a time.
+ */
 export function resolveGitMetadata(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
+): GitMetadata {
+  const combined = runGitText({
+    input,
+    args: [
+      "rev-parse",
+      "--show-toplevel",
+      "--absolute-git-dir",
+      "--path-format=absolute",
+      "--git-common-dir",
+    ],
+    ...options,
+  });
+  const directories = combined.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (directories.length === 3 && directories.every((directory) => isAbsolute(directory))) {
+    const [repoRoot, gitDir, commonDir] = directories.map((directory) =>
+      normalizePathForOS(directory),
+    ) as [string, string, string];
+    return { repoRoot, gitDir, commonDir };
+  }
+
+  return resolveGitMetadataSeparately(input, options);
+}
+
+/** Resolve each metadata directory with its own Git process, for any Git and any path. */
+function resolveGitMetadataSeparately(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args">,
 ): GitMetadata {
   const cwd = options.cwd ?? process.cwd();
   const repoRoot = resolveGitRepoRoot(input, options);
