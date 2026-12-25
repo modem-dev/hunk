@@ -303,6 +303,42 @@ function lastCursorWithin(
   return cursors.first();
 }
 
+/**
+ * Find the line a jump of `rows` rendered rows lands on: the nearest one at least that far away,
+ * or the last one before the end of the stream.
+ *
+ * Wrapped lines, note cards, and headers all count by the rows they draw. Returns null when no line
+ * lies that way, or when reaching the next one would pass over more than `maxGap` further rows that
+ * the reviewer has not seen, so the caller can scroll through them instead.
+ */
+export function findLineCursorByRows({
+  boundsOf,
+  cursors,
+  fromTop,
+  maxGap,
+  rows,
+  sectionBoundsOf,
+}: {
+  boundsOf: LineCursorBoundsLookup;
+  cursors: LineCursorList;
+  fromTop: number;
+  maxGap: number;
+  rows: number;
+  sectionBoundsOf: FileSectionBoundsLookup;
+}): LineCursor | null {
+  const targetTop = fromTop + rows;
+  const cursor =
+    rows > 0
+      ? firstCursorFrom(cursors, boundsOf, sectionBoundsOf, targetTop)
+      : lastCursorWithin(cursors, boundsOf, sectionBoundsOf, targetTop + 1);
+  const bounds = cursor && boundsOf(cursor);
+  if (!bounds) return null;
+
+  if (rows > 0 ? bounds.top <= fromTop : bounds.top >= fromTop) return null;
+  const farRow = rows > 0 ? bounds.top + bounds.height - 1 : bounds.top;
+  return Math.abs(farRow - fromTop) <= Math.abs(rows) + maxGap ? cursor : null;
+}
+
 /** Keep the current line inside the viewport after the reviewer scrolls past it. */
 export function clampLineCursorToViewport({
   boundsOf,

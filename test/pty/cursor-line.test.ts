@@ -518,6 +518,91 @@ describe("PTY current line", () => {
     }
   });
 
+  test("g, G, u, and d move the current line and the view follows", async () => {
+    // Two 60-line files, every line changed, so each source line is one rendered split row.
+    const lines = (name: string, value: number) =>
+      Array.from({ length: 60 }, (_, index) => `const ${name}${index + 1} = ${value};\n`).join("");
+    const fixture = harness.createGitRepoFixture(
+      ["alpha", "omega"].map((name) => ({
+        path: `${name}.ts`,
+        before: lines(name, 1),
+        after: lines(name, 2),
+      })),
+    );
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split", "--extension", CURRENT_LINE_LENS_EXTENSION],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 26,
+    });
+
+    /** Read which source line is current and where the review stream shows it. */
+    const readCurrentLine = async () => {
+      const [stream = "", lens = ""] = (await session.text({ immediate: true })).split(
+        "Current line",
+      );
+      const name = /(?:alpha|omega)\d+/.exec(lens)?.[0] ?? "";
+      const rows = stream.split("\n").filter((line) => /const \w+\d+ = /.test(line));
+      return { name, row: rows.findIndex((line) => line.includes(`const ${name} =`)), rows };
+    };
+    /** Press one key and read the current line after the view settles. */
+    const press = async (key: "g" | "u" | "d" | "G") => {
+      await session.press(key === "G" ? ["shift", "g"] : key);
+      // Let the marker follow the view too, which is what used to drag it to the edge.
+      await session.waitIdle({ timeout: 400 });
+      return readCurrentLine();
+    };
+
+    try {
+      await session.waitForText(/Current line · old above/, { timeout: 15_000 });
+      await session.waitIdle({ timeout: 300 });
+      expect(await readCurrentLine()).toMatchObject({ name: "alpha1", row: 0 });
+
+      // Half pages keep context on both sides of the line.
+      const visited = ["alpha1"];
+      for (let count = 0; count < 4; count += 1) {
+        const current = await press("d");
+        expect(current.row).toBeGreaterThan(2);
+        expect(current.row).toBeLessThan(current.rows.length - 3);
+        visited.push(current.name);
+      }
+      const numbers = visited.map((name) => Number(name.slice("alpha".length)));
+      const steps = numbers.slice(1).map((number, index) => number - numbers[index]!);
+      expect(new Set(steps)).toEqual(new Set([steps[0]!]));
+      expect(steps[0]).toBeGreaterThan(5);
+
+      // Reversing returns to every line in turn.
+      for (const name of visited.slice(0, -1).reverse()) {
+        expect((await press("u")).name).toBe(name);
+      }
+
+      const bottom = await press("G");
+      expect(bottom.name).toBe("omega60");
+      expect(bottom.row).toBe(bottom.rows.length - 1);
+
+      // Already at the end: neither key moves anything, and `u` still goes up by half a page.
+      expect(await press("d")).toEqual(bottom);
+      expect(await press("G")).toEqual(bottom);
+      expect((await press("u")).name).toBe(`omega${60 - steps[0]!}`);
+
+      // The view already shows the end here, so only the line has to move.
+      expect(await press("G")).toEqual(bottom);
+
+      const top = await press("g");
+      expect(top).toMatchObject({ name: "alpha1", row: 0 });
+      expect(await press("u")).toEqual(top);
+
+      // Page keys still scroll first and leave the line at the edge they pushed it to.
+      await session.press("space");
+      await session.waitIdle({ timeout: 400 });
+      const paged = await readCurrentLine();
+      expect(paged.name).not.toBe("alpha1");
+      expect(paged.row).toBe(0);
+    } finally {
+      session.close();
+    }
+  });
+
   test("a note anchors at the current line instead of the top of the hunk", async () => {
     const fixture = harness.createPinnedHeaderRepoFixture();
     const session = await harness.launchHunk({

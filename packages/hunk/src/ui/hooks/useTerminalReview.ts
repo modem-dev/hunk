@@ -99,6 +99,7 @@ import {
   findNextReviewVerticalStop,
   findReviewNoteStop,
   retainReviewNoteStops,
+  type LineByRowsLookup,
   type ReviewVerticalStop,
   type ReviewVerticalStops,
 } from "../lib/reviewVerticalStops";
@@ -217,6 +218,8 @@ export interface TerminalReview {
   /** Adopt the hunk a viewport settled on, without asking any viewport to move. */
   anchorSelection: (fileId: string, hunkIndex: number) => void;
   moveLineCursor: (delta: number) => void;
+  moveLineCursorByRows: (rows: number, findLine: LineByRowsLookup) => boolean;
+  moveLineCursorToEdge: (edge: "top" | "bottom") => void;
   /** Select a visible semantic note without moving the viewport. */
   activateNote: (noteId: string) => void;
   /** Step only between semantic note cards in their rendered order. */
@@ -884,6 +887,45 @@ export function useTerminalReview({
     [currentReviewVerticalStop, focusReviewNoteStop, revealLineCursor],
   );
 
+  // Lines left by consecutive row jumps, so reversing direction returns to each of them exactly
+  // even where notes, wrapping, or the end of the stream made the steps uneven.
+  const rowJumpTrailRef = useRef<{ at: LineCursor; from: LineCursor; rows: number }[]>([]);
+
+  /** Jump a number of rendered rows, reporting false when the caller should scroll instead. */
+  const moveLineCursorByRows = useCallback(
+    (rows: number, findLine: LineByRowsLookup) => {
+      const from = currentReviewVerticalStop();
+      if (!from) return false;
+
+      const trail = rowJumpTrailRef.current;
+      const last = trail.at(-1);
+      // Any other movement ends the trail.
+      if (last && last.at !== lineCursorRef.current) trail.length = 0;
+      else if (last?.rows === -rows && hasLineCursor(lineCursorsRef.current, last.from)) {
+        trail.pop();
+        revealLineCursor(last.from);
+        return true;
+      }
+
+      const next = findLine(from, rows);
+      if (!next) return false;
+      if (from.kind === "line") trail.push({ at: next, from: from.cursor, rows });
+      revealLineCursor(next);
+      return true;
+    },
+    [currentReviewVerticalStop, revealLineCursor],
+  );
+
+  /** Make the first or last line current; the caller owns moving the view to that edge. */
+  const moveLineCursorToEdge = useCallback(
+    (edge: "top" | "bottom") => {
+      const cursors = lineCursorsRef.current;
+      const cursor = edge === "top" ? cursors.first() : cursors.last();
+      if (cursor) anchorLineCursor(cursor);
+    },
+    [anchorLineCursor],
+  );
+
   /** Move only through note cards, using the active presentation's visual order. */
   const moveNoteCursor = useCallback(
     (delta: number) => {
@@ -1324,6 +1366,8 @@ export function useTerminalReview({
     cancelDraftNote,
     clearLiveComments,
     moveLineCursor,
+    moveLineCursorByRows,
+    moveLineCursorToEdge,
     moveNoteCursor,
     moveSelection,
     navigateToLocation,

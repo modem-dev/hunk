@@ -59,6 +59,7 @@ import {
   clampLineCursorToViewport,
   createLineCursorStabilizer,
   EMPTY_LINE_CURSORS,
+  findLineCursorByRows,
   firstLineCursorInHunk,
   type FileSectionBoundsLookup,
   type LineCursor,
@@ -69,6 +70,7 @@ import {
   buildReviewVerticalStops,
   createReviewVerticalStopStabilizer,
   findReviewNoteStop,
+  type LineByRowsLookup,
   type ReviewVerticalStops,
 } from "../../lib/reviewVerticalStops";
 import {
@@ -357,6 +359,7 @@ export function DiffPane({
   height,
   cancelCopySelectionRef,
   selectionActionsRef,
+  lineByRowsRef,
   selectionCommentKeyLabel,
   selectionCopyKeyLabel,
   onActiveAddNoteAffordanceChange,
@@ -453,6 +456,8 @@ export function DiffPane({
   height?: number;
   cancelCopySelectionRef?: RefObject<(() => void) | null>;
   selectionActionsRef?: RefObject<ReviewSelectionActionsHandle | null>;
+  /** Receives the measured lookup behind half-page moves of the current line. */
+  lineByRowsRef?: RefObject<LineByRowsLookup | null>;
   /** Display-ready bindings from the canonical app command table. */
   selectionCommentKeyLabel?: string;
   selectionCopyKeyLabel?: string;
@@ -2645,6 +2650,45 @@ export function DiffPane({
     scrollViewport.height,
     supersedePendingSelectionReveal,
     suppressViewportSelectionSync,
+  ]);
+
+  // Half-page moves count rendered rows, which only this pane has measured.
+  useLayoutEffect(() => {
+    if (!lineByRowsRef) return;
+    lineByRowsRef.current = (from, rows) => {
+      const scrollBox = scrollRef.current;
+      const bounds =
+        from.kind === "line"
+          ? lineCursorBoundsOf(from.cursor)
+          : rowBoundsInStream(from.fileId, from.stableKey);
+      if (!scrollBox || !bounds) return null;
+
+      // A burst of presses can move the line again before its last move has scrolled. Otherwise a
+      // line outside the viewport is not where the reviewer is reading, so the view moves first.
+      const settled = from.kind === "note" || from.cursor === lineCursor;
+      const viewportHeight = scrollBox.viewport.height;
+      const onScreen =
+        bounds.top < scrollBox.scrollTop + viewportHeight &&
+        bounds.top + bounds.height > scrollBox.scrollTop;
+      if (settled && !onScreen) return null;
+
+      return findLineCursorByRows({
+        boundsOf: lineCursorBoundsOf,
+        cursors: lineCursors,
+        fromTop: bounds.top,
+        maxGap: Math.ceil(viewportHeight / 2),
+        rows,
+        sectionBoundsOf: fileBodyBoundsOf,
+      });
+    };
+  }, [
+    fileBodyBoundsOf,
+    lineByRowsRef,
+    lineCursor,
+    lineCursorBoundsOf,
+    lineCursors,
+    rowBoundsInStream,
+    scrollRef,
   ]);
 
   const previousLineCursorAlignmentRequestIdRef = useRef(lineCursorAlignmentRequest.id);

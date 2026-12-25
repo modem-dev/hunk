@@ -298,7 +298,7 @@ const BUILTIN_COMMANDS = [
   },
   {
     id: "hunk.review.halfPageDown",
-    title: "Scroll down half a page",
+    title: "Move down half a page",
     category: "review",
     defaultKeys: ["d", "ctrl+d"],
     locus: "client-local",
@@ -307,7 +307,7 @@ const BUILTIN_COMMANDS = [
   },
   {
     id: "hunk.review.halfPageUp",
-    title: "Scroll up half a page",
+    title: "Move up half a page",
     category: "review",
     defaultKeys: ["u", "ctrl+u"],
     locus: "client-local",
