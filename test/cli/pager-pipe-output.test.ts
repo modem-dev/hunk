@@ -33,6 +33,39 @@ async function readAll(stream: ReadableStream<Uint8Array>) {
 }
 
 describe("pager output through a pipe", () => {
+  test("sizes split diffs to the panel width advertised by a piped host", () => {
+    const patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n";
+
+    for (const [columns, width] of [
+      ["81", 81],
+      ["81px", 120],
+    ] as const) {
+      const proc = Bun.spawnSync(
+        ["bun", "run", "packages/hunk/src/main.tsx", "pager", "--mode", "split"],
+        {
+          cwd: process.cwd(),
+          stdin: Buffer.from(patch),
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            TERM: "dumb",
+            OSC1717: "V1",
+            COLUMNS: columns,
+            HUNK_DISABLE_UPDATE_NOTICE: "1",
+          },
+        },
+      );
+
+      expect(proc.exitCode).toBe(0);
+      const row = Bun.stripANSI(proc.stdout.toString())
+        .split("\n")
+        .find((line) => line.includes("old"));
+      expect(row).toContain("new");
+      expect(row).toHaveLength(width);
+    }
+  });
+
   test("delivers the whole document to a piped consumer", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-pager-pipe-"));
     const document = createGitLogDocument(6_000);
