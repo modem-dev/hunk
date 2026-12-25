@@ -291,10 +291,10 @@ export function AgentInlineNote({
         style={{
           width: rangeConnectorGap + 1,
           height: 1,
-          backgroundColor: theme.noteBackground,
+          backgroundColor: theme.panel,
         }}
       >
-        <text fg={theme.noteBorder} bg={theme.noteBackground}>
+        <text fg={theme.noteBorder} bg={theme.panel}>
           {`${"─".repeat(rangeConnectorGap)}${rangeGuideConnection === "continue" ? "┤" : "┘"}`}
         </text>
       </box>
@@ -312,11 +312,7 @@ export function AgentInlineNote({
         }}
       >
         {Array.from({ length: Math.max(0, height - 1) }, (_, index) => (
-          <text
-            key={`range-guide-continuation:${index}`}
-            fg={theme.noteBorder}
-            bg={theme.noteBackground}
-          >
+          <text key={`range-guide-continuation:${index}`} fg={theme.noteBorder} bg={theme.panel}>
             │
           </text>
         ))}
@@ -560,11 +556,11 @@ export function AgentInlineNote({
             width: "100%",
             height: 1,
             flexDirection: "row",
-            backgroundColor: theme.noteBackground,
+            backgroundColor: theme.panel,
           }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-            <text fg={threadGuideColor} bg={theme.noteBackground}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+            <text fg={threadGuideColor} bg={theme.panel}>
               {threadGutterText("continuation")}
             </text>
           </box>
@@ -595,7 +591,7 @@ export function AgentInlineNote({
           width: "100%",
           flexDirection: "column",
           overflow: "visible",
-          backgroundColor: theme.noteBackground,
+          backgroundColor: theme.panel,
         }}
       >
         <box
@@ -603,11 +599,11 @@ export function AgentInlineNote({
             width: "100%",
             height: 1,
             flexDirection: "row",
-            backgroundColor: theme.noteBackground,
+            backgroundColor: theme.panel,
           }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-            <text fg={threadGuideColor} bg={theme.noteBackground}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+            <text fg={threadGuideColor} bg={theme.panel}>
               {threadGutterText("top")}
             </text>
           </box>
@@ -634,7 +630,7 @@ export function AgentInlineNote({
             width: "100%",
             height: draftTextareaRows,
             flexDirection: "row",
-            backgroundColor: theme.noteBackground,
+            backgroundColor: theme.panel,
           }}
         >
           <box
@@ -642,14 +638,14 @@ export function AgentInlineNote({
               width: boxLeft,
               height: draftTextareaRows,
               flexDirection: "column",
-              backgroundColor: theme.noteBackground,
+              backgroundColor: theme.panel,
             }}
           >
             {Array.from({ length: draftTextareaRows }, (_, rowIndex) => (
               <text
                 key={`draft-textarea-thread-gutter:${rowIndex}`}
                 fg={threadGuideColor}
-                bg={theme.noteBackground}
+                bg={theme.panel}
               >
                 {threadGutterText("continuation")}
               </text>
@@ -727,11 +723,11 @@ export function AgentInlineNote({
             width: "100%",
             height: 1,
             flexDirection: "row",
-            backgroundColor: theme.noteBackground,
+            backgroundColor: theme.panel,
           }}
         >
-          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-            <text fg={threadGuideColor} bg={theme.noteBackground}>
+          <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+            <text fg={threadGuideColor} bg={theme.panel}>
               {threadGutterText("continuation")}
             </text>
           </box>
@@ -765,11 +761,11 @@ export function AgentInlineNote({
         width: "100%",
         height: 1,
         flexDirection: "row",
-        backgroundColor: theme.noteBackground,
+        backgroundColor: theme.panel,
       }}
     >
-      <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-        <text fg={threadGuideColor} bg={theme.noteBackground}>
+      <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+        <text fg={threadGuideColor} bg={theme.panel}>
           {threadGutterText("continuation")}
         </text>
       </box>
@@ -851,7 +847,7 @@ export function AgentInlineNote({
         width: "100%",
         flexDirection: "column",
         overflow: "visible",
-        backgroundColor: theme.noteBackground,
+        backgroundColor: theme.panel,
       }}
     >
       <box
@@ -859,11 +855,11 @@ export function AgentInlineNote({
           width: "100%",
           height: 1,
           flexDirection: "row",
-          backgroundColor: theme.noteBackground,
+          backgroundColor: theme.panel,
         }}
       >
-        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-          <text fg={threadGuideColor} bg={theme.noteBackground}>
+        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+          <text fg={threadGuideColor} bg={theme.panel}>
             {threadGutterText("top")}
           </text>
         </box>
@@ -933,11 +929,11 @@ export function AgentInlineNote({
           width: "100%",
           height: 1,
           flexDirection: "row",
-          backgroundColor: theme.noteBackground,
+          backgroundColor: theme.panel,
         }}
       >
-        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.noteBackground }}>
-          <text fg={threadGuideColor} bg={theme.noteBackground}>
+        <box style={{ width: boxLeft, height: 1, backgroundColor: theme.panel }}>
+          <text fg={threadGuideColor} bg={theme.panel}>
             {threadGutterText("continuation")}
           </text>
         </box>

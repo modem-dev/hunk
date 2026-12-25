@@ -236,14 +236,65 @@ describe("AgentInlineNote note surface colors", () => {
     try {
       await flush(setup);
 
-      expect(backgroundsOnRowContaining(setup, "Saved body")).toEqual(new Set(["#102030"]));
-      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(new Set(["#102030", "#405060"]));
+      expect(backgroundsOnRowContaining(setup, "Saved body")).toEqual(
+        new Set([noteTheme.panel, "#102030"]),
+      );
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(
+        new Set([noteTheme.panel, "#102030", "#405060"]),
+      );
     } finally {
       await act(async () => {
         setup.renderer.destroy();
       });
     }
   });
+
+  test.each([undefined, "Draft body"])(
+    "leaves the pane beside a split card its own color (draft: %s)",
+    async (draftBody) => {
+      const setup = await testRender(
+        <AgentInlineNote
+          annotation={
+            draftBody === undefined
+              ? { source: "user", newRange: [2, 2], summary: "Saved body" }
+              : draftAnnotation(draftBody)
+          }
+          anchorSide="new"
+          layout="split"
+          theme={noteTheme}
+          width={120}
+          draft={
+            draftBody === undefined
+              ? undefined
+              : {
+                  body: draftBody,
+                  focused: true,
+                  onInput: () => {},
+                  onCancel: () => {},
+                  onSave: () => {},
+                }
+          }
+        />,
+        { width: 121, height: 8 },
+      );
+
+      try {
+        await flush(setup);
+
+        const card = setup
+          .captureSpans()
+          .lines.filter((line) => /[╭│╰]/.test(line.spans.map((span) => span.text).join("")));
+        expect(card.length).toBeGreaterThanOrEqual(3);
+        for (const line of card) {
+          expect(capturedTestColorToHex(line.spans[0]!.bg)).toBe(noteTheme.panel);
+        }
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    },
+  );
 
   test("paints a draft card with noteBackground, including the composer", async () => {
     const body = "Draft body";
@@ -268,8 +319,12 @@ describe("AgentInlineNote note surface colors", () => {
     try {
       await flush(setup);
 
-      expect(backgroundsOnRowContaining(setup, body)).toEqual(new Set(["#102030"]));
-      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(new Set(["#102030", "#405060"]));
+      expect(backgroundsOnRowContaining(setup, body)).toEqual(
+        new Set([noteTheme.panel, "#102030"]),
+      );
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(
+        new Set([noteTheme.panel, "#102030", "#405060"]),
+      );
     } finally {
       await act(async () => {
         setup.renderer.destroy();
