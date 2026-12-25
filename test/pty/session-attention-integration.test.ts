@@ -125,149 +125,192 @@ async function waitUntil<T>(
 }
 
 describe("PTY session attention marks", () => {
-  test("a session CLI highlight paints the range and reveals the deep line", async () => {
-    const configHome = harness.createIsolatedConfigHome();
-    const fixture = createTallFilePair();
-    const port = await reserveLoopbackPort();
-    const session = await harness.launchHunk({
-      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
-      cwd: fixture.dir,
-      cols: 140,
-      rows: 24,
-      env: {
-        XDG_CONFIG_HOME: configHome,
-        HUNK_RUNTIME_DIR: undefined,
-        XDG_RUNTIME_DIR: configHome,
-        // The harness disables session brokering by default; this test is about it.
-        HUNK_MCP_DISABLE: "0",
-        HUNK_MCP_PORT: String(port),
-      },
-    });
-
-    let daemonPid: number | null = null;
-
-    try {
-      const review = await harness.waitForSnapshot(
-        session,
-        (text) => text.includes("line001"),
-        30_000,
-      );
-      // The review opens at the hunk anchor, pages above the marked line.
-      expect(review).not.toContain(NEEDLE_TOKEN);
-
-      const health = await waitUntil("session daemon health", async () => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${port}/health`);
-          return response.ok ? ((await response.json()) as { pid: number }) : null;
-        } catch {
-          return null;
-        }
-      });
-      daemonPid = health.pid;
-
-      const sessionId = await waitUntil("registered Hunk session", () => {
-        const listed = runSessionCli(["list", "--json"], port, configHome);
-        if (listed.exitCode !== 0) {
-          return null;
-        }
-
-        const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
-        return parsed.sessions[0]?.sessionId ?? null;
-      });
-
-      // Mark "needle" on the deep line and focus it in one call.
-      const highlight = runSessionCli(
-        [
-          "highlight",
-          "add",
-          sessionId,
-          "--file",
-          "after.ts",
-          "--new-line",
-          String(NEEDLE_LINE),
-          "--start",
-          String(NEEDLE_START),
-          "--end",
-          String(NEEDLE_END),
-          "--tone",
-          "warning",
-          "--focus",
-          "--json",
+  // With the line marker off no cursor can rest on the target, but the viewport must still reach it.
+  test.each(["row", "off"])(
+    "session CLI highlights and focused comments reveal their deep lines with cursor line %s",
+    async (cursorLine) => {
+      const configHome = harness.createIsolatedConfigHome();
+      const fixture = createTallFilePair();
+      const port = await reserveLoopbackPort();
+      const session = await harness.launchHunk({
+        args: [
+          "diff",
+          "--files",
+          fixture.before,
+          fixture.after,
+          "--mode",
+          "unified",
+          "--cursor-line",
+          cursorLine,
         ],
-        port,
-        configHome,
-      );
-      expect(highlight.stderr).toBe("");
-      expect(highlight.exitCode).toBe(0);
-      expect(JSON.parse(highlight.stdout)).toMatchObject({
-        result: {
-          filePath: "after.ts",
-          side: "new",
-          line: NEEDLE_LINE,
-          start: NEEDLE_START,
-          end: NEEDLE_END,
-          tone: "warning",
-          fileMarkCount: 1,
-          revealed: "line",
+        cwd: fixture.dir,
+        cols: 140,
+        rows: 24,
+        env: {
+          XDG_CONFIG_HOME: configHome,
+          HUNK_RUNTIME_DIR: undefined,
+          XDG_RUNTIME_DIR: configHome,
+          // The harness disables session brokering by default; this test is about it.
+          HUNK_MCP_DISABLE: "0",
+          HUNK_MCP_PORT: String(port),
         },
       });
 
-      // The focus reveal landed the marked line near the viewport top, where
-      // every other Hunk reveal lands.
-      const revealed = await harness.waitForSnapshot(
-        session,
-        (text) => text.includes(NEEDLE_TOKEN),
-        20_000,
-      );
-      const row = lineIndexOf(revealed, NEEDLE_TOKEN);
-      expect(row).toBeGreaterThan(0);
-      expect(row).toBeLessThan(12);
+      let daemonPid: number | null = null;
 
-      // The mark paints: cells under "needle" carry a background the same
-      // row's unmarked cells do not. Text snapshots cannot show this; the
-      // per-cell backgrounds can.
-      const rowText = revealed.split("\n")[row]!;
-      const markedColumn = rowText.indexOf("needle");
-      const unmarkedColumn = rowText.indexOf(NEEDLE_TOKEN);
-      expect(markedColumn).toBeGreaterThanOrEqual(0);
-      const backgrounds = rowCellBackgrounds(session, row);
-      expect(backgrounds[markedColumn]).toBeDefined();
-      expect(backgrounds[markedColumn]).not.toBe(backgrounds[unmarkedColumn]);
+      try {
+        const review = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("line001"),
+          30_000,
+        );
+        // The review opens at the hunk anchor, pages above the marked line.
+        expect(review).not.toContain(NEEDLE_TOKEN);
 
-      // Clearing removes the only mark and reports honest counts.
-      const cleared = runSessionCli(["highlight", "clear", sessionId, "--json"], port, configHome);
-      expect(cleared.exitCode).toBe(0);
-      expect(JSON.parse(cleared.stdout)).toMatchObject({
-        result: { removedCount: 1, remainingCount: 0 },
-      });
+        const health = await waitUntil("session daemon health", async () => {
+          try {
+            const response = await fetch(`http://127.0.0.1:${port}/health`);
+            return response.ok ? ((await response.json()) as { pid: number }) : null;
+          } catch {
+            return null;
+          }
+        });
+        daemonPid = health.pid;
 
-      // Line-target navigation reports the same line-exact landing.
-      const navigate = runSessionCli(
-        ["navigate", sessionId, "--file", "after.ts", "--new-line", "25", "--json"],
-        port,
-        configHome,
-      );
-      expect(navigate.exitCode).toBe(0);
-      expect(JSON.parse(navigate.stdout)).toMatchObject({
-        result: { filePath: "after.ts", revealed: "line", side: "new", line: 25 },
-      });
-      const navigated = await harness.waitForSnapshot(
-        session,
-        (text) => text.includes("line025") && !text.includes(NEEDLE_TOKEN),
-        20_000,
-      );
-      const navigatedRow = lineIndexOf(navigated, "line025");
-      expect(navigatedRow).toBeGreaterThan(0);
-      expect(navigatedRow).toBeLessThan(12);
-    } finally {
-      session.close();
-      if (daemonPid) {
-        try {
-          process.kill(daemonPid, "SIGTERM");
-        } catch {
-          // Ignore daemons that already exited during cleanup.
+        const sessionId = await waitUntil("registered Hunk session", () => {
+          const listed = runSessionCli(["list", "--json"], port, configHome);
+          if (listed.exitCode !== 0) {
+            return null;
+          }
+
+          const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
+          return parsed.sessions[0]?.sessionId ?? null;
+        });
+
+        // Mark "needle" on the deep line and focus it in one call.
+        const highlight = runSessionCli(
+          [
+            "highlight",
+            "add",
+            sessionId,
+            "--file",
+            "after.ts",
+            "--new-line",
+            String(NEEDLE_LINE),
+            "--start",
+            String(NEEDLE_START),
+            "--end",
+            String(NEEDLE_END),
+            "--tone",
+            "warning",
+            "--focus",
+            "--json",
+          ],
+          port,
+          configHome,
+        );
+        expect(highlight.stderr).toBe("");
+        expect(highlight.exitCode).toBe(0);
+        expect(JSON.parse(highlight.stdout)).toMatchObject({
+          result: {
+            filePath: "after.ts",
+            side: "new",
+            line: NEEDLE_LINE,
+            start: NEEDLE_START,
+            end: NEEDLE_END,
+            tone: "warning",
+            fileMarkCount: 1,
+            revealed: "line",
+          },
+        });
+
+        // The focus reveal landed the marked line near the viewport top, where
+        // every other Hunk reveal lands.
+        const revealed = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes(NEEDLE_TOKEN),
+          20_000,
+        );
+        const row = lineIndexOf(revealed, NEEDLE_TOKEN);
+        expect(row).toBeGreaterThan(0);
+        expect(row).toBeLessThan(12);
+
+        // The mark paints: cells under "needle" carry a background the same
+        // row's unmarked cells do not. Text snapshots cannot show this; the
+        // per-cell backgrounds can.
+        const rowText = revealed.split("\n")[row]!;
+        const markedColumn = rowText.indexOf("needle");
+        const unmarkedColumn = rowText.indexOf(NEEDLE_TOKEN);
+        expect(markedColumn).toBeGreaterThanOrEqual(0);
+        const backgrounds = rowCellBackgrounds(session, row);
+        expect(backgrounds[markedColumn]).toBeDefined();
+        expect(backgrounds[markedColumn]).not.toBe(backgrounds[unmarkedColumn]);
+
+        // Clearing removes the only mark and reports honest counts.
+        const cleared = runSessionCli(
+          ["highlight", "clear", sessionId, "--json"],
+          port,
+          configHome,
+        );
+        expect(cleared.exitCode).toBe(0);
+        expect(JSON.parse(cleared.stdout)).toMatchObject({
+          result: { removedCount: 1, remainingCount: 0 },
+        });
+
+        // Line-target navigation reports the same line-exact landing.
+        const navigate = runSessionCli(
+          ["navigate", sessionId, "--file", "after.ts", "--new-line", "25", "--json"],
+          port,
+          configHome,
+        );
+        expect(navigate.exitCode).toBe(0);
+        expect(JSON.parse(navigate.stdout)).toMatchObject({
+          result: { filePath: "after.ts", revealed: "line", side: "new", line: 25 },
+        });
+        const navigated = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("line025") && !text.includes(NEEDLE_TOKEN),
+          20_000,
+        );
+        const navigatedRow = lineIndexOf(navigated, "line025");
+        expect(navigatedRow).toBeGreaterThan(0);
+        expect(navigatedRow).toBeLessThan(12);
+
+        // A focused comment shows its own card, not the top of the hunk it hangs in. The last line
+        // is the hard case: the card adds the very rows the viewport has to scroll into.
+        const comment = runSessionCli(
+          [
+            "comment",
+            "add",
+            sessionId,
+            "--file",
+            "after.ts",
+            "--new-line",
+            "130",
+            "--summary",
+            "FOCUSEDNOTE",
+            "--focus",
+          ],
+          port,
+          configHome,
+        );
+        expect(comment.exitCode).toBe(0);
+        const commented = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("FOCUSEDNOTE"),
+          5_000,
+        );
+        expect(commented).toContain("line130");
+      } finally {
+        session.close();
+        if (daemonPid) {
+          try {
+            process.kill(daemonPid, "SIGTERM");
+          } catch {
+            // Ignore daemons that already exited during cleanup.
+          }
         }
       }
-    }
-  });
+    },
+  );
 });

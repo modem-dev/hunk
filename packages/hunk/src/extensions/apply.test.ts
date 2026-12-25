@@ -511,6 +511,49 @@ describe("extension changeset transforms", () => {
     ]);
   });
 
+  test("discards in-place edits from transforms that fail or forget to return", async () => {
+    const { result, notices } = createTestLoadResult();
+    addTransform(result, "forgetful", (changeset) => {
+      changeset.files = changeset.files.filter((file) => !file.path.endsWith(".lock"));
+      return undefined as unknown as Changeset;
+    });
+    addTransform(result, "broken", (changeset) => {
+      for (const file of changeset.files) {
+        file.stats.additions = undefined as unknown as number;
+        file.stats = undefined as unknown as typeof file.stats;
+      }
+      changeset.files.length = 0;
+      throw new Error("transform blew up");
+    });
+
+    const transformed = await applyExtensionChangesetTransforms(
+      result,
+      createTestChangeset({ files: createTestFiles() }),
+    );
+
+    expect(transformed.files).toEqual(createTestFiles());
+    expect(notices).toHaveLength(2);
+  });
+
+  test("discards in-place agent note edits from transforms that fail", async () => {
+    const { result } = createTestLoadResult();
+    addTransform(result, "broken", (changeset) => {
+      const annotations = changeset.files[0]?.agent?.annotations;
+      if (annotations?.[0]) annotations[0].summary = "edited";
+      annotations?.push({ summary: "junk" });
+      throw new Error("transform blew up");
+    });
+    const files = createTestFiles();
+    files[0]!.agent = { path: files[0]!.path, annotations: [{ summary: "original" }] };
+
+    const transformed = await applyExtensionChangesetTransforms(
+      result,
+      createTestChangeset({ files }),
+    );
+
+    expect(transformed.files[0]?.agent?.annotations).toEqual([{ summary: "original" }]);
+  });
+
   test("rejects a changeset whose files are not DiffFile-shaped", async () => {
     const { result, notices } = createTestLoadResult();
     addTransform(result, "sloppy", (changeset) => ({
