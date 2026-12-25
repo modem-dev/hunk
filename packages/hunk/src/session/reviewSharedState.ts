@@ -29,9 +29,11 @@
  * `sharedStateRevision` and the daemon reads it through the same chunked, digest-verified
  * resource path as file content, addressed by `reviewSharedStateResourceId`.
  *
- * Browser-safe by construction: it imports from `core/review/` and the other browser-safe
- * session modules only (`scripts/quality/source-boundaries.test.ts`).
+ * Browser-safe by construction: it imports from `core/review/`, the review descriptor's
+ * validator, and the other browser-safe session modules only (`scripts/quality/source-boundaries.test.ts`).
  */
+import { parseExtensionReviewDescriptor } from "../core/reviewDescriptor";
+import type { ExtensionReviewDescriptor } from "../extension-api/types";
 import { parseReviewGeneration } from "../core/review/generationOrder";
 import { reviewNoteWithinSizeLimit } from "../core/review/noteSize";
 import type {
@@ -217,6 +219,11 @@ export interface ReviewViewDefaults {
 export interface ReviewPresentationDefaults {
   title: string;
   sourceLabel: string;
+  /**
+   * What the review is of — a pull request, a commit, or a comparison — when its source
+   * described one. The terminal's review-info pane shows the same descriptor.
+   */
+  review?: ExtensionReviewDescriptor;
   theme: ReviewThemeDefaults;
   view: ReviewViewDefaults;
   /**
@@ -479,7 +486,13 @@ function isAgentReveal(value: unknown): value is ReviewAgentReveal | null {
 /** Validate the presentation defaults block. */
 function isPresentation(value: unknown): value is ReviewPresentationDefaults {
   const record = asRecord(value);
-  if (!record || !hasExactKeys(record, ["title", "sourceLabel", "theme", "view", "keymap"])) {
+  if (
+    !record ||
+    !hasExactKeys(
+      record,
+      keysWith(["title", "sourceLabel", "theme", "view", "keymap"], { review: record.review }),
+    )
+  ) {
     return false;
   }
   const view = asRecord(record.view);
@@ -512,6 +525,7 @@ function isPresentation(value: unknown): value is ReviewPresentationDefaults {
   return (
     typeof record.title === "string" &&
     typeof record.sourceLabel === "string" &&
+    (record.review === undefined || parseExtensionReviewDescriptor(record.review) !== null) &&
     themeOk &&
     view !== undefined &&
     hasExactKeys(view, ["layout", "wrapLines", "lineNumbers", "hunkHeaders", "sidebar"]) &&

@@ -6,7 +6,8 @@
  * Resizing the frame leaves the keyboard with the page around it.
  */
 import { createServer, type Server } from "node:http";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { PATCH_FIXTURE, startTestWebReview, type TestWebReview } from "./webTestHarness";
 
 let review: TestWebReview | undefined;
