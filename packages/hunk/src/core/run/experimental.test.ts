@@ -25,6 +25,17 @@ describe("experimental review features", () => {
     expect(files[0]?.agent?.annotations[0]?.markup).toBe("<badge>42</badge>");
   });
 
+  test("normal reviews without STML bodies keep the exact files they were given", () => {
+    const files = [
+      createTestDiffFile({
+        agent: createTestAgentFileContext("example.ts", { annotations: [{ summary: "Plain" }] }),
+      }),
+      createTestDiffFile(),
+    ];
+
+    expect(resolveExperimentalDiffFiles(files, {})).toBe(files);
+  });
+
   test("experimental reviews preserve STML and advertise the feature", () => {
     const files = [
       createTestDiffFile({

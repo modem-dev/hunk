@@ -54,6 +54,8 @@ export interface ResolveCommandKeysOptions {
   defaults: readonly CommandKeyDefaults[];
   /** Known commands owned by another surface; accepted but inactive here. */
   inactiveCommandNames?: ReadonlySet<string>;
+  /** Known commands whose shortcut is not remappable; an entry naming one is reported. */
+  fixedCommandNames?: ReadonlySet<string>;
   /** The user's `[keybindings]` table, in config order. */
   userBindings?: Readonly<Record<string, UserKeyBinding>>;
 }
@@ -62,13 +64,16 @@ export interface ResolveCommandKeysOptions {
  * Canonical spelling of a parsed chord, for comparing bindings.
  *
  * `"G"`, `"shift+g"`, and `"SHIFT+G"` are one chord; comparing the strings the
- * user typed would treat them as three. Modifier order is fixed so the
- * canonical form depends only on what the chord means.
+ * user typed would treat them as three. `"return"` and `"enter"` name one key,
+ * as `matchesKeyChord` treats them. Modifier order is fixed so the canonical
+ * form depends only on what the chord means.
  */
 function canonicalizeChord(parsed: ParsedKeyChord) {
+  const base = parsed.base === "return" ? "enter" : parsed.base;
+
   return (
     `${parsed.ctrl ? "ctrl+" : ""}${parsed.meta ? "meta+" : ""}` +
-    `${parsed.option ? "option+" : ""}${parsed.shift ? "shift+" : ""}${parsed.base}`
+    `${parsed.option ? "option+" : ""}${parsed.shift ? "shift+" : ""}${base}`
   );
 }
 
@@ -131,13 +136,14 @@ function mirrorCommandAliases(
  * answers to. `false` (or an empty list) unbinds the command. Every chord a
  * user entry claims is then removed from any other command that held it by
  * default, leaving that command's remaining chords alone. Bad input never
- * throws: unknown ids, unparsable chords, and two entries fighting over one
- * chord come back as issues for the caller to surface, and the rest of the
- * config still applies.
+ * throws: unknown ids, ids whose shortcut is fixed, unparsable chords, and two
+ * entries fighting over one chord come back as issues for the caller to
+ * surface, and the rest of the config still applies.
  */
 export function resolveCommandKeys({
   defaults,
   inactiveCommandNames,
+  fixedCommandNames,
   userBindings,
 }: ResolveCommandKeysOptions): ResolvedKeymap {
   const issues: KeymapIssue[] = [];
@@ -189,6 +195,13 @@ export function resolveCommandKeys({
     const canonicalId = canonicalByName.get(commandId);
     if (canonicalId === undefined) {
       if (inactiveCommandNames?.has(commandId)) {
+        continue;
+      }
+      if (fixedCommandNames?.has(commandId)) {
+        issues.push({
+          commandId,
+          message: `Keybinding for "${commandId}" ignored • its shortcut is fixed and cannot be remapped`,
+        });
         continue;
       }
       issues.push({

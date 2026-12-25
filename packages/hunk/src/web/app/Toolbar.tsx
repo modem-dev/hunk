@@ -19,6 +19,7 @@ import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { formatAddedCount, formatFileCount, formatRemovedCount } from "../format/lineCounts";
 import { RevealedText } from "../format/RevealedText";
 import { Icon, type IconName } from "../icons/Icon";
+import { SIDE_PANEL_TOGGLE_ID, SIDEBAR_TOGGLE_ID } from "./focusReturn";
 
 export interface ToolbarProps {
   title: string;
@@ -94,13 +95,14 @@ export function Toolbar(props: ToolbarProps) {
           keyHint("hunk.view.toggleFilesPane"),
         )}
         onClick={props.onToggleSidebar}
+        id={SIDEBAR_TOGGLE_ID}
         data-testid="toggle-sidebar"
       >
         <Icon name="sidebar" />
       </button>
       <div className="toolbar-title">
         {/* The tooltip carries the whole title, which a narrow toolbar truncates. */}
-        <span
+        <h1
           className="review-title"
           title={revealReviewHiddenText(
             props.sourceLabel ? `${props.title} — ${props.sourceLabel}` : props.title,
@@ -108,7 +110,7 @@ export function Toolbar(props: ToolbarProps) {
         >
           {/* A commit subject or branch name is repository text. */}
           <RevealedText text={props.title} />
-        </span>
+        </h1>
         <span className="toolbar-stats">
           <span className="file-count" data-testid="file-count">
             {formatFileCount(props.fileCount)}
@@ -210,6 +212,7 @@ export function Toolbar(props: ToolbarProps) {
               props.panelOpen ? "Hide review tools" : "Show review tools",
               props.panelHint,
             )}
+            id={SIDE_PANEL_TOGGLE_ID}
             data-testid="toggle-side-panel"
             onClick={props.onTogglePanel}
           >

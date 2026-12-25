@@ -41,7 +41,8 @@ import {
   unifiedGutterText,
   unifiedRailColor,
 } from "./diff/rowStyle";
-import { measureTextWidth, sliceTextByWidth } from "./lib/text";
+import { sliceSpansWindow } from "./diff/styledSpanLayout";
+import { sliceTextByWidth } from "./lib/text";
 import {
   formatTerminalPath,
   sanitizeTerminalLine,
@@ -99,24 +100,12 @@ function serializeSplitSpans(
   width: number,
   preserveFullLines: boolean,
 ) {
-  let remaining = Math.max(0, width);
-  let usedWidth = 0;
-  let output = "";
-
-  for (const span of spans) {
-    if (!preserveFullLines && remaining <= 0) {
-      break;
-    }
-
-    const visible = preserveFullLines
-      ? { text: span.text, width: measureTextWidth(span.text) }
-      : sliceTextByWidth(span.text, 0, remaining);
-    if (visible.text) {
-      output += colorText(visible.text, span.fg, span.bg ?? rowBg);
-      usedWidth += visible.width;
-      remaining -= visible.width;
-    }
-  }
+  const { spans: visible, usedWidth } = sliceSpansWindow(
+    spans,
+    0,
+    preserveFullLines ? Number.MAX_SAFE_INTEGER : width,
+  );
+  let output = serializeSpans(visible, rowBg);
 
   if (usedWidth < width) {
     output += colorText(" ".repeat(width - usedWidth), undefined, rowBg);
@@ -432,6 +421,7 @@ const STATIC_DIFF_MESSAGES: Record<ReviewEmptyDiffReason, string> = {
   "rename-only": "No textual changes.",
   binary: "Binary file.",
   "too-large": "Skipped because the file is too large to render.",
+  unreadable: "Contents not shown because the file could not be read.",
   "new-file": "No textual changes.",
   "deleted-file": "No textual changes.",
   "no-hunks": "No textual changes.",
@@ -444,6 +434,7 @@ function staticEmptyDiffMessage(file: DiffFile) {
       changeKind: file.metadata.type,
       binary: Boolean(file.isBinary),
       tooLarge: Boolean(file.isTooLarge),
+      statsTruncated: Boolean(file.statsTruncated),
     })
   ];
 }

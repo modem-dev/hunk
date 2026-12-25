@@ -1075,6 +1075,13 @@ commit identity without taking any rows when no supported descriptor exists. Pan
 `review` should declare `"hunk": { "apiVersion": 17 }` in their manifest so older Hunk versions
 refuse them cleanly instead of mounting with an incomplete prop contract.
 
+Hunk calls `available(context)` again whenever the review or selection changes, and the component
+only ever renders with a selection it accepted. Until it answers for a new selection, while fresh
+`currentLine` paint is pending, and while a rejected pane slides away, a mounted pane keeps the last
+review and selection props it accepted. Rejecting a selection does not close the pane: it returns
+with the next one `available` accepts. A pane that throws for a selection it accepted stays closed
+until its extension is reloaded.
+
 `onActivate()` observes a primary mouse press anywhere in the pane's content,
 including content nested in a `<scrollbox>`. Use it to focus an extension-owned
 editor or update pane-local active state without adding mouse handlers to every
@@ -2119,7 +2126,9 @@ owned scopes automatically. It contains the opaque producer `generation`, the st
 file in authoritative review/sidebar order, and every saved live or reviewer
 note. Files carry their stable `fileKey`, transient `runtimeId`, content identity,
 paths, stats, and flags; notes carry their complete resolved old/new anchor,
-optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status.
+optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status. A reload
+moves the anchor of a note whose lines only shifted; a note it cannot follow becomes `stale`
+at its last anchor.
 
 This is the command-time source for exporters, publishers, and audit tools. Drafts
 are excluded because they are not saved. Static sidecar annotations that never
@@ -2507,8 +2516,10 @@ export default function (hunk: HunkExtensionAPI) {
 }
 ```
 
-Bus payloads are shallow-frozen copies when they are objects. Keep nested data
-immutable if multiple extensions will read it.
+Bus payloads are shallow-frozen copies when they are arrays or plain objects.
+Other objects, such as a `Map`, a `Date`, or a class instance, reach listeners as
+the value you emitted. Keep those and nested data immutable if multiple
+extensions will read them.
 
 ### `ctx.review.requestReload()` in event handlers
 

@@ -3,12 +3,11 @@ import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   buildGitDiffArgs,
-  buildGitDiffNumstatArgs,
   buildGitShowArgs,
   buildGitStashShowArgs,
   listGitIgnoredDirectoryRoots,
   listGitUntrackedFilesAsync,
-  parseGitNumstat,
+  loadGitReviewDiff,
   pinGitMergeBaseAsync,
   resolveGitColorMovedOptionsAsync,
   resolveGitCommitRefAsync,
@@ -17,8 +16,10 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitReviewRootAsync,
+  resolveGitStashRevision,
+  resolveGitSubmoduleLogAsync,
   runGitTextAsync,
-  shouldSkipLargeTrackedDiff,
   type GitBackedInput,
   type GitDiffEndpoints,
 } from "./commands";
@@ -191,30 +192,30 @@ async function createGitRevisionSourceCapabilityAsync(
   };
 }
 
-/** Describe a direct commit-to-commit Git diff without labeling live state as a comparison. */
-async function createGitComparisonReview(
-  input: ExtensionVcsDiffInput,
-  cwd: string,
+/** Describe the commits between two compared revisions. */
+async function loadGitComparisonReview(
+  endpoints: { base: string; head: string },
   repoRoot: string,
   gitExecutable: string,
   signal?: AbortSignal,
 ) {
-  const endpoints = await resolveGitComparisonEndpointsAsync(input, {
-    cwd,
-    repoRoot,
-    gitExecutable,
-    signal,
-  });
-  if (!endpoints) return undefined;
   const revision = `${endpoints.base}..${endpoints.head}`;
   const [commits, commitCount] = await Promise.all([
     loadGitReviewCommits(revision, { cwd: repoRoot, gitExecutable, signal }),
     countGitReviewCommits(revision, { cwd: repoRoot, gitExecutable, signal }),
   ]);
-  return {
-    endpoints,
-    review: comparisonReviewInfo("Git", endpoints.base, endpoints.head, commits, commitCount),
-  };
+  return comparisonReviewInfo("Git", endpoints.base, endpoints.head, commits, commitCount);
+}
+
+/**
+ * Wait for Git queries that were started together.
+ *
+ * Every query settles before this returns or throws, so none outlives a failed load, and the
+ * earliest listed failure is the one reported.
+ */
+async function settleGitQueries<T extends readonly unknown[]>(queries: readonly [...T]) {
+  await Promise.allSettled(queries);
+  return await Promise.all(queries);
 }
 
 /** Build exact source capability data while asynchronously hashing a possible index. */
@@ -379,7 +380,11 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
+          const [{ repoRoot, hasWorktree }, colorMoved, submoduleLog] = await settleGitQueries([
+            resolveGitReviewRootAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
           const mergeBaseLabel = input.mergeBase ? `merge-base ${range}` : undefined;
@@ -388,21 +393,17 @@ export function createGitVcsAdapter({
             gitExecutable,
             signal,
           });
-          const comparison = await createGitComparisonReview(
-            diffInput,
+          const endpoints = await resolveGitComparisonEndpointsAsync(diffInput, {
             cwd,
             repoRoot,
             gitExecutable,
             signal,
-          );
-          const patchInput: ExtensionVcsDiffInput = comparison
+          });
+          const patchInput: ExtensionVcsDiffInput = endpoints
             ? {
                 ...input,
                 range: undefined,
-                rangeEndpoints: {
-                  from: comparison.endpoints.base,
-                  to: comparison.endpoints.head,
-                },
+                rangeEndpoints: { from: endpoints.base, to: endpoints.head },
               }
             : diffInput;
           const title = input.staged
@@ -410,66 +411,50 @@ export function createGitVcsAdapter({
             : range
               ? `${repoName} ${mergeBaseLabel ?? range}`
               : `${repoName} working tree`;
-          // Ask for stats before the patch so files too large to render can be
-          // excluded from the diff instead of generating output nobody reads.
-          const numstat = await runGitTextAsync({
-            input,
-            args: buildGitDiffNumstatArgs(patchInput),
-            cwd,
-            gitExecutable,
-            signal,
-          });
-          const colorMoved = await resolveGitColorMovedOptionsAsync(input, {
-            cwd,
-            gitExecutable,
-            signal,
-          });
-          const sourceCapability = comparison
-            ? await createGitSourceCapabilityAsync(
+          const [review, { patchText, largeFiles }, sourceCapability, untrackedPaths] =
+            await settleGitQueries([
+              endpoints
+                ? loadGitComparisonReview(endpoints, repoRoot, gitExecutable, signal)
+                : undefined,
+              loadGitReviewDiff({
                 input,
-                repoRoot,
-                {
-                  old: { kind: "git-ref", ref: comparison.endpoints.base },
-                  new: { kind: "git-ref", ref: comparison.endpoints.head },
-                },
-                gitExecutable,
-                signal,
-              )
-            : await createGitDiffSourceCapabilityAsync(
-                diffInput,
-                repoRoot,
+                patchInput,
+                colorMoved,
+                submoduleLog,
+                worktreeRoot: hasWorktree ? repoRoot : undefined,
                 cwd,
                 gitExecutable,
                 signal,
-              );
-          const untrackedPaths = await listGitUntrackedFilesAsync(diffInput, {
-            cwd,
-            repoRoot,
-            gitExecutable,
-            signal,
-          });
-          const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
-          );
+              }),
+              endpoints
+                ? createGitSourceCapabilityAsync(
+                    input,
+                    repoRoot,
+                    {
+                      old: { kind: "git-ref", ref: endpoints.base },
+                      new: { kind: "git-ref", ref: endpoints.head },
+                    },
+                    gitExecutable,
+                    signal,
+                  )
+                : createGitDiffSourceCapabilityAsync(
+                    diffInput,
+                    repoRoot,
+                    cwd,
+                    gitExecutable,
+                    signal,
+                  ),
+              listGitUntrackedFilesAsync(diffInput, { cwd, repoRoot, gitExecutable, signal }),
+            ]);
 
           return {
             repoRoot,
             sourceLabel: repoRoot,
             title,
-            patchText: await runGitTextAsync({
-              input,
-              args: buildGitDiffArgs(
-                patchInput,
-                largeTrackedFiles.map((file) => file.path),
-                colorMoved,
-              ),
-              cwd,
-              gitExecutable,
-              signal,
-            }),
-            review: comparison?.review,
+            patchText,
+            review,
             ...sourceCapability,
-            extraFiles: largeTrackedFiles.map(
+            extraFiles: largeFiles.map(
               (file): ExtensionVcsExtraFile => ({
                 kind: "skipped",
                 path: file.path,
@@ -548,6 +533,10 @@ export function createGitVcsAdapter({
             )
           )[0];
           const patchInput: ExtensionVcsShowInput = { ...input, ref: revisionId };
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -555,10 +544,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} show ${input.ref}` : `${repoName} show HEAD`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitShowArgs(
-                patchInput,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitShowArgs(patchInput, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,
@@ -588,11 +574,15 @@ export function createGitVcsAdapter({
           const { revisionId: _revisionId, ...sourceCapability } =
             await createGitRevisionSourceCapabilityAsync(
               input,
-              input.ref ?? "stash@{0}",
+              resolveGitStashRevision(input.ref),
               repoRoot,
               gitExecutable,
               signal,
             );
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -600,10 +590,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} stash ${input.ref}` : `${repoName} stash`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitStashShowArgs(
-                input,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitStashShowArgs(input, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,

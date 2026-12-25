@@ -83,6 +83,34 @@ export function treePathsOf(entries: readonly { path: string }[]) {
   });
 }
 
+/**
+ * Report whether two entry lists draw the same tree rows in the same order.
+ *
+ * The page hands out a new list for every batch of files that loads, and almost none of those
+ * change what a row shows. Compares exactly the fields the tree reads.
+ */
+export function sameTreeRows(
+  left: readonly ReviewFileIndexEntry[],
+  right: readonly ReviewFileIndexEntry[],
+) {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  return left.every((entry, index) => {
+    const other = right[index]!;
+    return (
+      entry === other ||
+      (entry.key === other.key &&
+        entry.path === other.path &&
+        entry.previousPath === other.previousPath &&
+        entry.changeKind === other.changeKind &&
+        entry.flags.untracked === other.flags.untracked &&
+        entry.stats.additions === other.stats.additions &&
+        entry.stats.deletions === other.stats.deletions &&
+        entry.stats.truncated === other.stats.truncated)
+    );
+  });
+}
+
 /** What either sidebar mode is given. */
 export interface FileSidebarProps {
   entries: readonly ReviewFileIndexEntry[];

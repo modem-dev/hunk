@@ -9,7 +9,7 @@ import {
 import { LARGE_DIFF_FILE_MAX_BYTES, LARGE_DIFF_FILE_MAX_LINES } from "@hunk/vcs/large-file";
 import { normalizePathForOS } from "@hunk/vcs/path";
 import { describeDiffRange, describeDiffTargets } from "@hunk/vcs/diff-target";
-import { runAbortableCommand } from "@hunk/vcs/async-process";
+import { CommandOutputLimitError, runAbortableCommand } from "@hunk/vcs/async-process";
 
 /**
  * Every Git command Hunk runs, and the failures they translate into.
@@ -42,6 +42,12 @@ interface RunGitCommandResult {
 
 interface RunGitCommandOptions extends RunGitTextOptions {
   acceptedExitCodes?: number[];
+  /** Give up on a command whose output outgrows this many bytes. */
+  maxOutputBytes?: number;
+  /** Fail on an object missing from a partial clone instead of downloading it. */
+  preventLazyFetch?: boolean;
+  /** Let Git write a large result without waiting for this thread to read it. */
+  spoolStdout?: boolean;
 }
 
 export interface GitColorMovedOptions {
@@ -97,6 +103,8 @@ function requireGitDiffRangeArg(input: ExtensionVcsDiffInput) {
 // @pierre/diffs currently assumes git-style a/ and b/ prefixes when parsing patch headers.
 // Force byte-safe path quoting and canonical prefixes so user/repo git config cannot replace raw
 // non-UTF-8 bytes during stdout decoding or break the shared parser's expected side prefixes.
+// Relative output is off because it drops files outside the current directory, and the path prefixes
+// that the repo-root source readers need.
 const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "-c",
   "core.quotePath=true",
@@ -108,9 +116,16 @@ const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "diff.srcPrefix=a/",
   "-c",
   "diff.dstPrefix=b/",
+  "-c",
+  "diff.relative=false",
 ];
 
+// Pin ordinary line colors too: a user's cyan or magenta would read as a moved line.
 const GIT_MOVED_LINE_COLOR_CONFIG = [
+  "-c",
+  "color.diff.old=red",
+  "-c",
+  "color.diff.new=green",
   "-c",
   "color.diff.oldMoved=magenta bold",
   "-c",
@@ -146,6 +161,16 @@ function gitPatchColorArgs(colorMoved: GitColorMovedOptions | null) {
   ];
 }
 
+/**
+ * Return the flag that asks Git for submodule changes as parseable patches.
+ *
+ * `diff.submodule=log` prints a commit list with no patch, which would drop the submodule from the
+ * review. `diff.submodule=diff` already prints patches, so only the log format is overridden.
+ */
+function gitSubmoduleArgs(overrideSubmoduleLog: boolean) {
+  return overrideSubmoduleLog ? ["--submodule=short"] : [];
+}
+
 /** Add deterministic moved-line colors so the parser can classify Git's ANSI output reliably. */
 function withGitMovedLineColorConfig(args: string[], colorMoved: GitColorMovedOptions | null) {
   if (!colorMoved) {
@@ -160,8 +185,15 @@ export function buildGitDiffArgs(
   input: ExtensionVcsDiffInput,
   excludedPathspecs: string[] = [],
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
-  const args = ["diff", "--no-ext-diff", "--find-renames", ...gitPatchColorArgs(colorMoved)];
+  const args = [
+    "diff",
+    "--no-ext-diff",
+    "--find-renames",
+    ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
+  ];
 
   if (input.staged) {
     args.push("--staged");
@@ -176,7 +208,8 @@ export function buildGitDiffArgs(
     args.push(
       "--",
       ...(input.pathspecs ?? []),
-      ...excludedPathspecs.map((path) => `:(exclude)${path}`),
+      // Numstat paths start at the repository root, wherever Git runs, and are never patterns.
+      ...excludedPathspecs.map((path) => `:(top,exclude,literal)${path}`),
     );
   } else {
     appendGitPathspecs(args, input.pathspecs);
@@ -229,17 +262,52 @@ export function parseGitNumstat(text: string): GitNumstatFile[] {
     });
 }
 
-/** Return whether tracked diff stats are too large to render by default. */
-export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, repoRoot: string) {
+/** For large sources, check the patch itself with a bounded Git read. */
+export async function shouldSkipLargeTrackedDiff(
+  file: GitNumstatFile,
+  worktreeRoot: string | undefined,
+  input: ExtensionVcsDiffInput,
+  {
+    colorMoved = null,
+    gitExecutable = "git",
+    signal,
+  }: {
+    colorMoved?: GitColorMovedOptions | null;
+    gitExecutable?: string;
+    signal?: AbortSignal;
+  } = {},
+) {
   if (file.additions + file.deletions > LARGE_DIFF_FILE_MAX_LINES) {
     return true;
+  }
+  // Without a worktree the same path could name one of Git's own files, such as `packed-refs`.
+  if (worktreeRoot === undefined) {
+    return false;
   }
 
   try {
     // lstat: a tracked symlink's content is its short link text, not the size of its target.
-    return fs.lstatSync(join(repoRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
+    if (fs.lstatSync(join(worktreeRoot, file.path)).size <= LARGE_DIFF_FILE_MAX_BYTES) return false;
   } catch {
     return false;
+  }
+
+  const args = buildGitDiffArgs(
+    { ...input, pathspecs: [`:(top,literal)${file.path}`] },
+    [],
+    colorMoved,
+  );
+  try {
+    const result = await runAbortableCommand([gitExecutable, ...args], {
+      cwd: worktreeRoot,
+      signal,
+      maxOutputBytes: LARGE_DIFF_FILE_MAX_BYTES,
+    });
+    if (result.exitCode !== 0) throw translateGitExitFailure(input, result.stderr);
+    return false;
+  } catch (error) {
+    if (error instanceof CommandOutputLimitError) return true;
+    throw error;
   }
 }
 
@@ -268,6 +336,7 @@ export function buildGitIgnoredDirectoryArgs() {
 export function buildGitShowArgs(
   input: ExtensionVcsShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
   const args = [
     "show",
@@ -275,6 +344,7 @@ export function buildGitShowArgs(
     "--no-ext-diff",
     "--find-renames",
     ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
   ];
 
   if (input.ref) {
@@ -289,6 +359,7 @@ export function buildGitShowArgs(
 export function buildGitStashShowArgs(
   input: ExtensionVcsStashShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
   const args = [
     "stash",
@@ -297,6 +368,7 @@ export function buildGitStashShowArgs(
     "--no-ext-diff",
     "--find-renames",
     ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
   ];
 
   if (input.ref) {
@@ -304,6 +376,11 @@ export function buildGitStashShowArgs(
   }
 
   return withNormalizedDiffPrefixes(withGitMovedLineColorConfig(args, colorMoved));
+}
+
+/** Name the commit behind one stash entry, reading a bare number as Git's own stash commands do. */
+export function resolveGitStashRevision(ref = "0") {
+  return /^\d+$/.test(ref) ? `stash@{${ref}}` : ref;
 }
 
 function formatGitCommandLabel(input: GitBackedInput) {
@@ -382,6 +459,20 @@ function createMissingRepoError(input: GitBackedInput) {
   return new HunkExtensionUserError(
     `\`${formatGitCommandLabel(input)}\` must be run inside a Git repository.`,
     { suggestions: getMissingRepoHelp(input) },
+  );
+}
+
+/** Explain that a review of uncommitted changes has no working tree to read. */
+function createMissingWorktreeError(input: GitBackedInput) {
+  return new HunkExtensionUserError(
+    `\`${formatGitCommandLabel(input)}\` needs a working tree, and there is none here.`,
+    {
+      suggestions: [
+        "Run it from a checkout, or review commits instead:",
+        "  hunk show <ref>",
+        "  hunk diff <from> <to>",
+      ],
+    },
   );
 }
 
@@ -471,6 +562,10 @@ function translateGitExitFailure(input: GitBackedInput, stderr: string) {
     return createMissingStashError(input);
   }
 
+  if (stderr.includes("must be run in a work tree")) {
+    return createMissingWorktreeError(input);
+  }
+
   return createGenericGitError(input, stderr);
 }
 
@@ -528,13 +623,25 @@ async function runGitCommandAsync({
   preventOptionalLocks = false,
   signal,
   acceptedExitCodes = [0],
+  maxOutputBytes,
+  preventLazyFetch = false,
+  spoolStdout,
 }: RunGitCommandOptions): Promise<RunGitCommandResult> {
   let result: Awaited<ReturnType<typeof runAbortableCommand>>;
   try {
     result = await runAbortableCommand([gitExecutable, ...args], {
       cwd,
       signal,
-      env: preventOptionalLocks ? { ...process.env, GIT_OPTIONAL_LOCKS: "0" } : undefined,
+      maxOutputBytes,
+      spoolStdout,
+      env:
+        preventOptionalLocks || preventLazyFetch
+          ? {
+              ...process.env,
+              ...(preventOptionalLocks ? { GIT_OPTIONAL_LOCKS: "0" } : {}),
+              ...(preventLazyFetch ? { GIT_NO_LAZY_FETCH: "1" } : {}),
+            }
+          : undefined,
     });
   } catch (error) {
     if (signal?.aborted) signal.throwIfAborted();
@@ -552,6 +659,102 @@ async function runGitCommandAsync({
 /** Run one Git command asynchronously and return its decoded stdout. */
 export async function runGitTextAsync(options: RunGitTextOptions): Promise<string> {
   return (await runGitCommandAsync(options)).stdout;
+}
+
+/** Patch bytes held for a diff that may still turn out to need files excluded. */
+const MAX_UNCHECKED_PATCH_BYTES = 64 * 1024 * 1024;
+
+export interface GitReviewDiff {
+  patchText: string;
+  /** Changed files left out of the patch because they are too large to render. */
+  largeFiles: GitNumstatFile[];
+}
+
+/**
+ * Load one diff's patch, leaving out files too large to render.
+ *
+ * Only the stats say which files those are, and collecting them costs Git as much as the patch
+ * itself. Both start together: nearly every diff has no such file, so its patch is already the
+ * right one. When a file is too large, or the unchecked patch outgrows its bound, that patch is
+ * dropped and Git runs again with the exclusions.
+ */
+export async function loadGitReviewDiff({
+  input,
+  patchInput,
+  colorMoved,
+  submoduleLog,
+  worktreeRoot,
+  signal,
+  ...options
+}: Omit<RunGitTextOptions, "args"> & {
+  /** The diff to render, which may name resolved endpoints in place of the user's range. */
+  patchInput: ExtensionVcsDiffInput;
+  colorMoved: GitColorMovedOptions | null;
+  /** Whether Git is configured to print submodule changes as commit lists, not patches. */
+  submoduleLog: boolean;
+  /** Where changed files can be measured, when the review has a worktree. */
+  worktreeRoot: string | undefined;
+}): Promise<GitReviewDiff> {
+  const uncheckedPatch = new AbortController();
+  // Any failure here falls through to the authoritative run below, which reports it.
+  const unchecked = runGitCommandAsync({
+    ...options,
+    input,
+    args: buildGitDiffArgs(patchInput, [], colorMoved, submoduleLog),
+    maxOutputBytes: MAX_UNCHECKED_PATCH_BYTES,
+    // The stats need the same objects, and both runs would download them. This one fails instead,
+    // and the run below finds them already fetched.
+    preventLazyFetch: true,
+    // Only a terminal review has an interface to load meanwhile.
+    spoolStdout: process.stdout.isTTY === true,
+    signal: signal ? AbortSignal.any([signal, uncheckedPatch.signal]) : uncheckedPatch.signal,
+  }).then(
+    (result) => result.stdout,
+    () => undefined,
+  );
+
+  try {
+    const numstat = await runGitTextAsync({
+      ...options,
+      input,
+      args: buildGitDiffNumstatArgs(patchInput),
+      signal,
+    });
+    const largeFiles: GitNumstatFile[] = [];
+    for (const file of parseGitNumstat(numstat)) {
+      if (
+        await shouldSkipLargeTrackedDiff(file, worktreeRoot, patchInput, {
+          colorMoved,
+          gitExecutable: options.gitExecutable,
+          signal,
+        })
+      ) {
+        largeFiles.push(file);
+      }
+    }
+    if (largeFiles.length === 0) {
+      const patchText = await unchecked;
+      if (patchText !== undefined) return { patchText, largeFiles };
+    }
+
+    uncheckedPatch.abort();
+    const patchText = await runGitTextAsync({
+      ...options,
+      input,
+      args: buildGitDiffArgs(
+        patchInput,
+        largeFiles.map((file) => file.path),
+        colorMoved,
+        submoduleLog,
+      ),
+      signal,
+    });
+    return { patchText, largeFiles };
+  } finally {
+    // Reap the unchecked child on every path so it never outlives this load.
+    uncheckedPatch.abort();
+    await unchecked;
+  }
 }
 
 const GIT_BOOLEAN_TRUE_VALUES = new Set(["true", "yes", "on", "1", "always"]);
@@ -575,25 +778,41 @@ function normalizeGitColorMovedMode(value: string | undefined) {
   return value;
 }
 
+/** Read one Git config value, or undefined when it is unset or empty. */
+async function readGitConfigAsync(
+  input: GitBackedInput,
+  key: string,
+  options: Omit<RunGitTextOptions, "input" | "args">,
+) {
+  const result = await runGitCommandAsync({
+    input,
+    args: ["config", "--get", key],
+    ...options,
+    acceptedExitCodes: [0, 1],
+  });
+  return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+/** Return whether Git is configured to print submodule changes as commit lists, not patches. */
+export async function resolveGitSubmoduleLogAsync(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+) {
+  return (await readGitConfigAsync(input, "diff.submodule", options)) === "log";
+}
+
 /** Resolve moved-line configuration without blocking an embedded renderer. */
 export async function resolveGitColorMovedOptionsAsync(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ): Promise<GitColorMovedOptions | null> {
-  const readConfig = async (key: string) => {
-    const result = await runGitCommandAsync({
-      input,
-      args: ["config", "--get", key],
-      ...options,
-      acceptedExitCodes: [0, 1],
-    });
-    return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
-  };
-  const gitMode = normalizeGitColorMovedMode(await readConfig("diff.colorMoved"));
+  const gitMode = normalizeGitColorMovedMode(
+    await readGitConfigAsync(input, "diff.colorMoved", options),
+  );
   if (gitMode === null) return null;
   const mode = gitMode ?? (input.options.colorMoved ? "zebra" : undefined);
   if (!mode) return null;
-  return { mode, whitespaceMode: await readConfig("diff.colorMovedWS") };
+  return { mode, whitespaceMode: await readGitConfigAsync(input, "diff.colorMovedWS", options) };
 }
 
 /**
@@ -713,8 +932,7 @@ function isReviewableUntrackedPath(repoRoot: string, filePath: string) {
   try {
     pathInfo = fs.lstatSync(absolutePath);
   } catch {
-    // If the path disappeared after `git status`, let downstream synthesis
-    // surface the same error path users would have seen before this filter.
+    // Keep a path `git status` listed but Hunk cannot stat; synthesis shows it as unreadable.
     return true;
   }
 
@@ -833,10 +1051,49 @@ export interface GitMetadata {
   commonDir: string;
 }
 
-/** Resolve repository, per-worktree, and shared Git metadata directories. */
+/**
+ * Resolve repository, per-worktree, and shared Git metadata directories.
+ *
+ * Watch mode asks after every reload and blocks the UI while it waits, so one process answers all
+ * three. Git before 2.31 echoes `--path-format` back instead of applying it, and a path can hold a
+ * newline; any answer that is not three absolute paths is asked again one directory at a time.
+ */
 export function resolveGitMetadata(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
+): GitMetadata {
+  const combined = runGitCommand({
+    input,
+    args: [
+      "rev-parse",
+      "--show-toplevel",
+      "--absolute-git-dir",
+      "--path-format=absolute",
+      "--git-common-dir",
+    ],
+    ...options,
+    // Without a working tree Git refuses `--show-toplevel`; the separate queries handle that.
+    acceptedExitCodes: [0, 128],
+  });
+  const directories = combined.stdout.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (
+    combined.exitCode === 0 &&
+    directories.length === 3 &&
+    directories.every((directory) => isAbsolute(directory))
+  ) {
+    const [repoRoot, gitDir, commonDir] = directories.map((directory) =>
+      normalizePathForOS(directory),
+    ) as [string, string, string];
+    return { repoRoot, gitDir, commonDir };
+  }
+
+  return resolveGitMetadataSeparately(input, options);
+}
+
+/** Resolve each metadata directory with its own Git process, for any Git and any path. */
+function resolveGitMetadataSeparately(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args">,
 ): GitMetadata {
   const cwd = options.cwd ?? process.cwd();
   const repoRoot = resolveGitRepoRoot(input, options);
@@ -860,16 +1117,34 @@ export function resolveGitMetadata(
   return { repoRoot, gitDir, commonDir };
 }
 
+/** Return whether an input can only name changes to an index or working tree. */
+function requiresGitWorktree(input: GitBackedInput) {
+  return (
+    input.kind === "stash-show" ||
+    (input.kind === "vcs" && (input.staged || !requireGitDiffRangeArg(input)))
+  );
+}
+
+/**
+ * Resolve the directory a review runs Git from: the worktree root, or the Git directory when a
+ * review of committed objects runs where there is no worktree, such as a bare repository.
+ */
 export function resolveGitRepoRoot(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ) {
-  const repoRoot = runGitText({
+  const worktree = runGitCommand({
     input,
     args: ["rev-parse", "--show-toplevel"],
     ...options,
-  }).trim();
-  return normalizePathForOS(repoRoot);
+    acceptedExitCodes: requiresGitWorktree(input) ? [0] : [0, 128],
+  });
+  // Outside any repository this second query fails with the usual missing-repository error.
+  const repoRoot =
+    worktree.exitCode === 0
+      ? worktree.stdout
+      : runGitText({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
+  return normalizePathForOS(repoRoot.trim());
 }
 
 /** Resolve one commit-ish ref to the exact commit object used for later blob reads. */
@@ -1067,14 +1342,33 @@ export function resolveGitDiffEndpoints(
   return null;
 }
 
-/** Resolve a Git repository root without blocking renderer input. */
+/**
+ * Resolve `resolveGitRepoRoot`'s directory without blocking renderer input, and say whether it is
+ * a worktree whose files belong to the review.
+ */
+export async function resolveGitReviewRootAsync(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+) {
+  const worktree = await runGitCommandAsync({
+    input,
+    args: ["rev-parse", "--show-toplevel"],
+    ...options,
+    acceptedExitCodes: requiresGitWorktree(input) ? [0] : [0, 128],
+  });
+  const hasWorktree = worktree.exitCode === 0;
+  const repoRoot = hasWorktree
+    ? worktree.stdout
+    : await runGitTextAsync({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
+  return { repoRoot: normalizePathForOS(repoRoot.trim()), hasWorktree };
+}
+
+/** Resolve only the directory from `resolveGitReviewRootAsync`. */
 export async function resolveGitRepoRootAsync(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ) {
-  return normalizePathForOS(
-    (await runGitTextAsync({ input, args: ["rev-parse", "--show-toplevel"], ...options })).trim(),
-  );
+  return (await resolveGitReviewRootAsync(input, options)).repoRoot;
 }
 
 /** Resolve one exact commit ref without blocking renderer input. */
