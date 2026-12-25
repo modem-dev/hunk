@@ -3,6 +3,7 @@ import type { DiffFile } from "../../core/changeset/model";
 import {
   buildFileSectionLayouts,
   collectIntersectingFileSectionIds,
+  fileSectionRowDistance,
   findFileSectionAtOffset,
   type FileSectionLayout,
 } from "./fileSectionLayout";
@@ -99,5 +100,20 @@ describe("fileSectionLayout helpers", () => {
     expect(gap3[1]?.headerTop).toBe(8);
     expect(gap3[1]?.bodyTop).toBe(9);
     expect(gap3[1]?.sectionBottom).toBe(13);
+  });
+
+  test("counts rows between a section and the viewport", () => {
+    const [alpha, beta, gamma] = layouts as [
+      FileSectionLayout,
+      FileSectionLayout,
+      FileSectionLayout,
+    ];
+
+    expect(fileSectionRowDistance(beta, 6, 10)).toBe(0);
+    expect(fileSectionRowDistance(beta, 0, 6)).toBe(0);
+    expect(fileSectionRowDistance(alpha, 5, 10)).toBe(1);
+    expect(fileSectionRowDistance(alpha, 9, 12)).toBe(5);
+    expect(fileSectionRowDistance(gamma, 0, 11)).toBe(1);
+    expect(fileSectionRowDistance(gamma, 0, 5)).toBe(7);
   });
 });

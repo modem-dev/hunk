@@ -77,6 +77,8 @@ interface AvailabilitySnapshot {
 }
 
 export interface ExtensionPaneController {
+  /** Planned registrations free to render the current review facts; others keep their last ones. */
+  acceptedPanes: ReadonlySet<RegisteredPane>;
   beginPaneResize: (planned: PlannedPane, event: TuiMouseEvent) => boolean;
   createPaneControls: (extensionId: string) => ExtensionPaneControls;
   currentLinePaint: ExtensionCurrentLinePaint | null;
@@ -431,16 +433,15 @@ export function useExtensionPaneController({
     );
   }, [availabilityRequest, notifyWarning]);
 
+  /** Report whether a pane stays planned for pending paint without a fresh `available` answer. */
+  const retainedForPendingPaint = (registered: RegisteredPane) =>
+    currentLinePaintPending && retainedCurrentLinePaneRegistrationsRef.current.has(registered);
+
   // Keep accepted current-line panes mounted while fresh paint is being prepared.
   const acceptedOpenPaneKeys = effectiveOpenPaneKeys.filter((key) => {
     const pane = sessionPanes.find((entry) => entry.key === key);
     if (!pane || quarantinedRef.current.has(pane.registered)) return false;
-    if (
-      currentLinePaintPending &&
-      retainedCurrentLinePaneRegistrationsRef.current.has(pane.registered)
-    ) {
-      return true;
-    }
+    if (retainedForPendingPaint(pane.registered)) return true;
     if (!pane.registered.pane.available) return true;
     return (
       availabilitySnapshot.request === availabilityRequest &&
@@ -487,6 +488,14 @@ export function useExtensionPaneController({
       paneSizes,
       sessionPanes,
     ],
+  );
+
+  // A pane retained for pending paint keeps its rectangle, but `available` has not been asked about
+  // these facts, so its component must stay on the ones it last accepted.
+  const acceptedPanes = new Set(
+    paneLayout.panes
+      .map(({ pane }) => pane.registered)
+      .filter((registered) => !registered.pane.available || !retainedForPendingPaint(registered)),
   );
 
   useLayoutEffect(() => {
@@ -681,6 +690,7 @@ export function useExtensionPaneController({
   });
 
   return {
+    acceptedPanes,
     beginPaneResize,
     createPaneControls,
     currentLinePaint,

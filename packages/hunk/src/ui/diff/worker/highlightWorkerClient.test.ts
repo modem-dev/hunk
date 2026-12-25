@@ -426,6 +426,40 @@ describe("highlight worker client", () => {
     expect(control.state.messages).toHaveLength(0);
   });
 
+  test("takes the waiting render nearest the viewport when the worker frees up", async () => {
+    const control = createTestHighlightWorker();
+    registerHighlightWorker(control.worker);
+    const distances: Record<string, number> = { active: 0, below: 40, far: Infinity, seen: 10 };
+    const pending = Object.keys(distances).map((name) =>
+      highlightDiffInWorker({
+        aliasContext: false,
+        appearance: "dark",
+        language: name,
+        metadata: createTestDiffFile().metadata,
+        theme: "github-dark-default",
+        viewportDistance: () => distances[name]!,
+      }),
+    );
+    // Scrolling while jobs wait changes which of them the reader is looking at.
+    distances.below = 0;
+
+    for (let index = 0; index < pending.length; index += 1) {
+      control.reply({
+        version: HIGHLIGHT_WORKER_PROTOCOL_VERSION,
+        id: control.state.messages[index]?.id,
+        kind: "diff",
+        ok: true,
+        code: emptyCompactDiffResponse(),
+      });
+      await Bun.sleep(0);
+    }
+
+    await Promise.all(pending);
+    expect(
+      control.state.messages.map((message) => "language" in message && message.language),
+    ).toEqual(["active", "below", "seen", "far"]);
+  });
+
   test("removes aborted queued document jobs without disturbing queue order", async () => {
     const control = createTestHighlightWorker();
     registerHighlightWorker(control.worker);

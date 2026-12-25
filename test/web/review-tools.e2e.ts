@@ -7,7 +7,8 @@
  * state per browser, and passes axe — all without a CSP violation or console error.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   seedTestOpenSidePanel,
   startTestWebReview,

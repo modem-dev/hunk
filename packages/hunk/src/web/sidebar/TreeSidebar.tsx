@@ -27,7 +27,7 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "
 import { reviewFileChangeGlyph, reviewSidebarBadges } from "../../core/review/fileLabels";
 import type { ReviewFileChangeKind } from "../../core/review/types";
 import { formatCount } from "../format/lineCounts";
-import { sidebarEntry, treePathsOf, type FileSidebarProps } from "./sidebarEntry";
+import { sameTreeRows, sidebarEntry, treePathsOf, type FileSidebarProps } from "./sidebarEntry";
 import {
   directoryViewedRollups,
   formatNoteCountLabel,
@@ -141,6 +141,9 @@ export function treeMarkStyles() {
     `[data-type="item"][data-item-selected="true"]::after { content: ""; position: absolute;` +
       ` left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px;` +
       ` background: var(--hunk-accent); }`,
+    // The page's forced-colors rules cannot reach in here either.
+    `@media (forced-colors: active) {` +
+      ` [data-type="item"][data-item-selected="true"]::after { background: Highlight; } }`,
   ];
 }
 
@@ -164,15 +167,31 @@ function reviewOrderIndex(paths: readonly string[]) {
   return order;
 }
 
+/** Return the last value `same` accepts as equal to `next`, so equal content keeps one identity. */
+function useStable<T>(next: T, same: (previous: T, next: T) => boolean) {
+  const held = useRef(next);
+  if (!same(held.current, next)) held.current = next;
+  return held.current;
+}
+
+/** Report whether two path lists are equal, in order. */
+function samePaths(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((path, index) => path === right[index]);
+}
+
 /** The hierarchical sidebar, drawn by `@pierre/trees`. */
 export default function TreeSidebar({
-  entries,
+  entries: nextEntries,
   noteCounts,
   selectedKey,
   onSelectFile,
   viewedStatuses,
 }: Omit<FileSidebarProps, "mode">) {
-  const paths = useMemo(() => treePathsOf(entries), [entries]);
+  const entries = useStable(nextEntries, sameTreeRows);
+  const paths = useStable(
+    useMemo(() => treePathsOf(entries), [entries]),
+    samePaths,
+  );
   const byPath = useMemo(
     () => new Map(entries.map((entry, index) => [paths[index]!, entry])),
     [entries, paths],
@@ -276,40 +295,33 @@ export default function TreeSidebar({
     },
   });
 
-  // A new generation or more loaded files replace the tree's paths and statuses.
-  const firstRender = useRef(true);
+  // Replacing the paths rebuilds the tree with every folder open, so only a different set or order
+  // of files does it: a reload of the same files keeps the folders the reader collapsed.
+  const firstPaths = useRef(true);
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
+    if (firstPaths.current) {
+      firstPaths.current = false;
       return;
     }
     model.resetPaths(paths);
-    model.setGitStatus(
-      entries.map((entry, index) => ({
-        path: paths[index]!,
-        status: gitStatusOf(entry.changeKind, entry.flags.untracked),
-      })),
-    );
-  }, [model, paths, entries]);
+  }, [model, paths]);
 
-  // Note badges, viewed marks, and folder roll-ups are row decorations, which the tree repaints
-  // only when a row changes; clearing and restating the statuses changes every row.
-  const firstCounts = useRef(true);
+  // Line counts, note badges, viewed marks, and folder roll-ups are row decorations, which the
+  // tree repaints only when a row changes; clearing and restating the statuses changes every row.
+  const firstRows = useRef(true);
   useEffect(() => {
-    if (firstCounts.current) {
-      firstCounts.current = false;
+    if (firstRows.current) {
+      firstRows.current = false;
       return;
     }
     model.setGitStatus([]);
     model.setGitStatus(
-      latest.current.byPath.size > 0
-        ? Array.from(latest.current.byPath, ([path, entry]) => ({
-            path,
-            status: gitStatusOf(entry.changeKind, entry.flags.untracked),
-          }))
-        : [],
+      Array.from(latest.current.byPath, ([path, entry]) => ({
+        path,
+        status: gitStatusOf(entry.changeKind, entry.flags.untracked),
+      })),
     );
-  }, [model, noteCounts, viewedStatuses]);
+  }, [model, entries, noteCounts, viewedStatuses]);
 
   // Follow the store's selection, whoever made it.
   const selectedIndex = entries.findIndex((entry) => entry.key === selectedKey);

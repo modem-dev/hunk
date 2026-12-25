@@ -10,12 +10,64 @@ export interface SanitizeTerminalTextOptions {
 const controlCodeRegex = /[\x00-\x1f\x7f-\x9f]/;
 // Keep these global regexes private and use them only with String#replace below.
 // Calling test/exec on shared /g regexes would make lastIndex stateful between calls.
-const sevenBitControlStrings =
-  /\x1b(?:\][\s\S]*?(?:\x07|\x1b\\|\x9c)|[PX^_][\s\S]*?(?:\x1b\\|\x9c)|\[[0-?]*[ -/]*[@-~])/g;
-const c1ControlStrings = /[\x90\x98\x9d\x9e\x9f][\s\S]*?(?:\x07|\x1b\\|\x9c)/g;
 const c1Csi = /\x9b[0-?]*[ -/]*[@-~]/g;
 const preservedStyleTokenDelimiters = /[\u{f0000}\u{f0001}]/gu;
 const preservedStyleTokens = /\u{f0000}(\d+)\u{f0001}/gu;
+
+/**
+ * Removes 7-bit control strings and CSI sequences, replacing each CSI with `replaceCsi`'s answer.
+ * An opener with no terminator after it stays for the control-character pass. Each terminator is
+ * searched for only until it is known to be absent, so many unterminated openers stay linear.
+ */
+function stripSevenBitSequences(text: string, replaceCsi: (sequence: string) => string) {
+  const opener = /\x1b(?:[\]PX^_]|\[[0-?]*[ -/]*[@-~])/g;
+  const oscEnd = /\x07|\x1b\\|\x9c/g;
+  const stringEnd = /\x1b\\|\x9c/g;
+  const exhausted = new Set<RegExp>();
+  let result = "";
+  let copied = 0;
+
+  for (let match = opener.exec(text); match; match = opener.exec(text)) {
+    let replacement = "";
+    let end = opener.lastIndex;
+    if (match[0][1] === "[") {
+      replacement = replaceCsi(match[0]);
+    } else {
+      const terminator = match[0][1] === "]" ? oscEnd : stringEnd;
+      if (exhausted.has(terminator)) continue;
+
+      terminator.lastIndex = end;
+      if (!terminator.test(text)) {
+        exhausted.add(terminator);
+        continue;
+      }
+      end = terminator.lastIndex;
+    }
+
+    result += text.slice(copied, match.index) + replacement;
+    copied = end;
+    opener.lastIndex = end;
+  }
+  return result + text.slice(copied);
+}
+
+/** Removes C1 control strings, stopping at the first opener that has no terminator after it. */
+function stripC1ControlStrings(text: string) {
+  const opener = /[\x90\x98\x9d\x9e\x9f]/g;
+  const terminator = /\x07|\x1b\\|\x9c/g;
+  let result = "";
+  let copied = 0;
+
+  for (let match = opener.exec(text); match; match = opener.exec(text)) {
+    terminator.lastIndex = opener.lastIndex;
+    if (!terminator.test(text)) break;
+
+    result += text.slice(copied, match.index);
+    copied = terminator.lastIndex;
+    opener.lastIndex = copied;
+  }
+  return result + text.slice(copied);
+}
 
 /** Normalize untrusted terminal-bound text before rendering it in Hunk UI surfaces. */
 export function sanitizeTerminalText(
@@ -52,9 +104,7 @@ export function sanitizeTerminalText(
   // an internal token that later restores an ANSI sequence at the wrong location.
   const tokenSafeText = preserveAnsiStyle ? text.replace(preservedStyleTokenDelimiters, "") : text;
 
-  const sanitized = tokenSafeText
-    .replace(sevenBitControlStrings, preserveStyle)
-    .replace(c1ControlStrings, "")
+  const sanitized = stripC1ControlStrings(stripSevenBitSequences(tokenSafeText, preserveStyle))
     .replace(c1Csi, "")
     .replace(controlCharacters, "");
 

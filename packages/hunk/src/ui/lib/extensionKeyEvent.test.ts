@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { KeyEvent } from "@opentui/core";
+import { KeyEvent, parseKeypress } from "@opentui/core";
 import { toExtensionKeyEvent } from "./extensionKeyEvent";
 
 describe("toExtensionKeyEvent", () => {
@@ -31,5 +31,11 @@ describe("toExtensionKeyEvent", () => {
     expect(Object.isFrozen(snapshot)).toBe(true);
     expect("preventDefault" in snapshot).toBe(false);
     expect("stopPropagation" in snapshot).toBe(false);
+  });
+
+  test("publishes Command from the Kitty protocol as meta", () => {
+    const command = parseKeypress("\u001b[99;9u", { useKittyKeyboard: true });
+
+    expect(toExtensionKeyEvent(new KeyEvent(command!))).toMatchObject({ name: "c", meta: true });
   });
 });

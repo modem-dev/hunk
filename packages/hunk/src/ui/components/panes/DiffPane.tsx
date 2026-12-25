@@ -81,6 +81,7 @@ import {
   buildFileSectionLayouts,
   buildInStreamFileHeaderHeights,
   collectIntersectingFileSectionIds,
+  fileSectionRowDistance,
   findHeaderOwningFileSection,
   shouldRenderInStreamFileHeader,
   type FileSectionLayout,
@@ -111,7 +112,7 @@ import type { VisibleBodyBounds } from "../../diff/rowWindowing";
 import type { ResolvedFileViewLayout } from "../../fileViews/useFileViews";
 import { measureFileViewGeometry } from "../../fileViews/geometry";
 import { buildFileViewRenderPlan } from "../../fileViews/renderPlan";
-import { prefetchHighlightedDiff } from "../../diff/useHighlightedDiff";
+import { prefetchHighlightedDiffs, speculateHighlightedDiff } from "../../diff/useHighlightedDiff";
 import { buildFileRenderWindow, buildFileSectionIndexById } from "../../lib/fileRenderWindow";
 import { selectionInvalidationIdentity, type CopySelectionContext } from "./copySelection";
 import { SelectionActionBar } from "./SelectionActionBar";
@@ -285,6 +286,7 @@ function buildHighlightPrefetchFileIds({
 const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_EXPANDED_GAPS_BY_FILE_ID: Record<string, ReadonlySet<string>> = {};
 const EMPTY_FILE_VIEWS: ReadonlyMap<string, ResolvedFileViewLayout> = new Map();
+const NO_ADJACENT_THEMES: readonly AppTheme[] = [];
 const EMPTY_LINE_HIGHLIGHTS: ReadonlyMap<string, readonly ValidatedLineHighlight[]> = new Map();
 const EMPTY_SOURCE_STATUS_BY_FILE_ID: Record<string, FileSourceStatus> = {};
 const NOOP_TOGGLE_GAP = () => {};
@@ -350,6 +352,7 @@ export function DiffPane({
   selectedFileTopAlignRequestId = 0,
   selectedHunkRevealRequestId,
   theme,
+  adjacentThemes = NO_ADJACENT_THEMES,
   width,
   height,
   cancelCopySelectionRef,
@@ -444,6 +447,8 @@ export function DiffPane({
   selectedFileTopAlignRequestId?: number;
   selectedHunkRevealRequestId?: number;
   theme: AppTheme;
+  /** Themes one key away from `theme`, whose colors are worth preparing. */
+  adjacentThemes?: readonly AppTheme[];
   width: number;
   height?: number;
   cancelCopySelectionRef?: RefObject<(() => void) | null>;
@@ -475,6 +480,7 @@ export function DiffPane({
   onScrollCodeHorizontally?: (delta: number) => void;
   onSelectFile: (fileId: string) => void;
   onToggleGap?: (fileId: string, gapKey: string) => void;
+  /** Receives every measured line, including while the marker is off. */
   onLineCursorsChange?: (cursors: LineCursorList) => void;
   onReviewVerticalStopsChange?: (stops: ReviewVerticalStops) => void;
   currentLinePaintRequested?: boolean;
@@ -1336,15 +1342,16 @@ export function DiffPane({
   );
 
   const measuredLineCursors = useMemo(
-    // Nothing reads the stops while the marker is off.
-    () => (cursorLine === "off" ? EMPTY_LINE_CURSORS : buildLineCursors(files, sectionGeometry)),
-    [cursorLine, files, sectionGeometry],
+    () => buildLineCursors(files, sectionGeometry),
+    [files, sectionGeometry],
   );
   const lineCursorStabilizerRef = useRef<ReturnType<typeof createLineCursorStabilizer> | null>(
     null,
   );
   lineCursorStabilizerRef.current ??= createLineCursorStabilizer();
-  const lineCursors = lineCursorStabilizerRef.current(measuredLineCursors);
+  const revealableLineCursors = lineCursorStabilizerRef.current(measuredLineCursors);
+  // No marker rests on a line while it is off, but a command can still reveal a measured one.
+  const lineCursors = cursorLine === "off" ? EMPTY_LINE_CURSORS : revealableLineCursors;
   /** Locate one measured row in whole-stream rows, addressed by its file and plan anchor. */
   const rowBoundsInStream = useCallback(
     (fileId: string, stableKey: string) => {
@@ -1371,8 +1378,8 @@ export function DiffPane({
   );
 
   useEffect(() => {
-    onLineCursorsChange?.(lineCursors);
-  }, [lineCursors, onLineCursorsChange]);
+    onLineCursorsChange?.(revealableLineCursors);
+  }, [onLineCursorsChange, revealableLineCursors]);
 
   const measuredReviewVerticalStops = useMemo(
     () => buildReviewVerticalStops(files, sectionGeometry, lineCursors),
@@ -1638,14 +1645,63 @@ export function DiffPane({
       return;
     }
 
-    for (const file of files) {
-      if (!highlightPrefetchFileIds.has(file.id)) {
-        continue;
-      }
+    const viewportBottom = renderScrollTop + scrollViewport.height;
+    const demand = files.flatMap((file, index) =>
+      highlightPrefetchFileIds.has(file.id)
+        ? [
+            {
+              file,
+              distance: fileSectionRowDistance(
+                fileSectionLayouts[index]!,
+                renderScrollTop,
+                viewportBottom,
+              ),
+            },
+          ]
+        : [],
+    );
 
-      void prefetchHighlightedDiff({ file, theme });
-    }
-  }, [files, highlightPrefetchFileIds, initialWrappedRenderWindowWarmed, theme, wrapLines]);
+    // Once everything nearby is colored, warm what one more key can reveal: the first and last
+    // screens, and the files on screen in the themes beside the selected one.
+    let current = true;
+    const isCurrent = () => current;
+    void prefetchHighlightedDiffs({ demand, theme }).then(() => {
+      if (!current) return;
+
+      const jumpFileIds = new Set([
+        ...collectIntersectingFileSectionIds(fileSectionLayouts, 0, scrollViewport.height),
+        ...collectIntersectingFileSectionIds(
+          fileSectionLayouts,
+          totalContentHeight - scrollViewport.height,
+          totalContentHeight,
+        ),
+      ]);
+      for (const file of files) {
+        if (jumpFileIds.has(file.id)) void speculateHighlightedDiff({ file, theme, isCurrent });
+      }
+      for (const adjacentTheme of adjacentThemes) {
+        for (const { file, distance } of demand) {
+          if (distance === 0) {
+            void speculateHighlightedDiff({ file, theme: adjacentTheme, isCurrent });
+          }
+        }
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [
+    adjacentThemes,
+    fileSectionLayouts,
+    files,
+    highlightPrefetchFileIds,
+    initialWrappedRenderWindowWarmed,
+    renderScrollTop,
+    scrollViewport.height,
+    theme,
+    totalContentHeight,
+    wrapLines,
+  ]);
 
   // Keep the selected file/hunk derived from the visible viewport for actual scroll-driven
   // movement, while leaving the initial mount and non-scroll relayouts alone.
@@ -2562,7 +2618,21 @@ export function DiffPane({
     }
 
     suppressViewportSelectionSync();
-    scrollBox.scrollTo(clampReviewScrollTop(revealScrollTop, viewportHeight));
+    const targetTop = clampReviewScrollTop(revealScrollTop, viewportHeight);
+    scrollBox.scrollTo(targetTop);
+
+    // A note added by the same command makes the stream taller, but the scroll box still clamps
+    // to the height it last laid out. Near the end of the stream that stops short of the note, so
+    // finish the scroll once the new height settles, unless something else has moved since.
+    const reachedTop = scrollBox.scrollTop;
+    if (reachedTop < targetTop) {
+      const finishReveal = () => {
+        if (scrollRef.current?.scrollTop === reachedTop) {
+          scrollRef.current.scrollTo(targetTop);
+        }
+      };
+      for (const delay of [0, 16, 48]) setTimeout(finishReveal, delay);
+    }
   }, [
     clampReviewScrollTop,
     clearPendingFileTopAlign,

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileBytecodeArgs } from "../../scripts/build/compile-bytecode";
 import { productionDefineArgs } from "../../scripts/build/production-define";
+import { removeTestDirectory } from "../helpers/filesystem";
 
 const root = mkdtempSync(join(tmpdir(), "hunk-compiled-production-react-"));
 const executable = join(root, process.platform === "win32" ? "fixture.exe" : "fixture");
@@ -37,9 +38,8 @@ beforeAll(() => {
   if (build.exitCode !== 0) throw new Error(build.stderr.toString());
 }, 30_000);
 
-afterAll(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+// Windows can hold the compiled executable open briefly after its last run exits.
+afterAll(() => removeTestDirectory(root));
 
 renderingTest(
   "a release bundle re-renders without leaving React performance entries behind",
