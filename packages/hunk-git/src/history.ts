@@ -229,6 +229,8 @@ export function buildGitHistoryArgs(input: ExtensionVcsHistoryInput) {
     "--parents",
     "--no-show-signature",
     "--no-color",
+    // The stream is decoded as UTF-8, whatever i18n.logOutputEncoding asks Git to print.
+    "--encoding=UTF-8",
     "--abbrev=8",
     "-z",
     "--format=%H%x00%h%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00%b",

@@ -146,6 +146,16 @@ function gitPatchColorArgs(colorMoved: GitColorMovedOptions | null) {
   ];
 }
 
+/**
+ * Return the flag that asks Git for submodule changes as parseable patches.
+ *
+ * `diff.submodule=log` prints a commit list with no patch, which would drop the submodule from the
+ * review. `diff.submodule=diff` already prints patches, so only the log format is overridden.
+ */
+function gitSubmoduleArgs(overrideSubmoduleLog: boolean) {
+  return overrideSubmoduleLog ? ["--submodule=short"] : [];
+}
+
 /** Add deterministic moved-line colors so the parser can classify Git's ANSI output reliably. */
 function withGitMovedLineColorConfig(args: string[], colorMoved: GitColorMovedOptions | null) {
   if (!colorMoved) {
@@ -160,8 +170,15 @@ export function buildGitDiffArgs(
   input: ExtensionVcsDiffInput,
   excludedPathspecs: string[] = [],
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
-  const args = ["diff", "--no-ext-diff", "--find-renames", ...gitPatchColorArgs(colorMoved)];
+  const args = [
+    "diff",
+    "--no-ext-diff",
+    "--find-renames",
+    ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
+  ];
 
   if (input.staged) {
     args.push("--staged");
@@ -268,6 +285,7 @@ export function buildGitIgnoredDirectoryArgs() {
 export function buildGitShowArgs(
   input: ExtensionVcsShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
   const args = [
     "show",
@@ -275,6 +293,7 @@ export function buildGitShowArgs(
     "--no-ext-diff",
     "--find-renames",
     ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
   ];
 
   if (input.ref) {
@@ -289,6 +308,7 @@ export function buildGitShowArgs(
 export function buildGitStashShowArgs(
   input: ExtensionVcsStashShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  overrideSubmoduleLog = false,
 ) {
   const args = [
     "stash",
@@ -297,6 +317,7 @@ export function buildGitStashShowArgs(
     "--no-ext-diff",
     "--find-renames",
     ...gitPatchColorArgs(colorMoved),
+    ...gitSubmoduleArgs(overrideSubmoduleLog),
   ];
 
   if (input.ref) {
@@ -571,25 +592,41 @@ function normalizeGitColorMovedMode(value: string | undefined) {
   return value;
 }
 
+/** Read one Git config value, or undefined when it is unset or empty. */
+async function readGitConfigAsync(
+  input: GitBackedInput,
+  key: string,
+  options: Omit<RunGitTextOptions, "input" | "args">,
+) {
+  const result = await runGitCommandAsync({
+    input,
+    args: ["config", "--get", key],
+    ...options,
+    acceptedExitCodes: [0, 1],
+  });
+  return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+/** Return whether Git is configured to print submodule changes as commit lists, not patches. */
+export async function resolveGitSubmoduleLogAsync(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+) {
+  return (await readGitConfigAsync(input, "diff.submodule", options)) === "log";
+}
+
 /** Resolve moved-line configuration without blocking an embedded renderer. */
 export async function resolveGitColorMovedOptionsAsync(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ): Promise<GitColorMovedOptions | null> {
-  const readConfig = async (key: string) => {
-    const result = await runGitCommandAsync({
-      input,
-      args: ["config", "--get", key],
-      ...options,
-      acceptedExitCodes: [0, 1],
-    });
-    return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
-  };
-  const gitMode = normalizeGitColorMovedMode(await readConfig("diff.colorMoved"));
+  const gitMode = normalizeGitColorMovedMode(
+    await readGitConfigAsync(input, "diff.colorMoved", options),
+  );
   if (gitMode === null) return null;
   const mode = gitMode ?? (input.options.colorMoved ? "zebra" : undefined);
   if (!mode) return null;
-  return { mode, whitespaceMode: await readConfig("diff.colorMovedWS") };
+  return { mode, whitespaceMode: await readGitConfigAsync(input, "diff.colorMovedWS", options) };
 }
 
 /**
@@ -829,10 +866,43 @@ export interface GitMetadata {
   commonDir: string;
 }
 
-/** Resolve repository, per-worktree, and shared Git metadata directories. */
+/**
+ * Resolve repository, per-worktree, and shared Git metadata directories.
+ *
+ * Watch mode asks after every reload and blocks the UI while it waits, so one process answers all
+ * three. Git before 2.31 echoes `--path-format` back instead of applying it, and a path can hold a
+ * newline; any answer that is not three absolute paths is asked again one directory at a time.
+ */
 export function resolveGitMetadata(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
+): GitMetadata {
+  const combined = runGitText({
+    input,
+    args: [
+      "rev-parse",
+      "--show-toplevel",
+      "--absolute-git-dir",
+      "--path-format=absolute",
+      "--git-common-dir",
+    ],
+    ...options,
+  });
+  const directories = combined.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (directories.length === 3 && directories.every((directory) => isAbsolute(directory))) {
+    const [repoRoot, gitDir, commonDir] = directories.map((directory) =>
+      normalizePathForOS(directory),
+    ) as [string, string, string];
+    return { repoRoot, gitDir, commonDir };
+  }
+
+  return resolveGitMetadataSeparately(input, options);
+}
+
+/** Resolve each metadata directory with its own Git process, for any Git and any path. */
+function resolveGitMetadataSeparately(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args">,
 ): GitMetadata {
   const cwd = options.cwd ?? process.cwd();
   const repoRoot = resolveGitRepoRoot(input, options);

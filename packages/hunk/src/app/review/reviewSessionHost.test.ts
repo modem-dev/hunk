@@ -287,6 +287,37 @@ describe("ReviewSessionHost navigation", () => {
     );
   });
 
+  test("reveals a focused comment's own line, and its hunk only without a measuring surface", () => {
+    const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
+    const revealed: Array<Parameters<RevealLineFn>> = [];
+    const revealLine: RevealLineFn = (...target) => {
+      revealed.push(target);
+      return "line";
+    };
+
+    const beta = { filePath: "beta.ts", side: "new" as const, line: 20 };
+    host.addLiveComment({ ...beta, summary: "quiet" }, "mcp:quiet", { revealLine });
+    expect(revealed).toEqual([]);
+
+    host.addLiveComment({ ...beta, summary: "one" }, "mcp:one", { reveal: true, revealLine });
+    host.addLiveCommentBatch(
+      [
+        { filePath: "alpha.ts", side: "new", line: 8, summary: "first" },
+        { ...beta, summary: "second" },
+      ],
+      "batch",
+      { revealMode: "first", revealLine },
+    );
+    expect(revealed).toEqual([
+      ["beta", "new", 20],
+      ["alpha", "new", 8],
+    ]);
+    expect(host.getAgentReveal()).toMatchObject({ noteId: "mcp:batch:0" });
+
+    host.addLiveComment({ ...beta, summary: "headless" }, "mcp:headless", { reveal: true });
+    expect(host.getSelection()).toEqual({ fileId: "beta", hunkIndex: 1 });
+  });
+
   test("walks annotated hunks from the notes the host holds", () => {
     const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
     expect(() => host.navigateToLocation({ commentDirection: "next" })).toThrow(
