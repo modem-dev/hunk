@@ -243,7 +243,8 @@ export function buildGitHistoryArgs(input: ExtensionVcsHistoryInput) {
   if (input.since !== undefined) args.push(`--since=${input.since}`);
   if (input.until !== undefined) args.push(`--until=${input.until}`);
   if (input.revision !== undefined) args.push(requireRevision(input.revision));
-  if (input.pathspecs?.length) args.push("--", ...input.pathspecs);
+  // Always end the revisions, or Git reads a revision that matches a local file as ambiguous.
+  args.push("--", ...(input.pathspecs ?? []));
   return args;
 }
 
@@ -368,7 +369,8 @@ export function openGitHistory(
   let child: ReturnType<typeof spawn>;
   try {
     child = spawn(gitExecutable, buildGitHistoryArgs(input), {
-      cwd: repoRoot,
+      // Pathspecs are relative to where the user ran the command, not to the repository root.
+      cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       windowsHide: true,

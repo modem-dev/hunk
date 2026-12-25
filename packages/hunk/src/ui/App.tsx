@@ -1984,6 +1984,7 @@ export function App({
       {statusBarVisible ? (
         <StatusLine
           badge={keyboardModeHint ?? null}
+          promptCovered={showHelp || feedback.isOpen}
           snapshot={statusLineSnapshot}
           terminalWidth={terminal.width}
           theme={activeTheme}

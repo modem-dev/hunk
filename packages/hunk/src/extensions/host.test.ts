@@ -203,6 +203,48 @@ export default function (hunk: HunkExtensionAPI) {
     expect(result.registry.pendingCustomEvents).toEqual([]);
   });
 
+  test("delivers bus payloads to another extension with their type intact", async () => {
+    const dir = createTempDir("hunk-host-event-types-");
+    const listener = createTestExtension(
+      dir,
+      "listener.ts",
+      `export default function (hunk) {
+  hunk.events.on("types:list", (files) =>
+    hunk.log(files.map((file) => file.toUpperCase()).join() + ":" + Object.isFrozen(files)));
+  hunk.events.on("types:match", (match) => hunk.log("match:" + match[0] + match.index));
+  hunk.events.on("types:subclass", (stack) => hunk.log("subclass:" + stack.top()));
+  hunk.events.on("types:map", (counts) => hunk.log("map:" + counts.get("a.ts")));
+  hunk.events.on("types:date", (at) => hunk.log("date:" + at.toISOString()));
+  hunk.events.on("types:object", (value) => hunk.log("object:" + Object.isFrozen(value)));
+}
+`,
+    );
+    const emitter = createTestExtension(
+      dir,
+      "emitter.ts",
+      `export default function (hunk) {
+  hunk.events.emit("types:list", ["a.ts", "b.ts"]);
+  hunk.events.emit("types:match", "a.ts".match(/ts/));
+  hunk.events.emit("types:subclass", new (class extends Array { top() { return this[0]; } })("x"));
+  hunk.events.emit("types:map", new Map([["a.ts", 3]]));
+  hunk.events.emit("types:date", new Date(0));
+  hunk.events.emit("types:object", { count: 1 });
+}
+`,
+    );
+
+    const result = await loadExtensions({ candidates: [listener, emitter], cwd: dir });
+
+    expect(result.registry.logs.map(({ message }) => message)).toEqual([
+      "A.TS,B.TS:true",
+      "match:ts2",
+      "subclass:x",
+      "map:3",
+      "date:1970-01-01T00:00:00.000Z",
+      "object:true",
+    ]);
+  });
+
   test("loads a folder extension whose index imports a sibling module", async () => {
     const dir = createTempDir("hunk-host-folder-");
     // The helper is written first so the index's relative import resolves.

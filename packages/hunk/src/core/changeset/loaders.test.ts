@@ -244,6 +244,38 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
+  test("keeps the rest of a review when one untracked file cannot be read", async () => {
+    const dir = createTempDir("hunk-unreadable-untracked-");
+    writeFileSync(join(dir, "note.txt"), "hello\n");
+
+    // A path deleted after the listing fails the same read as one another user owns.
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({
+            repoRoot: dir,
+            sourceLabel: dir,
+            title: "demo working copy",
+            patchText: "",
+            untrackedPaths: ["gone.txt", "note.txt"],
+          }),
+        },
+      },
+    };
+
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.changeset.files.map((file) => file.path)).toEqual(["gone.txt", "note.txt"]);
+    expect(bootstrap.changeset.files[0]?.metadata.hunks).toHaveLength(0);
+    expect(bootstrap.changeset.files[1]?.patch).toContain("+hello");
+  });
+
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
     const dir = createTempDir("hunk-adapter-review-info-");
     const adapter: VcsAdapter = {
@@ -1200,6 +1232,85 @@ describe("loadAppBootstrap", () => {
       { path: "conflicted-two.txt", additions: [] },
       { path: "moved.txt", additions: block.map((line) => `${line}\n`) },
     ]);
+  });
+
+  test("keeps every file and its source from a subdirectory when diff.relative is set", async () => {
+    const dir = createTempRepo("hunk-git-relative-");
+    git(dir, "config", "--local", "diff.relative", "true");
+    const nested = join(dir, "nested");
+    const before = "one\n\nthree\n";
+    const after = "one\n\nchanged\n";
+
+    mkdirSync(nested);
+    writeFileSync(join(dir, "root.ts"), before);
+    writeFileSync(join(nested, "inner.ts"), before);
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "root.ts"), after);
+    writeFileSync(join(nested, "inner.ts"), after);
+    git(dir, "add", ".");
+
+    const bootstrap = await loadFromRepo(nested, {
+      kind: "vcs",
+      staged: true,
+      options: { mode: "auto" },
+    });
+
+    const files = bootstrap.changeset.files;
+    expect(files.map((file) => file.path)).toEqual(["nested/inner.ts", "root.ts"]);
+    for (const file of files) {
+      expect(file.stats).toEqual({ additions: 1, deletions: 1 });
+    }
+    expect(await files[0]?.sourceFetcher?.getFullText("old")).toBe(before);
+    expect(await files[0]?.sourceFetcher?.getFullText("new")).toBe(after);
+  });
+
+  test("skips a too-large file once when reviewing from a subdirectory", async () => {
+    const dir = createTempRepo("hunk-git-large-subdirectory-");
+    const nested = join(dir, "nested");
+    mkdirSync(nested);
+    writeFileSync(join(dir, "large[1].txt"), "before\n");
+    writeFileSync(join(nested, "small.txt"), "before\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "large[1].txt"), "line\n".repeat(60_000));
+    writeFileSync(join(nested, "small.txt"), "after\n");
+
+    const bootstrap = await loadFromRepo(nested, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+
+    expect(
+      bootstrap.changeset.files.map((file) => [file.path, Boolean(file.isTooLarge)]).sort(),
+    ).toEqual([
+      ["large[1].txt", true],
+      ["nested/small.txt", false],
+    ]);
+  });
+
+  test("does not read user-colored additions and deletions as moved lines", async () => {
+    const dir = createTempRepo("hunk-git-line-colors-");
+
+    writeFileSync(join(dir, "example.ts"), "export const value = 1;\n");
+    git(dir, "add", "example.ts");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "config", "--local", "diff.colorMoved", "zebra");
+    git(dir, "config", "--local", "color.diff.new", "cyan");
+    git(dir, "config", "--local", "color.diff.old", "magenta");
+    writeFileSync(join(dir, "example.ts"), "export const changed = true;\n");
+
+    const bootstrap = await loadFromRepo(dir, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+
+    const file = bootstrap.changeset.files[0];
+    expect(file?.stats).toEqual({ additions: 1, deletions: 1 });
+    expect(file?.lineMoveKinds?.additionLines.some(Boolean) ?? false).toBe(false);
+    expect(file?.lineMoveKinds?.deletionLines.some(Boolean) ?? false).toBe(false);
   });
 
   test("reports a friendly error when git review runs outside a repository", async () => {

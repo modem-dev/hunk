@@ -47,6 +47,7 @@ import {
 import {
   applyReviewIntent,
   requireReviewNoteCapacity,
+  requireReviewNoteWithinSizeLimit,
   requireReviewReplyParent,
   ReviewIntentPlanningError,
   type ReviewExpansionToggledOutcome,
@@ -807,6 +808,7 @@ export class ReviewSessionHost {
       target.hunkIndex,
     );
     const stored = liveCommentToStoredNote(liveComment, fileKey, file.metadata.hunks, replyParent);
+    requireReviewNoteWithinSizeLimit(stored.note);
     requireReviewNoteCapacity(this.store.getSnapshot(), { add: [stored.note] });
     this.store.dispatch({ type: "notes/add-live", notes: [stored] });
 
@@ -864,6 +866,7 @@ export class ReviewSessionHost {
         ),
       );
       // All or nothing, like target validation: a batch that would overflow stores none of it.
+      notes.forEach(({ note }) => requireReviewNoteWithinSizeLimit(note));
       requireReviewNoteCapacity(this.store.getSnapshot(), { add: notes.map(({ note }) => note) });
       this.store.dispatch({ type: "notes/add-live", notes });
     }

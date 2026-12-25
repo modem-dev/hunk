@@ -45,9 +45,11 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { createIconElement, Icon } from "../icons/Icon";
 import { HIDDEN_CHARACTER_SHADOW_CSS, revealHiddenCharactersIn } from "../format/RevealedText";
+import { revealReviewHiddenText } from "../../core/review/hiddenText";
 import type { ReviewSide } from "../../core/review/types";
 import { pierreHighlightRenderOptions } from "../../core/documents/highlightRenderOptions";
 import {
+  reviewGapHunkContext,
   reviewGapIdForSeparator,
   type ReviewFileRenderPlan,
   type ReviewGapView,
@@ -185,9 +187,14 @@ export function expandedGapText(gap: ReviewGapView) {
  * Fill one separator element for the gap it stands for, or as inert context.
  *
  * The expand chevron is an icon node and the `···` (inert) marks are drawn by CSS from
- * `data-gap-state`, so the accessible name stays the words alone.
+ * `data-gap-state`, so the accessible name stays the words alone. `context` names the function
+ * or section the next hunk is in, after the count.
  */
-function paintSeparator(element: HTMLElement, gap: ReviewGapView | undefined) {
+function paintSeparator(
+  element: HTMLElement,
+  gap: ReviewGapView | undefined,
+  context: string | undefined,
+) {
   if (element.classList.contains("gap-separator-fill")) {
     element.dataset.gapState = gap?.state ?? "unaddressed";
     return;
@@ -198,7 +205,18 @@ function paintSeparator(element: HTMLElement, gap: ReviewGapView | undefined) {
   element.textContent = "";
   if (gap?.state === "collapsed") element.append(createIconElement("chevron-down", 14));
   element.append(gap ? gapSeparatorText(gap) : "Unchanged lines");
-  element.title = gap && gap.state === "collapsed" ? "Show unchanged lines" : "";
+  const action = gap?.state === "collapsed" ? "Show unchanged lines" : "";
+  element.title = action;
+  if (!context) return;
+
+  const label = document.createElement("span");
+  label.className = "gap-context";
+  label.textContent = context;
+  revealHiddenCharactersIn(label);
+  // The space keeps the count and the name apart in the accessible name and copied text.
+  element.append(" ", label);
+  // A narrow row cuts the name short; the tooltip has all of it.
+  element.title = [revealReviewHiddenText(context), action].filter(Boolean).join("\n");
 }
 
 /** Render one file through Pierre. */
@@ -436,6 +454,7 @@ export function PierreFileView({
       paintSeparator(
         element,
         planRef.current.gaps.find((gap) => gap.gapId === gapId),
+        reviewGapHunkContext(planRef.current.file, gapId),
       );
       const group = separatorsRef.current.get(gapId) ?? new Set();
       group.add(element);
@@ -485,6 +504,7 @@ export function PierreFileView({
         paintSeparator(
           element,
           plan.gaps.find((gap) => gap.gapId === gapId),
+          reviewGapHunkContext(plan.file, gapId),
         );
       }
     }

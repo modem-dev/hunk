@@ -98,6 +98,28 @@ describe("resolveCommandKeys", () => {
     expect(keys.get("hunk.review.jumpToBottom")).toEqual(["end"]);
   });
 
+  test("return and enter are one key when claiming a chord", () => {
+    const defaults = [
+      { id: "hunk.history.openSelection", defaultKeys: ["enter"] },
+      { id: "hunk.app.quit", defaultKeys: ["q"] },
+    ];
+    const claimed = resolveCommandKeys({
+      defaults,
+      userBindings: { "hunk.app.quit": "return" },
+    });
+
+    expect(claimed.keys.get("hunk.app.quit")).toEqual(["return"]);
+    expect(claimed.keys.get("hunk.history.openSelection")).toEqual([]);
+
+    const contested = resolveCommandKeys({
+      defaults,
+      userBindings: { "hunk.app.quit": "return", "hunk.history.openSelection": "enter" },
+    });
+
+    expect(contested.keys.get("hunk.history.openSelection")).toEqual([]);
+    expect(contested.issues[0]?.message).toContain('already bound to "hunk.app.quit"');
+  });
+
   test("two user entries claiming one chord warn, and the first wins", () => {
     const { keys, issues } = resolve({
       "hunk.app.quit": "ctrl+x",
