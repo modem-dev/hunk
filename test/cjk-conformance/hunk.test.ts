@@ -65,7 +65,6 @@ const SOUND_MARK_SPLIT = [
 ];
 const SOUND_MARK_UNIFIED = ["halfwidth-dakuten column", "halfwidth-handakuten column"];
 const TEXT_VARIATION_SPLIT = ["text-variation text", "text-variation separator"];
-const SPLIT_CLUSTER = ["change-modifier separator", "change-zwj separator"];
 
 /** Hunk's current defects. Remove an entry with its fix; the suite fails while the two disagree. */
 const KNOWN_DEFECTS: KnownDefect[] = [
@@ -91,28 +90,6 @@ const KNOWN_DEFECTS: KnownDefect[] = [
       "split-80-wrapped": TEXT_VARIATION_SPLIT,
       "split-82-wrapped": TEXT_VARIATION_SPLIT,
       "unified-80-wrapped": ["text-variation text"],
-    },
-  },
-  {
-    summary:
-      "Without wrapping, a word highlight that starts inside an emoji cluster is measured as its own two cells.",
-    found: { "split-80": SPLIT_CLUSTER, "split-81": SPLIT_CLUSTER },
-  },
-  {
-    summary:
-      "When a wide glyph does not fit at the pane edge, the clipped row skips to the next highlighted span and draws its text in the spare cell.",
-    found: {
-      "split-80": ["mixed_code text", "long-han text", "long-zwj text", "long-nfd text"],
-      "split-81": [
-        "mixed_code text",
-        "long-han text",
-        "long-han-odd text",
-        "long-zwj text",
-        "long-nfd text",
-        "very-long text",
-      ],
-      "unified-80": ["long-han text", "long-zwj text", "long-nfd text"],
-      "split-80-scrolled": ["long-han text", "long-han-odd text", "long-zwj text", "long-nfd text"],
     },
   },
 ];
