@@ -653,6 +653,8 @@ export function App({
     (message: string) => extensions?.context.notify(message, "warning"),
     [extensions],
   );
+  // Ask `available` about the same public selection the pane renders: null once a filter hides it.
+  const paneSelection = getRenderExtensionSelection();
   const {
     acceptedPanes,
     beginPaneResize,
@@ -673,8 +675,8 @@ export function App({
     availabilityContext: {
       review: bootstrap.review ?? null,
       files: getRenderExtensionFileViews(),
-      selectedFileId,
-      selectedHunkIndex,
+      selectedFileId: paneSelection.file?.id ?? null,
+      selectedHunkIndex: paneSelection.hunkIndex,
     },
     bodyHeight,
     bodyWidth,

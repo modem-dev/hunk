@@ -1114,6 +1114,43 @@ describe("extension sidebar views", () => {
     });
   });
 
+  test("a pane that needs a selected file steps aside while a filter hides it", async () => {
+    const repo = createTestRepo("hunk-ext-pane-filter-");
+    const extPath = join(createTempDir("hunk-ext-pane-filter-ext-"), "ext.ts");
+    writeFileSync(
+      extPath,
+      `import { createElement } from "react";\n` +
+        `export default function (hunk) {\n` +
+        `  hunk.registerPane({\n` +
+        `    id: "selected-file",\n` +
+        `    placement: "right",\n` +
+        `    width: { preferred: 24, min: 12 },\n` +
+        `    defaultOpen: true,\n` +
+        `    available: ({ selectedFileId }) => selectedFileId !== null,\n` +
+        `    component: ({ files, selectedFileId }) => {\n` +
+        `      const file = files.find((candidate) => candidate.id === selectedFileId);\n` +
+        `      return createElement("text", {}, "SELECTED " + file.path);\n` +
+        `    },\n` +
+        `  });\n` +
+        `}\n`,
+    );
+
+    await withAppHost(await launchWithExtension(repo, extPath), async (setup) => {
+      const showsPane = () => setup.captureCharFrame().includes("SELECTED alpha.txt");
+      await flushUntil(setup, showsPane, "the pane beside the selected file");
+      await act(async () => {
+        await setup.mockInput.pressTab();
+      });
+      await flush(setup);
+      await act(async () => {
+        await setup.mockInput.typeText("beta");
+      });
+      await flushUntil(setup, () => !showsPane(), "the pane to step aside for the filter");
+      for (let frame = 0; frame < 5; frame += 1) await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("failed rendering");
+    });
+  });
+
   test("a current-line pane never renders for a file while its fresh paint is pending", async () => {
     const repo = createTestRepo("hunk-ext-line-guard-");
     const extDir = createTempDir("hunk-ext-line-guard-ext-");
