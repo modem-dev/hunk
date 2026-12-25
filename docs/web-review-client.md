@@ -18,6 +18,7 @@ packages/hunk/src/web/
   app/ReviewBar.tsx            bottom bar: viewed progress, next unviewed, key hints, notes, copy
   app/ThemeMenu.tsx            the theme button and its listbox
   app/ReviewControls.tsx       shared filter field, refresh, copy review link
+  app/focusReturn.ts           where focus goes when the focused control is removed
   app/useReviewInteraction.tsx composers, note commands, shared toggles, refresh
   app/useReviewTools.tsx       palette, go-to-file, help, deep links and history
   commands/webLocalCommands.ts the page's Ctrl/Cmd chords; re-exports its hunk.web.* commands
@@ -28,6 +29,7 @@ packages/hunk/src/web/
   navigation/deepLink.ts       #at=<address> read, written, and resolved
   actions/reviewActions.ts     posts review actions; typed outcomes; the stale-generation retry
   actions/toasts.tsx           failure toasts in an aria-live region
+  actions/announcer.tsx        spoken navigation and note results, in one hidden live region
   actions/copyHunk.ts          copies the selected hunk's raw diff text (`Y`)
   commands/webCommandTable.ts  every catalogued command classified; handlers by catalog id
   commands/keyboard.ts         DOM key events -> shared chord grammar; browser-reserved chords
@@ -437,6 +439,20 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   selects the file and jumps. The selected hunk carries the terminal's accent rail, measured
   from the rows Pierre drew for the hunk's model rows (`hunkGeometry.ts`); expanded gap lines
   are not part of the hunk. Focus runs toolbar, sidebar, stream, with visible rings.
+- **Structure for assistive technology.** The first tab stop is a "Skip to review" link that
+  focuses the stream without touching the address, whose fragment is the deep link. The review
+  column is the `main` landmark, the review title its `h1`, and each file header an `h2`; the
+  side panel and dialogs head their own sections. The sidebar's edge is a window splitter like
+  the side panel's: arrows, Home, and End.
+- **Focus return.** Removing the focused control never leaves focus on `<body>`
+  (`app/focusReturn.ts`): a saved, edited, or replied-to note's card takes it from the
+  composer, a cancelled new note and a deleted note give it to the stream, a hidden sidebar or
+  side panel to its toolbar toggle, and Escape in the filter to the stream. Refresh keeps it.
+  Focus that was elsewhere is not moved.
+- **Announcements.** One polite region (`actions/announcer.tsx`) speaks the place a reveal
+  reaches ("src/app/main.ts, hunk 2 of 2", with the note's text when navigation lands on a
+  note), 400 ms after navigation pauses, so a held `]` speaks once. It also speaks "Note
+  saved", "Note deleted", and agent notes shown or hidden. Scrolling is silent.
 - **Gap affordances.** A collapsed gap that can expand shows the terminal's `▾`; context that
   cannot shows `··· ···`. An expanded gap is collapsible in place from a "Hide N unchanged
   lines" control over its first line (the terminal's wording), as well as from the header.
