@@ -32,7 +32,12 @@ function resolveExperimentalAgentFileContext(file: AgentFileContext): AgentFileC
   };
 }
 
-/** Derive review files whose annotation bodies match the launch's enabled features. */
+/**
+ * Derive review files whose annotation bodies match the launch's enabled features.
+ *
+ * Returns the given array, and each given file, when there is nothing to remove, so work already
+ * done for those exact files still applies.
+ */
 export function resolveExperimentalDiffFiles(
   files: DiffFile[],
   options: Pick<CommonOptions, "experimental">,
@@ -41,7 +46,13 @@ export function resolveExperimentalDiffFiles(
     return files;
   }
 
+  const hasDisabledMarkup = (file: DiffFile) =>
+    file.agent?.annotations.some((annotation) => annotation.markup !== undefined) ?? false;
+  if (!files.some(hasDisabledMarkup)) return files;
+
   return files.map((file) =>
-    file.agent ? { ...file, agent: resolveExperimentalAgentFileContext(file.agent) } : file,
+    file.agent && hasDisabledMarkup(file)
+      ? { ...file, agent: resolveExperimentalAgentFileContext(file.agent) }
+      : file,
   );
 }

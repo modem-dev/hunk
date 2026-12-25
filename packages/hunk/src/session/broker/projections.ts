@@ -130,6 +130,11 @@ export function buildHunkSessionReview(
   };
 }
 
+/** Resolve a `--file` filter to the current path notes carry, as commands that add notes do. */
+function resolveNoteFilterPath(session: ListedSession, filePath: string) {
+  return findFileByPath(session.files, filePath)?.path ?? filePath;
+}
+
 /** Return the visible live comments for one Hunk session, optionally filtered to one file. */
 export function listHunkSessionComments(
   session: ListedSession,
@@ -139,9 +144,8 @@ export function listHunkSessionComments(
     return session.snapshot.state.liveComments;
   }
 
-  return session.snapshot.state.liveComments.filter(
-    (comment) => comment.filePath === filter.filePath,
-  );
+  const filePath = resolveNoteFilterPath(session, filter.filePath);
+  return session.snapshot.state.liveComments.filter((comment) => comment.filePath === filePath);
 }
 
 /** Return review notes for one Hunk session, optionally filtered to a file and source. */
@@ -149,8 +153,10 @@ export function listHunkSessionNotes(
   session: ListedSession,
   filter: { filePath?: string; source?: SessionReviewNoteSummary["source"] } = {},
 ): SessionReviewNoteSummary[] {
+  const filePath = filter.filePath ? resolveNoteFilterPath(session, filter.filePath) : undefined;
+
   return (session.snapshot.state.reviewNotes ?? []).filter((note) => {
-    if (filter.filePath && note.filePath !== filter.filePath) {
+    if (filePath && note.filePath !== filePath) {
       return false;
     }
 

@@ -67,9 +67,8 @@ export const WEB_COMMAND_SUPPORT = {
     "The browser selects text natively with the mouse or Shift and the arrow keys.",
   ),
   "hunk.review.copySelection": terminalOnly("The browser copies a native selection itself."),
-  "hunk.review.copySelectedHunk": terminalOnly(
-    "Copies through OSC 52; the browser copies a hunk by selecting its rows natively.",
-  ),
+  // A native selection of the drawn rows carries no `+`/`-` signs, so the page copies the patch.
+  "hunk.review.copySelectedHunk": IMPLEMENTED,
   "hunk.review.copyReviewerNotes": terminalOnly(
     "Copies through OSC 52; the review bar's Copy notes for agent button copies the page's notes.",
   ),
