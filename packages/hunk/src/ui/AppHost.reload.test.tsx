@@ -471,6 +471,72 @@ describe("reload stale highlight cache", () => {
     }
   });
 
+  test("r key moves a saved note with its line when lines are inserted above it", async () => {
+    const dir = mkdtempSync(join(process.cwd(), ".hunk-reload-note-"));
+    const left = join(dir, "before.ts");
+    const right = join(dir, "after.ts");
+    const balance = "export function getBalance() { return 2; }\n";
+    const interest = "export function applyInterest() { return 2; }\n";
+    writeFileSync(left, "// accounts\n");
+    writeFileSync(right, `// accounts\n${balance}${interest}`);
+
+    const bootstrap = await loadAppBootstrap({
+      kind: "diff",
+      left,
+      right,
+      options: { mode: "unified" },
+    });
+    const setup = await testRender(<AppHost bootstrap={bootstrap} />, { width: 120, height: 40 });
+
+    /** Return the frame row that first contains the text. */
+    const rowOf = (text: string) =>
+      setup
+        .captureCharFrame()
+        .split("\n")
+        .findIndex((row) => row.includes(text));
+
+    try {
+      await flush(setup);
+      for (let step = 0; step < 2; step += 1) {
+        await act(async () => {
+          setup.mockInput.pressArrow("down");
+        });
+        await flush(setup);
+      }
+      for (const keys of ["c", "explain interest"]) {
+        await act(async () => {
+          await setup.mockInput.typeText(keys);
+        });
+        await flush(setup);
+      }
+      await act(async () => {
+        setup.mockInput.pressKey("s", { ctrl: true });
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).toMatch(/Your note.*R3/);
+      expect(rowOf("Your note") - rowOf("applyInterest")).toBe(1);
+
+      const inserted = Array.from({ length: 5 }, (_unused, index) => `// inserted ${index}\n`);
+      writeFileSync(right, `// accounts\n${balance}${inserted.join("")}${interest}`);
+      await act(async () => {
+        await setup.mockInput.typeText("r");
+      });
+      for (let attempt = 0; attempt < 30 && rowOf("inserted 4") < 0; attempt++) {
+        await flush(setup);
+        await Bun.sleep(50);
+      }
+
+      expect(rowOf("inserted 4")).toBeGreaterThan(0);
+      expect(setup.captureCharFrame()).toMatch(/Your note.*R8/);
+      expect(rowOf("Your note") - rowOf("applyInterest")).toBe(1);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+      await removeTestDirectory(dir);
+    }
+  });
+
   test("r key picks up new file content for git working tree diffs", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-reload-git-"));
     const file = join(dir, "test.txt");

@@ -108,6 +108,9 @@ import {
 import { NotesTab } from "../notesPanel/NotesTab";
 import { OverviewTab } from "../overview/OverviewTab";
 import { SummaryStrip } from "../overview/SummaryStrip";
+import { ReviewInfo } from "../reviewInfo/ReviewInfo";
+import { reviewTabTitle, reviewToolbarTitle } from "../reviewInfo/reviewTitles";
+import { holdShownPresentation, type ShownPresentation } from "../reviewInfo/shownPresentation";
 import { selectWebReviewOverview } from "../panel/overviewInput";
 import { webLocalKeyCommands, withWebLocalChords } from "../panel/panelCommands";
 import {
@@ -278,8 +281,18 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   const sharedSnapshot = useSyncExternalStore(session.shared.subscribe, session.shared.getSnapshot);
   const sharedState = sharedSnapshot.body?.state;
   const presentation = sharedState?.presentation;
+  const shownPresentationRef = useRef<ShownPresentation | undefined>(undefined);
+  shownPresentationRef.current = holdShownPresentation(
+    shownPresentationRef.current,
+    sharedState,
+    mirror.address?.generation,
+  );
+  // Before any files show there is no older review to confuse this one with.
+  const shownPresentation = shownPresentationRef.current?.presentation;
+  const titledPresentation =
+    shownPresentation ?? (mirror.address === undefined ? presentation : undefined);
   // Names the tab after the review, so several open previews can be told apart.
-  const reviewTitle = presentation?.title;
+  const reviewTitle = titledPresentation && reviewTabTitle(titledPresentation);
   useEffect(() => {
     if (reviewTitle) document.title = `${revealReviewHiddenText(reviewTitle)} — Hunk`;
   }, [reviewTitle]);
@@ -707,6 +720,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     sessionEnded,
     showFileDiff,
     keyHint,
+    { controller: streamController, layout },
   );
   const find = useFindInDiff({
     session,
@@ -1098,8 +1112,10 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       }
     >
       <Toolbar
-        title={presentation?.title || "Hunk review"}
-        {...(presentation?.sourceLabel ? { sourceLabel: presentation.sourceLabel } : {})}
+        title={(titledPresentation && reviewToolbarTitle(titledPresentation)) || "Hunk review"}
+        {...(titledPresentation?.sourceLabel
+          ? { sourceLabel: titledPresentation.sourceLabel }
+          : {})}
         {...(filter ? { filter } : {})}
         {...(shownShared?.omittedSidecarNotes
           ? { omittedNotes: shownShared.omittedSidecarNotes }
@@ -1236,6 +1252,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
             ) : null}
             <div className="review-column">
               {find.bar}
+              {shownPresentation?.review ? <ReviewInfo review={shownPresentation.review} /> : null}
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
