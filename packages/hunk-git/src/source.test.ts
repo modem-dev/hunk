@@ -198,7 +198,7 @@ describe("Git source reading", () => {
         [
           process.execPath,
           "--eval",
-          `process.stdout.write(${JSON.stringify(`read:${cmds[2]}\n`)})`,
+          `process.stdout.write(${JSON.stringify(`read:${cmds[3]}\n`)})`,
         ],
         {
           stdin: "ignore",
@@ -226,8 +226,8 @@ describe("Git source reading", () => {
     }
 
     expect(spawnCalls).toEqual([
-      ["custom-git", "show", "HEAD:note.txt"],
-      ["custom-git", "show", ":note.txt"],
+      ["custom-git", "cat-file", "blob", "HEAD:note.txt"],
+      ["custom-git", "cat-file", "blob", ":note.txt"],
     ]);
   });
 
@@ -248,6 +248,53 @@ describe("Git source reading", () => {
       ).toBeNull();
     });
     expect(loggedErrors).toHaveLength(0);
+  });
+
+  test("finds no source for a submodule, whether or not its commit is in this repository", async () => {
+    const repoRoot = createTempRepo("hunk-source-git-submodule-");
+    writeFileSync(join(repoRoot, "tracked.txt"), "x\n");
+    git(repoRoot, "add", ".");
+    git(repoRoot, "commit", "-m", "first");
+
+    const ownCommit = git(repoRoot, "rev-parse", "HEAD").trim();
+    const foreignCommit = "1".repeat(ownCommit.length);
+    for (const [path, commit] of [
+      ["foreign [1]", foreignCommit],
+      ["own", ownCommit],
+    ]) {
+      git(repoRoot, "update-index", "--add", "--cacheinfo", `160000,${commit},${path}`);
+    }
+    git(repoRoot, "commit", "-m", "add submodules");
+
+    const loggedErrors = await captureConsoleErrors(async () => {
+      for (const path of ["foreign [1]", "own"]) {
+        expect(
+          await readGitFileSource({ kind: "git-blob", repoRoot, ref: "HEAD", path }),
+        ).toBeNull();
+        expect(await readGitFileSource({ kind: "git-index", repoRoot, path })).toBeNull();
+      }
+    });
+    expect(loggedErrors).toEqual([]);
+  });
+
+  test("finds no staged source for a conflicted path", async () => {
+    const repoRoot = createTempRepo("hunk-source-git-conflict-");
+    const notePath = join(repoRoot, "note.txt");
+    writeFileSync(notePath, "base\n");
+    git(repoRoot, "add", ".");
+    git(repoRoot, "commit", "-m", "base");
+    git(repoRoot, "checkout", "-b", "theirs");
+    writeFileSync(notePath, "theirs\n");
+    git(repoRoot, "commit", "-am", "theirs");
+    git(repoRoot, "checkout", "-b", "ours", "HEAD~1");
+    writeFileSync(notePath, "ours\n");
+    git(repoRoot, "commit", "-am", "ours");
+    expect(() => git(repoRoot, "merge", "theirs")).toThrow();
+
+    const loggedErrors = await captureConsoleErrors(async () => {
+      expect(await readGitFileSource({ kind: "git-index", repoRoot, path: "note.txt" })).toBeNull();
+    });
+    expect(loggedErrors).toEqual([]);
   });
 
   test("logs unexpected git source failures with object context", async () => {

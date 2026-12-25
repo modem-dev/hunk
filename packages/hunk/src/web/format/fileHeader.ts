@@ -49,6 +49,7 @@ const EMPTY_REASON_WORDS: Record<ReviewEmptyDiffReason, string | null> = {
   "rename-only": null,
   binary: "binary",
   "too-large": "too large",
+  unreadable: "could not be read",
   "new-file": "empty",
   "deleted-file": "empty",
   "no-hunks": "no textual changes",

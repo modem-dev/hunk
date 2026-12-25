@@ -27,6 +27,7 @@ import {
   findDiffFileByPath,
   resolveCommentTarget,
   liveCommentToStoredNote,
+  type ResolvedCommentTarget,
 } from "../../core/liveComments";
 import {
   builtinAppCommand,
@@ -47,6 +48,7 @@ import {
   applyReviewIntent,
   editStoredReviewNote,
   requireReviewNoteCapacity,
+  requireReviewNoteWithinSizeLimit,
   requireReviewReplyParent,
   ReviewIntentPlanningError,
   type ReviewExpansionToggledOutcome,
@@ -774,11 +776,34 @@ export class ReviewSessionHost {
     return { removedCount: removed, remainingCount: total - removed, filePath };
   }
 
-  /** Add one live comment, optionally revealing its hunk in the active review. */
+  /**
+   * Move every surface to a note that was just added.
+   *
+   * The note's line is what must land on screen: in a hunk taller than the viewport, such as a
+   * new file, revealing the hunk leaves the note below the fold. A surface that measures rows
+   * supplies `revealLine`; without one, or when the file is not in its visible stream, the hunk
+   * is selected instead.
+   */
+  private revealAddedNote(
+    fileId: string,
+    fileKey: string,
+    target: ResolvedCommentTarget,
+    noteId: string,
+    revealLine?: RevealLineFn,
+  ) {
+    this.recordAgentReveal({ fileKey, hunkIndex: target.hunkIndex, noteId });
+
+    const reached = revealLine?.(fileId, target.side, target.line) ?? "none";
+    if (reached === "none") {
+      this.selectHunk(fileId, target.hunkIndex);
+    }
+  }
+
+  /** Add one live comment, optionally moving the active review to it. */
   addLiveComment(
     input: CommentToolInput,
     commentId: string,
-    options: { reveal?: boolean; measureMarkup?: MeasureMarkupFn } = {},
+    options: { reveal?: boolean; measureMarkup?: MeasureMarkupFn; revealLine?: RevealLineFn } = {},
   ): AppliedCommentResult {
     const { file, fileKey, target, replyParent, feedback } = this.resolveCommentRequest(
       input,
@@ -791,12 +816,12 @@ export class ReviewSessionHost {
       target.hunkIndex,
     );
     const stored = liveCommentToStoredNote(liveComment, fileKey, file.metadata.hunks, replyParent);
+    requireReviewNoteWithinSizeLimit(stored.note);
     requireReviewNoteCapacity(this.store.getSnapshot(), { add: [stored.note] });
     this.store.dispatch({ type: "notes/add-live", notes: [stored] });
 
     if (options.reveal ?? false) {
-      this.recordAgentReveal({ fileKey, hunkIndex: target.hunkIndex, noteId: commentId });
-      this.selectHunk(file.id, target.hunkIndex);
+      this.revealAddedNote(file.id, fileKey, target, commentId, options.revealLine);
     }
 
     return {
@@ -814,7 +839,11 @@ export class ReviewSessionHost {
   addLiveCommentBatch(
     inputs: CommentBatchItemInput[],
     requestId: string,
-    options: { revealMode?: "none" | "first"; measureMarkup?: MeasureMarkupFn } = {},
+    options: {
+      revealMode?: "none" | "first";
+      measureMarkup?: MeasureMarkupFn;
+      revealLine?: RevealLineFn;
+    } = {},
   ): AppliedCommentBatchResult {
     const createdAt = new Date(this.now()).toISOString();
     const prepared = inputs.map((input, index) => {
@@ -845,18 +874,20 @@ export class ReviewSessionHost {
         ),
       );
       // All or nothing, like target validation: a batch that would overflow stores none of it.
+      notes.forEach(({ note }) => requireReviewNoteWithinSizeLimit(note));
       requireReviewNoteCapacity(this.store.getSnapshot(), { add: notes.map(({ note }) => note) });
       this.store.dispatch({ type: "notes/add-live", notes });
     }
 
     const first = prepared[0];
     if (options.revealMode === "first" && first) {
-      this.recordAgentReveal({
-        fileKey: first.fileKey,
-        hunkIndex: first.target.hunkIndex,
-        noteId: first.liveComment.id,
-      });
-      this.selectHunk(first.file.id, first.target.hunkIndex);
+      this.revealAddedNote(
+        first.file.id,
+        first.fileKey,
+        first.target,
+        first.liveComment.id,
+        options.revealLine,
+      );
     }
 
     return {
