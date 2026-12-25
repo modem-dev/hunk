@@ -229,6 +229,8 @@ export function buildGitHistoryArgs(input: ExtensionVcsHistoryInput) {
     "--parents",
     "--no-show-signature",
     "--no-color",
+    // The stream is decoded as UTF-8, whatever i18n.logOutputEncoding asks Git to print.
+    "--encoding=UTF-8",
     "--abbrev=8",
     "-z",
     "--format=%H%x00%h%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00%b",
@@ -241,7 +243,8 @@ export function buildGitHistoryArgs(input: ExtensionVcsHistoryInput) {
   if (input.since !== undefined) args.push(`--since=${input.since}`);
   if (input.until !== undefined) args.push(`--until=${input.until}`);
   if (input.revision !== undefined) args.push(requireRevision(input.revision));
-  if (input.pathspecs?.length) args.push("--", ...input.pathspecs);
+  // Always end the revisions, or Git reads a revision that matches a local file as ambiguous.
+  args.push("--", ...(input.pathspecs ?? []));
   return args;
 }
 
@@ -366,7 +369,8 @@ export function openGitHistory(
   let child: ReturnType<typeof spawn>;
   try {
     child = spawn(gitExecutable, buildGitHistoryArgs(input), {
-      cwd: repoRoot,
+      // Pathspecs are relative to where the user ran the command, not to the repository root.
+      cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       windowsHide: true,

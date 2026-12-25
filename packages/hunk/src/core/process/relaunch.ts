@@ -7,11 +7,11 @@ export interface HunkLaunchCommand {
   args: string[];
 }
 
-/** Return whether an entrypoint is Bun's virtual compiled-executable path. */
-function isBunfsEntrypoint(entrypoint: string) {
+/** Return whether a path is inside the virtual filesystem of a Bun compiled executable. */
+export function isBunfsPath(path: string) {
   return (
-    entrypoint.startsWith(BUNFS_PREFIX) ||
-    entrypoint.replaceAll("\\", "/").toLowerCase().startsWith(BUNFS_WINDOWS_PREFIX)
+    path.startsWith(BUNFS_PREFIX) ||
+    path.replaceAll("\\", "/").toLowerCase().startsWith(BUNFS_WINDOWS_PREFIX)
   );
 }
 
@@ -21,7 +21,7 @@ export function resolveCurrentHunkCommand(
   execPath = process.execPath,
 ): HunkLaunchCommand {
   const entrypoint = argv[1];
-  if (entrypoint && isBunfsEntrypoint(entrypoint)) {
+  if (entrypoint && isBunfsPath(entrypoint)) {
     return { command: execPath, args: [] };
   }
   if (entrypoint && !entrypoint.startsWith("-") && SCRIPT_ENTRYPOINT_PATTERN.test(entrypoint)) {
