@@ -2135,7 +2135,9 @@ owned scopes automatically. It contains the opaque producer `generation`, the st
 file in authoritative review/sidebar order, and every saved live or reviewer
 note. Files carry their stable `fileKey`, transient `runtimeId`, content identity,
 paths, stats, and flags; notes carry their complete resolved old/new anchor,
-optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status.
+optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status. A reload
+moves the anchor of a note whose lines only shifted; a note it cannot follow becomes `stale`
+at its last anchor.
 
 This is the command-time source for exporters, publishers, and audit tools. Drafts
 are excluded because they are not saved. Static sidecar annotations that never

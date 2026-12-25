@@ -9,7 +9,8 @@
  */
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   chooseTestTheme,
   openTestViewMenu,

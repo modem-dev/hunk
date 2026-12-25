@@ -8,7 +8,8 @@ import {
 } from "../history/staticProjection";
 import { fitText, measureTextWidth } from "../lib/text";
 import type { LogPresentation } from "./controller";
-import { formatHistoryRelativeTime, resolveHistoryAuthorLabel } from "./formatting";
+import { formatReviewRelativeTime } from "../../core/review/reviewInfo";
+import { resolveHistoryAuthorLabel } from "./formatting";
 
 export type LogResponsiveDensity = "wide" | "medium" | "narrow";
 
@@ -138,7 +139,7 @@ export function projectResponsiveLogRow({
     ? sanitizeTerminalLine(resolveHistoryAuthorLabel(row.commit)).replaceAll("\t", " ")
     : "";
   const relativeTime = presentation.date
-    ? formatHistoryRelativeTime(row.commit.authoredAt, now)
+    ? formatReviewRelativeTime(row.commit.authoredAt, now)
     : "";
   const metadata = fitText([author, relativeTime].filter(Boolean).join(" · "), leftWidth);
   const separatorIndex = metadata.indexOf(" · ");
