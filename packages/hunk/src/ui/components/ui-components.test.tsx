@@ -2970,12 +2970,17 @@ describe("UI components", () => {
   });
 
   test.each([
-    ["a new width wraps the rows above an open draft again", { draft: true, scrollBy: 0 }],
+    // Far enough below the draft that the rows wrapped above it move the review by several screens.
+    [
+      "a new width wraps the rows above an open draft again",
+      { draft: true, scrollBy: 0, scrollTop: 420, narrowWidth: 45 },
+    ],
     [
       "the review scrolls in the frame that lays its rows out again",
-      { draft: false, scrollBy: 12 },
+      { draft: false, scrollBy: 12, scrollTop: 60, narrowWidth: 60 },
     ],
-  ])("DiffPane never draws a blank review when %s", async (_case, { draft, scrollBy }) => {
+  ])("DiffPane never draws a blank review when %s", async (_case, options) => {
+    const { draft, scrollBy, scrollTop, narrowWidth } = options;
     const versionOf = (index: number, version: string) =>
       `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
     const file = createTestDiffFile(
@@ -2989,7 +2994,7 @@ describe("UI components", () => {
 
     function NarrowedDiffPane() {
       const [width, setWidth] = useState(80);
-      narrow = () => setWidth(60);
+      narrow = () => setWidth(narrowWidth);
       return (
         <DiffPane
           {...createDiffPaneProps([file], undefined, { height: 20 })}
@@ -3029,7 +3034,7 @@ describe("UI components", () => {
 
     try {
       await drawFrames(8);
-      await act(async () => scrollRef.current!.scrollTo(60));
+      await act(async () => scrollRef.current!.scrollTo(scrollTop));
       await drawFrames(8);
 
       setup.renderer.on(CliRenderEvents.FRAME, () =>
