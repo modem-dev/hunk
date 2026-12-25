@@ -85,6 +85,53 @@ async function addTestComment(file: string, line: number, summary: string, extra
   return (JSON.parse(output) as { result: { commentId: string } }).result.commentId;
 }
 
+/** How long each batch of files takes to draw on the slowed page: past any fixed settle wait. */
+const SLOW_DRAW_MS = 3_500;
+
+/**
+ * Stall the page's main thread each time files mount, before they draw, as a slow machine
+ * does. Blocking for a set time rather than throttling the CPU keeps the delay the same on
+ * every machine. `window.__slowDraws` counts the stalls.
+ */
+async function slowTestDrawing(page: Page) {
+  await page.evaluate((stallMs) => {
+    const counter = window as unknown as { __slowDraws: number };
+    counter.__slowDraws = 0;
+    new MutationObserver((records) => {
+      const mounted = records.some((record) =>
+        Array.from(record.addedNodes).some(
+          (node) => node instanceof Element && node.matches(".pierre-frame"),
+        ),
+      );
+      if (!mounted) return;
+      const until = performance.now() + stallMs;
+      while (performance.now() < until);
+      counter.__slowDraws += 1;
+    }).observe(document.querySelector(".review-stream")!, { childList: true, subtree: true });
+  }, SLOW_DRAW_MS);
+}
+
+/** Wait until at least one slowed batch of files mounted and every mounted file has drawn. */
+async function waitForTestDrawing(page: Page) {
+  await waitForTestCondition(
+    "the slowed files to draw",
+    () =>
+      page.evaluate(async () => {
+        const settled = () =>
+          (window as unknown as { __slowDraws: number }).__slowDraws > 0 &&
+          Array.from(document.querySelectorAll(".pierre-host")).every((host) =>
+            host.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-line]"),
+          );
+        const height = () => document.querySelector(".review-stream")!.scrollHeight;
+        const before = height();
+        if (!settled()) return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return settled() && height() === before ? true : undefined;
+      }),
+    60_000,
+  );
+}
+
 /** The note card with one summary. */
 function noteCard(page: Page, summary: string) {
   return page.locator(".note-card", { hasText: summary });
@@ -223,6 +270,94 @@ test("follows hunk session navigate and highlights", async ({ page }) => {
   const mark = page.locator('.agent-highlight[data-tone="warning"]');
   await expect(mark).toHaveCount(1);
   await expect(mark).toBeInViewport();
+});
+
+// Intent: an agent's jump keeps its file on screen and selected however long the files around it
+// take to draw, rather than for a fixed time after the jump.
+test("keeps a navigated file in place while slow files above it draw", async ({ page }) => {
+  await openTestReview(page);
+  await slowTestDrawing(page);
+
+  await review!.hunk([
+    "session",
+    "navigate",
+    review!.sessionId,
+    "--file",
+    "src/gen/module-30.ts",
+    "--hunk",
+    "1",
+  ]);
+  await waitForTestDrawing(page);
+
+  await expect(page.locator("section[data-selected] .file-path")).toHaveText(
+    "src/gen/module-30.ts",
+  );
+  await expect(page.getByTestId("selected-hunk")).toBeInViewport();
+});
+
+// Intent: files keep their reserved space between mounting and drawing. A stream that shrinks in
+// between has its scroll position clamped by the browser, which reads as the reader scrolling
+// and drops an agent's jump.
+test("keeps the stream's height while mounted files wait to draw", async ({ page }) => {
+  await openTestReview(page);
+  const heights = await page.evaluateHandle(() => {
+    const stream = document.querySelector(".review-stream")!;
+    const seen = [stream.scrollHeight];
+    // Runs right after each mount, before the files draw in a later effect.
+    new MutationObserver((records) => {
+      const mounted = records.some((record) =>
+        Array.from(record.addedNodes).some(
+          (node) => node instanceof Element && node.matches(".pierre-frame"),
+        ),
+      );
+      if (mounted) seen.push(stream.scrollHeight);
+    }).observe(stream, { childList: true, subtree: true });
+    return seen;
+  });
+
+  await review!.hunk([
+    "session",
+    "navigate",
+    review!.sessionId,
+    "--file",
+    "src/gen/module-30.ts",
+    "--hunk",
+    "1",
+  ]);
+  await expect(page.getByTestId("selected-hunk")).toBeInViewport();
+
+  const [before, ...atMount] = await heights.jsonValue();
+  expect(atMount.length).toBeGreaterThan(0);
+  expect(Math.min(...atMount)).toBeGreaterThanOrEqual(before!);
+});
+
+// Intent: holding a jump's target never fights the reader, even before the files have drawn.
+test("lets the reader scroll away from a navigated file while slow files draw", async ({
+  page,
+}) => {
+  await openTestReview(page);
+  await slowTestDrawing(page);
+  await page.locator(".review-stream").hover();
+
+  await review!.hunk([
+    "session",
+    "navigate",
+    review!.sessionId,
+    "--file",
+    "src/gen/module-30.ts",
+    "--hunk",
+    "1",
+  ]);
+  await expect(page.locator("section[data-selected] .file-path")).toHaveText(
+    "src/gen/module-30.ts",
+  );
+  await page.mouse.wheel(0, -2_000);
+  await waitForTestDrawing(page);
+
+  await expect(page.locator("section[data-selected] .file-path")).not.toHaveText(
+    "src/gen/module-30.ts",
+  );
+  await expect(page.locator('section[aria-label="src/gen/module-30.ts"]')).not.toBeInViewport();
 });
 
 // Intent: an agent's line reveal is exact for its own reveal only; a later hunk jump in the

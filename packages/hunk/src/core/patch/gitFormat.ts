@@ -383,6 +383,27 @@ function rewriteGitPatchBlock(blockLines: string[]) {
   };
 }
 
+/**
+ * Split a `diff --git` path pair when at least one side is quoted.
+ *
+ * Git quotes each side on its own, so a rename between an ASCII and a non-ASCII name has one
+ * quoted and one bare path. A bare path never contains `"`, which keeps the split unambiguous
+ * even when it has spaces.
+ */
+function splitQuotedGitHeaderPaths(rest: string) {
+  const match = rest.match(/^(?:"((?:\\.|[^"\\])*)"|([^"]+)) (?:"((?:\\.|[^"\\])*)"|([^"]+))$/);
+  if (!match || (match[1] === undefined && match[3] === undefined)) {
+    return null;
+  }
+
+  const side = (quoted: string | undefined, bare: string | undefined) =>
+    quoted === undefined
+      ? { text: bare ?? "", decoded: bare ?? "" }
+      : { text: decodeGitQuotedUtf8Path(quoted), decoded: decodeGitQuotedPath(quoted) };
+
+  return [side(match[1], match[2]), side(match[3], match[4])] as const;
+}
+
 /** Detect prefixed/noprefix `diff --git` lines and rewrite them into Pierre's `a/X b/Y` form. */
 function rewriteGitDiffHeader(
   line: string,
@@ -395,18 +416,13 @@ function rewriteGitDiffHeader(
   const rawRest = line.slice("diff --git ".length);
   const rest = rawRest.trimEnd();
 
-  const quotedMatch = rest.match(/^"((?:\\.|[^"\\])*)" "((?:\\.|[^"\\])*)"$/);
-  if (quotedMatch) {
-    const quotedOldPath = quotedMatch[1] ?? "";
-    const quotedNewPath = quotedMatch[2] ?? "";
-    const oldPath = decodeGitQuotedUtf8Path(quotedOldPath);
-    const newPath = decodeGitQuotedUtf8Path(quotedNewPath);
-    const pair = canonicalizeGitPathPair(oldPath, newPath, blockLines);
-    const decodedOldPath = decodeGitQuotedPath(quotedOldPath);
-    const decodedNewPath = decodeGitQuotedPath(quotedNewPath);
+  const quotedPair = splitQuotedGitHeaderPaths(rest);
+  if (quotedPair) {
+    const [oldSide, newSide] = quotedPair;
+    const pair = canonicalizeGitPathPair(oldSide.text, newSide.text, blockLines);
     const decodedPair =
-      decodedOldPath !== null && decodedNewPath !== null
-        ? canonicalizeGitPathPair(decodedOldPath, decodedNewPath, blockLines)
+      oldSide.decoded !== null && newSide.decoded !== null
+        ? canonicalizeGitPathPair(oldSide.decoded, newSide.decoded, blockLines)
         : undefined;
     // Pierre's git header parser does not currently handle the quoted `"a/..." "b/..."`
     // form, so decode quoted UTF-8 paths and canonicalize them even when prefixes exist.
