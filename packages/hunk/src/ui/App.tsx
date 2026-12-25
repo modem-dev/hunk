@@ -400,6 +400,7 @@ export function App({
 
   const {
     activeTheme,
+    adjacentThemes,
     baseTheme,
     themeId,
     themeSelectorItems,
@@ -1942,6 +1943,7 @@ export function App({
             lineCursorRevealRequest={review.lineCursorRevealRequest}
             lineCursorAlignmentRequest={lineCursorAlignmentRequest}
             theme={activeTheme}
+            adjacentThemes={adjacentThemes}
             width={diffPaneWidth}
             height={diffPaneHeight}
             onActiveAddNoteAffordanceChange={onActiveAddNoteAffordanceChange}

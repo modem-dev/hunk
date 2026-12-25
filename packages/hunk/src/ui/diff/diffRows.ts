@@ -51,6 +51,8 @@ import { pierreHighlightRenderOptions } from "../../core/documents/highlightRend
 export interface LoadHighlightedDiffOptions {
   /** Move eligible highlighting into the syntax worker; static rendering stays inline. */
   offload?: boolean;
+  /** Rows between the file and the viewport, so the worker colors what is on screen first. */
+  viewportDistance?: () => number;
 }
 
 export interface CompactHighlightedDiffCode {
@@ -498,6 +500,61 @@ export function shouldHighlightDiff(file: DiffFile) {
   return shouldHighlightMetadata(file.metadata);
 }
 
+/**
+ * Most characters a file may need tokenized before highlighting it ahead of need costs too much.
+ *
+ * The worker cannot stop a job it has started, so a wrong guess delays the colors of whatever is on
+ * screen next by its whole length. This much ordinary code takes about a third of a second.
+ */
+const MAX_SPECULATIVE_HIGHLIGHT_CHARACTERS = 25_000;
+/** Longest line worth guessing at, because a grammar's cost per character grows with the line. */
+const MAX_SPECULATIVE_HIGHLIGHT_LINE_LENGTH = 200;
+
+/**
+ * Return whether both sides fit the speculative limits, without reading past them.
+ *
+ * The worker tokenizes a line both sides share once, so only the changed old lines add to the new
+ * side's.
+ */
+function fitsSpeculativeHighlight({ additionLines, deletionLines }: FileDiffMetadata) {
+  let characters = 0;
+  const fits = (line: string) => {
+    characters += line.length;
+    return (
+      line.length <= MAX_SPECULATIVE_HIGHLIGHT_LINE_LENGTH &&
+      characters <= MAX_SPECULATIVE_HIGHLIGHT_CHARACTERS
+    );
+  };
+
+  if (!additionLines.every(fits)) return false;
+  const shared = new Set(additionLines);
+  return deletionLines.every((line) => shared.has(line) || fits(line));
+}
+
+/** Speculation verdicts by file snapshot, because the viewport asks again on every scroll. */
+const speculationVerdicts = new WeakMap<DiffFile, Promise<boolean>>();
+
+/** Measure what highlighting one file would cover against the speculative limit. */
+async function measureSpeculation(file: DiffFile) {
+  if (!shouldHighlightDiff(file)) return false;
+
+  return fitsSpeculativeHighlight((await resolveHighlightInput(file)).metadata);
+}
+
+/**
+ * Return whether a file is small enough to highlight before anything shows it.
+ *
+ * Reads the file's source, because highlighting a small patch can cover the whole file around it.
+ */
+export function canSpeculateHighlight(file: DiffFile) {
+  let verdict = speculationVerdicts.get(file);
+  if (!verdict) {
+    verdict = measureSpeculation(file);
+    speculationVerdicts.set(file, verdict);
+  }
+  return verdict;
+}
+
 /** Return whether this interactive diff can use the bundled-theme worker path. */
 export function shouldOffloadHighlight(
   metadata: FileDiffMetadata,
@@ -511,6 +568,16 @@ export function shouldOffloadHighlight(
     themeSupportsHighlightWorker(theme) &&
     shouldHighlightMetadata(metadata)
   );
+}
+
+/** Choose what to highlight for one file: its complete source, or only its patch. */
+async function resolveHighlightInput(file: DiffFile) {
+  const sourcePlan = await loadSourceBackedHighlightPlan(file);
+  // A source graft includes every line before the visible hunk. Keep its work bounded, but fall
+  // back to the already-eligible patch fragment instead of blanking a small review diff.
+  const highlightSourcePlan =
+    sourcePlan && shouldHighlightMetadata(sourcePlan.metadata) ? sourcePlan : null;
+  return { highlightSourcePlan, metadata: highlightSourcePlan?.metadata ?? file.metadata };
 }
 
 /** Return terminal-projected source lengths for compact UTF-16 range validation. */
@@ -527,6 +594,7 @@ async function loadWorkerHighlightedDiff(
   metadata: FileDiffMetadata,
   theme: AppTheme,
   sourcePlan: SourceBackedHighlightPlan | null,
+  viewportDistance: LoadHighlightedDiffOptions["viewportDistance"],
 ) {
   const aliasContext = sourcePlan === null;
   const language = file.language ?? "text";
@@ -537,6 +605,7 @@ async function loadWorkerHighlightedDiff(
     language,
     metadata,
     theme: syntaxTheme,
+    viewportDistance,
   });
   validateCompactHighlightedDiff(payload, compactHighlightLineLengths(metadata));
 
@@ -562,16 +631,17 @@ export async function loadHighlightedDiff(
     return UNHIGHLIGHTED_DIFF;
   }
 
-  const sourcePlan = await loadSourceBackedHighlightPlan(file);
-  // A source graft includes every line before the visible hunk. Keep its work bounded, but fall
-  // back to the already-eligible patch fragment instead of blanking a small review diff.
-  const highlightSourcePlan =
-    sourcePlan && shouldHighlightMetadata(sourcePlan.metadata) ? sourcePlan : null;
-  const metadata = highlightSourcePlan?.metadata ?? file.metadata;
+  const { highlightSourcePlan, metadata } = await resolveHighlightInput(file);
 
   if (typeof theme !== "string" && shouldOffloadHighlight(metadata, theme, options)) {
     try {
-      return await loadWorkerHighlightedDiff(file, metadata, theme, highlightSourcePlan);
+      return await loadWorkerHighlightedDiff(
+        file,
+        metadata,
+        theme,
+        highlightSourcePlan,
+        options.viewportDistance,
+      );
     } catch (error) {
       // A permanent refusal (unsupported grammar or theme) falls through to the inline path,
       // whose plain-text result is cached; anything else may recover on a recreated worker.
