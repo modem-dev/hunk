@@ -162,6 +162,8 @@ ReviewIntent + caller facts -> planReviewIntent -> ReviewAction[] -> reducer -> 
 - `bun run test` does not include review conformance, PTY, TTY smoke, browser (`test/web/`), or
   real-Node adapter conformance under `test/session-broker-node/`. Run the dedicated command
   documented in `test/README.md` when changing those areas.
+- CI fails below 90% line coverage of `packages/*/src`, merged from the default and browser suites
+  and counting modules no test imports. `test/README.md` lists the coverage commands.
 
 ## source formatting
 
