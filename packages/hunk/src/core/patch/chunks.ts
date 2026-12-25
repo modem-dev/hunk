@@ -1,19 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { normalizeDiffPath } from "../changeset/diffPaths";
+import { readHunkLineCounts } from "./hunk";
 
 /** Remove git-style a/ and b/ prefixes before matching diff paths. */
 function stripPrefixes(path: string) {
   return path.replace(/^[ab]\//, "");
-}
-
-/** Read the old/new line counts a unified-diff hunk header promises, or null for other lines. */
-function readHunkLineCounts(line: string) {
-  const match = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
-  if (!match) {
-    return null;
-  }
-
-  return { old: Number(match[1] ?? 1), new: Number(match[2] ?? 1) };
 }
 
 /**
@@ -57,8 +48,14 @@ export function splitPatchIntoFileChunks(rawPatch: string) {
   let newLinesLeft = 0;
 
   const flush = () => {
+    // Drop only separator lines between files. A blank context line is a lone space, so trimming
+    // whitespace would shorten the last hunk below the counts its header promises.
+    while (current.at(-1) === "") {
+      current.pop();
+    }
+
     if (current.length > 0) {
-      chunks.push(`${current.join("\n").trimEnd()}\n`);
+      chunks.push(`${current.join("\n")}\n`);
       current = [];
     }
   };

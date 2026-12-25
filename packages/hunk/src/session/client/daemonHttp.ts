@@ -1,10 +1,9 @@
 import { HunkUserError } from "../../core/run/errors";
+import { HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS } from "../actionTimeouts";
 import {
   resolveSessionBrokerConfig,
   type ResolvedSessionBrokerConfig,
 } from "../broker/brokerConfig";
-
-export const HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS = 5_000;
 
 function createTimeoutError(operation: string, timeoutMs: number) {
   return new HunkUserError(`Timed out waiting for the Hunk session daemon to ${operation}.`, [
