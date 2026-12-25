@@ -74,6 +74,9 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.review.editActiveNote": IMPLEMENTED,
   "hunk.review.replyToActiveNote": IMPLEMENTED,
   "hunk.review.deleteActiveNote": IMPLEMENTED,
+  "hunk.review.restoreDismissedNote": terminalOnly(
+    "The page leaves out dismissed notes; dismissing and restoring them is the terminal's.",
+  ),
   "hunk.review.previousNote": IMPLEMENTED,
   "hunk.review.nextNote": IMPLEMENTED,
   // Its catalog chord `ctrl+s` is the browser's; composers save with Ctrl/Cmd+Enter.

@@ -30,6 +30,7 @@ import type { ReviewSelectionScope } from "../review/navigation";
 import {
   selectActiveEditableReviewNoteId,
   selectActiveRemovableReviewNote,
+  selectLastDismissedSidecarNote,
   selectActiveReplyableReviewNoteId,
   selectNormalizedSelection,
   selectReviewGapForSelection,
@@ -62,8 +63,10 @@ export type AppCommandReviewEffect =
   | { kind: "notes/start-edit-active" }
   /** Reply to the active stored note. */
   | { kind: "notes/start-reply-active" }
-  /** Delete or dismiss the active stored leaf note. */
+  /** Delete the active stored leaf note, or dismiss the active sidecar note. */
   | { kind: "notes/remove-active" }
+  /** Show the most recently dismissed sidecar note again. */
+  | { kind: "notes/restore-dismissed" }
   /** Flip the gap the shared policy says this selection reaches. */
   | { kind: "expansion/toggle-selected-gap" };
 
@@ -243,6 +246,16 @@ const BUILTIN_COMMANDS = [
     defaultKeys: ["D"],
     locus: "semantic",
     review: { kind: "notes/remove-active" },
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
+    id: "hunk.review.restoreDismissedNote",
+    title: "Restore dismissed note",
+    category: "review",
+    defaultKeys: [],
+    locus: "semantic",
+    review: { kind: "notes/restore-dismissed" },
     publicToExtensions: true,
     closesMenu: true,
   },
@@ -745,10 +758,15 @@ export function lowerAppCommandToReviewIntent(
     case "notes/remove-active": {
       const target = selectActiveRemovableReviewNote(state);
       if (!target) return undefined;
+      if (target.source === "sidecar") return { type: "notes/dismiss", noteId: target.noteId };
       return target.source === "user"
         ? { type: "notes/remove-user", noteId: target.noteId }
         : { type: "notes/remove-live", noteId: target.noteId };
     }
+    case "notes/restore-dismissed":
+      return selectLastDismissedSidecarNote(state)
+        ? { type: "notes/restore-dismissed" }
+        : undefined;
     case "expansion/toggle-selected-gap": {
       const target = selectReviewGapForSelection(state);
       return target ? { type: "expansion/toggle", ...target } : undefined;

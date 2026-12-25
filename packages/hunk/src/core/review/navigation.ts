@@ -92,11 +92,11 @@ export interface ReviewSelectionMoveTarget {
   fileKey: string;
   hunkIndex: number;
   reveal: ReviewRevealRequest;
-  /** Stable stored-note identity set only by exact-note navigation. */
+  /** Stable note identity set only by exact-note navigation. */
   activeNoteId?: string;
 }
 
-/** One stored-note stop in the flattened review stream. */
+/** One note stop in the flattened review stream. */
 export interface ReviewNoteCursor extends ReviewHunkCursor {
   noteId: string;
 }
@@ -105,9 +105,9 @@ export interface ReviewNavigationModel {
   /** Navigable files in review order — the visible stream, not the whole document. */
   files: readonly ReviewNavigationFile[];
   annotations: ReviewAnnotationIndex;
-  /** Visible stored notes in exact rendered order; sidecar-only annotations stay excluded. */
+  /** Focusable notes in exact rendered order, stored and sidecar alike. */
   notes?: readonly ReviewNoteCursor[];
-  /** Effective stored-note identity from which an exact-note move begins. */
+  /** Effective note identity from which an exact-note move begins. */
   activeNoteId?: string;
 }
 
@@ -331,7 +331,7 @@ function planFileMove(
   };
 }
 
-/** Plan a clamped move through exact stored notes in their rendered order. */
+/** Plan a clamped move through exact notes in their rendered order. */
 export function planReviewNoteMove(
   files: readonly ReviewNavigationFile[],
   cursors: readonly ReviewNoteCursor[],

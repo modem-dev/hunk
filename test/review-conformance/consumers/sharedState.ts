@@ -44,11 +44,18 @@ function actedHost(fixture: ReviewSharedStateFixture) {
   return { files, host };
 }
 
-/** Name files by index, including inside ids that embed a file key. */
+/**
+ * Name files by index, including inside ids that embed a file key.
+ *
+ * A sidecar id is a digest of the note's text, so it projects as `sidecar:#`; which note it
+ * names is covered where the id is derived (`reviewSidecarNoteIds`).
+ */
 function projectSharedState(state: ReviewSharedState): ReviewSharedStateProjection {
   const indexByKey = new Map(state.files.map((file, index) => [file.key, index] as const));
   const neutralId = (id: string) =>
-    [...indexByKey].reduce((value, [key, index]) => value.replaceAll(key, `@${index}`), id);
+    [...indexByKey]
+      .reduce((value, [key, index]) => value.replaceAll(key, `@${index}`), id)
+      .replace(/^sidecar:[0-9a-f]{32}/, "sidecar:#");
   const reveal = state.agentReveal;
   return {
     files: state.files.map((file) => file.path),

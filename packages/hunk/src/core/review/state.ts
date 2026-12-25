@@ -11,6 +11,7 @@
  * they read, so "which notes are visible" or "where does a note hang" gets one named
  * answer instead of an inline conditional per consumer.
  */
+import type { ReviewNoteSource } from "../run/commandInputs";
 import type {
   ReviewDocument,
   ReviewLineAddress,
@@ -202,6 +203,20 @@ export interface ReviewExpandedGapState {
 }
 
 /**
+ * One read-only note that came with the changeset (`--agent-context`, or an extension's
+ * `agent.annotations`), as far as review state needs it: enough to focus and dismiss it.
+ *
+ * Its text stays on the diff file it was loaded with. `reviewSidecarNoteIds` derives the id
+ * from that text, so the same note keeps its id across reloads and a reworded one does not.
+ */
+export interface ReviewSidecarNote {
+  id: string;
+  fileKey: string;
+  source: ReviewNoteSource;
+  anchor: ReviewRangeAnchor;
+}
+
+/**
  * Everything a review is, semantically, at one moment: the document plus what the reviewer
  * has done to it. Rows, scroll offsets, widths, and themes belong to the surface drawing
  * it, not here.
@@ -214,7 +229,7 @@ export interface ReviewState {
   reveal: ReviewRevealIntent;
   filter: string;
   showAgentNotes: boolean;
-  /** Stable identity of the stored note the reviewer explicitly selected. */
+  /** Stable identity of the stored or sidecar note the reviewer explicitly selected. */
   activeNoteId: string | null;
   /** Notes contributed by agents during the review, in arrival order. */
   liveNotes: ReviewStoredNote[];
@@ -229,6 +244,14 @@ export interface ReviewState {
    * whose file's content changed. Absent until the first mark.
    */
   viewedFiles?: Record<string, ReviewViewedFileMark>;
+  /** Notes loaded with the changeset; absent on surfaces that receive notes another way. */
+  sidecarNotes?: readonly ReviewSidecarNote[];
+  /**
+   * Sidecar notes the reviewer dismissed, oldest first. A reload keeps an id whose note is
+   * briefly missing, so it stays dismissed when it returns, and drops one that exact repeats
+   * made ambiguous (`retainCertainDismissals`). Absent until the first dismissal.
+   */
+  dismissedNoteIds?: readonly string[];
 }
 
 /** One viewed-file mark: the content the reviewer actually looked at. */
@@ -239,7 +262,7 @@ export interface ReviewViewedFileMark {
 /** Create the first authoritative semantic state for one review document. */
 export function createInitialReviewState(
   document: ReviewDocument,
-  options: { showAgentNotes?: boolean } = {},
+  options: { showAgentNotes?: boolean; sidecarNotes?: readonly ReviewSidecarNote[] } = {},
 ): ReviewState {
   return {
     document,
@@ -261,5 +284,6 @@ export function createInitialReviewState(
     draftNote: null,
     expandedGaps: [],
     sourceStatusByFileKey: {},
+    ...(options.sidecarNotes ? { sidecarNotes: options.sidecarNotes } : {}),
   };
 }

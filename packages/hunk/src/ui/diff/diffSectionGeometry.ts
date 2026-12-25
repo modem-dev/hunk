@@ -5,7 +5,7 @@ import type { DiffFile } from "../../core/changeset/model";
 import type { ReviewHunkSpan } from "../../core/review/geometry";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
-import type { VisibleAgentNote } from "../lib/agentAnnotations";
+import { visibleNoteFocusId, type VisibleAgentNote } from "../lib/agentAnnotations";
 import type { SectionGeometry, VerticalBounds } from "../lib/diffSpatial";
 import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
@@ -91,7 +91,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
   }
 
   return `:notes:${visibleAgentNotes
-    .map(({ annotation, actions, anchor, thread, source }) => {
+    .map(({ annotation, actions, anchor, sidecarNoteId, thread, source }) => {
       const key = JSON.stringify({
         author: annotation.author,
         id: annotation.id,
@@ -104,7 +104,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
         // Row planning places the note from its resolved anchor, so a moved target must rebuild bounds.
         anchor,
         // Bounds also carry keyboard note targets, including whether this card is selectable.
-        noteId: thread?.noteId,
+        noteId: visibleNoteFocusId({ sidecarNoteId, source, thread }),
         noteSource: source,
         parentId: thread?.parentId,
         threadDepth: thread?.depth,
@@ -113,6 +113,7 @@ function notesCacheKey(visibleAgentNotes: VisibleAgentNote[]) {
               edit: Boolean(actions.onEdit),
               reply: Boolean(actions.onReply),
               delete: Boolean(actions.onDelete),
+              dismiss: Boolean(actions.onDismiss),
             }
           : undefined,
       });
@@ -164,9 +165,10 @@ function patchLineFingerprint(metadata: FileDiffMetadata) {
 
 /** Name the selectable cards among one section's notes, in the order the plan places them. */
 function noteStopIdentity(visibleAgentNotes: readonly VisibleAgentNote[]) {
-  const stops = visibleAgentNotes.flatMap(({ anchor, id, source, thread }) =>
-    source !== "draft" && thread?.noteId ? [[thread.noteId, id, anchor]] : [],
-  );
+  const stops = visibleAgentNotes.flatMap((note) => {
+    const noteId = visibleNoteFocusId(note);
+    return noteId ? [[noteId, note.id, note.anchor]] : [];
+  });
   return stops.length > 0 ? JSON.stringify(stops) : "";
 }
 
@@ -338,10 +340,7 @@ function measureSectionRowDetail(
       row.stableKey,
       ...(row.kind === "diff-row" ? (row.stableAliasKeys ?? []) : []),
     ];
-    const noteId =
-      row.kind === "inline-note" && row.note.source !== "draft"
-        ? row.note.thread?.noteId
-        : undefined;
+    const noteId = row.kind === "inline-note" ? visibleNoteFocusId(row.note) : undefined;
     const rowBoundsEntry: DiffSectionRowBounds = {
       key: row.key,
       ...(noteId ? { noteTarget: { noteId, hunkIndex: row.hunkIndex } } : {}),

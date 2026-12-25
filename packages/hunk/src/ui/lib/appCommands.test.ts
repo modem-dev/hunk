@@ -344,6 +344,7 @@ describe("builtinCommandKeyDefaults", () => {
       "hunk.review.nextNote",
       "hunk.review.previousAnnotatedFile",
       "hunk.review.previousNote",
+      "hunk.review.restoreDismissedNote",
       "hunk.view.applyFilePresentationToAllMatching",
       "hunk.view.cursorLineNumber",
       "hunk.view.cursorLineOff",

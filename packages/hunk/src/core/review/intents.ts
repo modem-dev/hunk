@@ -36,8 +36,9 @@ import {
   isReviewNoteWithinClearScope,
   reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
-  selectActiveStoredReviewNote,
-  selectNavigableStoredReviewNotes,
+  selectActiveReviewNote,
+  selectLastDismissedSidecarNote,
+  selectNavigableReviewNotes,
   selectNormalizedSelection,
   selectReviewFileByKey,
   selectReviewNavigationFiles,
@@ -118,7 +119,7 @@ export type ReviewIntent =
       fileKey: string;
       hunkIndex: number;
       reveal: ReviewRevealRequest;
-      /** Exact visible stored note to focus instead of the selected hunk's source line. */
+      /** Exact visible note to focus instead of the selected hunk's source line. */
       activeNoteId?: string;
     }
   /** Step the selection through one navigable scope; the scope decides wrap and reveal. */
@@ -156,6 +157,10 @@ export type ReviewIntent =
   /** Dismiss one live agent note by id, leaving reviewer notes untouched. */
   | { type: "notes/remove-live"; noteId: string }
   | { type: "notes/clear"; fileKey?: string; includeUser?: boolean }
+  /** Hide one sidecar note for the rest of this review; its source is never changed. */
+  | { type: "notes/dismiss"; noteId: string }
+  /** Show the most recently dismissed sidecar note again and focus it. */
+  | { type: "notes/restore-dismissed" }
   /**
    * Create one reviewer note — or a reply, with `parentId` — from its body and target in one
    * step. Independent surfaces each keep their own composer, so this never touches the
@@ -206,6 +211,8 @@ export const REVIEW_INTENT_TYPES = [
   "notes/remove-user",
   "notes/remove-live",
   "notes/clear",
+  "notes/dismiss",
+  "notes/restore-dismissed",
   "notes/add-user",
   "notes/edit-user",
   "files/set-viewed",
@@ -313,6 +320,8 @@ export interface ReviewIntentOutcomeByType {
   "notes/remove-user": ReviewNoteRemovedOutcome;
   "notes/remove-live": ReviewNoteRemovedOutcome;
   "notes/clear": ReviewNotesClearedOutcome;
+  "notes/dismiss": undefined;
+  "notes/restore-dismissed": undefined;
   "notes/add-user": ReviewNoteCreatedOutcome;
   "notes/edit-user": ReviewNoteUpdatedOutcome;
   "files/set-viewed": undefined;
@@ -448,14 +457,8 @@ function planSelectionMove(
     {
       files: selectReviewNavigationFiles(state).filter((file) => shown(file.fileKey)),
       annotations: facts.annotations ?? EMPTY_REVIEW_ANNOTATION_INDEX,
-      notes: selectNavigableStoredReviewNotes(state)
-        .filter((item) => shown(item.fileKey))
-        .map((item) => ({
-          fileKey: item.fileKey,
-          hunkIndex: item.hunkIndex,
-          noteId: item.entry.note.id,
-        })),
-      activeNoteId: selectActiveStoredReviewNote(state)?.note.id,
+      notes: selectNavigableReviewNotes(state).filter((item) => shown(item.fileKey)),
+      activeNoteId: selectActiveReviewNote(state)?.noteId,
     },
     selectNormalizedSelection(state),
     { scope: intent.scope, delta: intent.delta },
@@ -1045,6 +1048,55 @@ function planNotesClear(
   };
 }
 
+/** Plan hiding one sidecar note, which must be one this review was loaded with. */
+function planNoteDismissal(
+  state: ReviewState,
+  intent: Extract<ReviewIntent, { type: "notes/dismiss" }>,
+): ReviewIntentPlan {
+  if (!state.sidecarNotes?.some((note) => note.id === intent.noteId)) {
+    throw new ReviewIntentPlanningError(
+      "note-not-found",
+      `No agent-context note matches id ${intent.noteId}.`,
+    );
+  }
+  return {
+    actions: [{ type: "notes/set-dismissed", noteId: intent.noteId, dismissed: true }],
+  };
+}
+
+/**
+ * Plan showing the most recently dismissed note again.
+ *
+ * The note takes focus and is revealed, so the reviewer sees what came back and can dismiss it
+ * again. A note the filter or the note layer still hides comes back without moving anything.
+ */
+function planDismissedNoteRestore(state: ReviewState): ReviewIntentPlan {
+  const note = selectLastDismissedSidecarNote(state);
+  if (!note) {
+    throw new ReviewIntentPlanningError("note-not-found", "No dismissed note can be restored.");
+  }
+  const target = selectNavigableReviewNotes({
+    ...state,
+    dismissedNoteIds: state.dismissedNoteIds?.filter((noteId) => noteId !== note.id),
+  }).find((item) => item.noteId === note.id);
+  return {
+    actions: [
+      { type: "notes/set-dismissed", noteId: note.id, dismissed: false },
+      ...(target
+        ? [
+            {
+              type: "selection/select" as const,
+              fileKey: target.fileKey,
+              hunkIndex: target.hunkIndex,
+              activeNoteId: note.id,
+              reveal: { anchor: "hunk" as const, scrollToNote: true },
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
 /** Validate one intent against current state and lower it into reducer actions. */
 export function planReviewIntent(
   state: ReviewState,
@@ -1057,8 +1109,8 @@ export function planReviewIntent(
       // a stale index from a reloaded file still lands the reviewer somewhere real.
       const file = requireReviewFile(state, intent.fileKey);
       if (intent.activeNoteId) {
-        const target = selectNavigableStoredReviewNotes(state).find(
-          (item) => item.entry.note.id === intent.activeNoteId,
+        const target = selectNavigableReviewNotes(state).find(
+          (item) => item.noteId === intent.activeNoteId,
         );
         if (!target || target.fileKey !== file.key || target.hunkIndex !== intent.hunkIndex) {
           throw new ReviewIntentPlanningError(
@@ -1145,6 +1197,10 @@ export function planReviewIntent(
       return planNoteRemoval(state, intent);
     case "notes/clear":
       return planNotesClear(state, intent);
+    case "notes/dismiss":
+      return planNoteDismissal(state, intent);
+    case "notes/restore-dismissed":
+      return planDismissedNoteRestore(state);
     case "notes/add-user":
       return planDirectUserNote(state, intent, facts);
     case "notes/edit-user":

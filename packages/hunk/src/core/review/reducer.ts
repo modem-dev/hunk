@@ -7,6 +7,7 @@
  */
 import type { ReviewAction } from "./actions";
 import { resolveReviewNoteAnchor, reviewGapOwnerHunkIndex, reviewLineAnchor } from "./anchors";
+import { retainCertainDismissals } from "./annotations";
 import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geometry";
 import { clamp } from "./navigation";
 import { createReviewAnchorTracker, type ReviewAnchorTracker } from "./noteReanchoring";
@@ -230,6 +231,15 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         liveNotes,
         userNotes,
         ...(viewedFiles ? { viewedFiles } : {}),
+        ...(action.sidecarNotes ? { sidecarNotes: action.sidecarNotes } : {}),
+        ...(action.sidecarNotes && state.dismissedNoteIds
+          ? {
+              dismissedNoteIds: retainCertainDismissals(
+                state.dismissedNoteIds,
+                action.sidecarNotes,
+              ),
+            }
+          : {}),
       };
     }
     case "selection/select": {
@@ -301,9 +311,9 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       ) {
         return state;
       }
-      const activeStillExists = [...liveNotes, ...userNotes].some(
-        (entry) => entry.note.id === state.activeNoteId,
-      );
+      const activeStillExists =
+        [...liveNotes, ...userNotes].some((entry) => entry.note.id === state.activeNoteId) ||
+        state.sidecarNotes?.some((note) => note.id === state.activeNoteId);
       return {
         ...state,
         liveNotes,
@@ -321,6 +331,22 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
             userNotes,
             activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, state.liveNotes, userNotes),
           };
+    }
+    case "notes/set-dismissed": {
+      const current = state.dismissedNoteIds ?? [];
+      if (current.includes(action.noteId) === action.dismissed) {
+        return state;
+      }
+      // A resumed review replays saved dismissals, which its sidecar may have outdated.
+      const dismissedNoteIds = action.dismissed
+        ? retainCertainDismissals([...current, action.noteId], state.sidecarNotes ?? [])
+        : current.filter((noteId) => noteId !== action.noteId);
+      return {
+        ...state,
+        dismissedNoteIds,
+        activeNoteId:
+          action.dismissed && state.activeNoteId === action.noteId ? null : state.activeNoteId,
+      };
     }
     case "draft/start":
       return { ...state, draftNote: action.draft };

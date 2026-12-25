@@ -673,6 +673,12 @@ const ACTION_PARSERS: {
     (record.includeUser === undefined || typeof record.includeUser === "boolean")
       ? { type: "notes/clear", fileKey: record.fileKey, includeUser: record.includeUser }
       : undefined,
+  "notes/dismiss": (record) =>
+    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId)
+      ? { type: "notes/dismiss", noteId: record.noteId }
+      : undefined,
+  "notes/restore-dismissed": (record) =>
+    hasExactKeys(record, ["type"]) ? { type: "notes/restore-dismissed" } : undefined,
   "notes/add-user": (record) => {
     const target = parseNoteTarget(record.target);
     const expandedLineProof = parseReviewExpandedLineProof(record.expandedLineProof);

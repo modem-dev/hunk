@@ -59,6 +59,7 @@ import { projectReviewDocument } from "../../core/review/document";
 import { reviewExpansionSide } from "../../core/review/expansion";
 import { reviewHunkIndexForLine } from "../../core/review/geometry";
 import type { ReviewAnnotationIndex, ReviewSelectionScope } from "../../core/review/navigation";
+import { projectReviewSidecarNotes } from "../../core/review/annotations";
 import {
   reviewFileKeysWithRetiredContent,
   selectNormalizedSelection,
@@ -124,6 +125,7 @@ interface SharedStateBasis {
   filter: string;
   showAgentNotes: boolean;
   viewedFiles: ReviewState["viewedFiles"];
+  dismissedNoteIds: ReviewState["dismissedNoteIds"];
 }
 
 /** Read the shared-state basis out of one store snapshot. */
@@ -135,6 +137,7 @@ function sharedStateBasisOf(state: ReviewState): SharedStateBasis {
     filter: state.filter,
     showAgentNotes: state.showAgentNotes,
     viewedFiles: state.viewedFiles,
+    dismissedNoteIds: state.dismissedNoteIds,
   };
 }
 
@@ -146,7 +149,8 @@ function sharedStateBasesEqual(left: SharedStateBasis, right: SharedStateBasis) 
     left.userNotes === right.userNotes &&
     left.filter === right.filter &&
     left.showAgentNotes === right.showAgentNotes &&
-    left.viewedFiles === right.viewedFiles
+    left.viewedFiles === right.viewedFiles &&
+    left.dismissedNoteIds === right.dismissedNoteIds
   );
 }
 
@@ -271,6 +275,7 @@ export class ReviewSessionHost {
         files: DiffFile[];
         liveNotes: ReviewState["liveNotes"];
         userNotes: ReviewState["userNotes"];
+        dismissedNoteIds: ReviewState["dismissedNoteIds"];
         index: ReviewAnnotationIndex;
       }
     | undefined;
@@ -285,7 +290,10 @@ export class ReviewSessionHost {
     this.nominalNoteMarkupWidth = options.nominalNoteMarkupWidth ?? STML_REFERENCE_WIDTH;
     // Read the global clock at call time so a replaced `Date.now` is honored.
     this.now = options.now ?? (() => Date.now());
-    this.store = createReviewStore(this.document, { showAgentNotes: options.showAgentNotes });
+    this.store = createReviewStore(this.document, {
+      showAgentNotes: options.showAgentNotes,
+      sidecarNotes: projectReviewSidecarNotes(this.files, this.fileIndex.keyByFileId),
+    });
     this.sharedStateBasis = sharedStateBasisOf(this.store.getSnapshot());
     this.store.subscribe(() => this.observeSharedState());
   }
@@ -366,7 +374,11 @@ export class ReviewSessionHost {
       this.commitAgentLineHighlights(carried.size > 0 ? carried : EMPTY_AGENT_LINE_HIGHLIGHTS);
     }
     if (document !== previous) {
-      this.store.dispatch({ type: "document/reconcile", document });
+      this.store.dispatch({
+        type: "document/reconcile",
+        document,
+        sidecarNotes: projectReviewSidecarNotes(files, this.fileIndex.keyByFileId),
+      });
     }
     this.repairSelection();
     this.reloadOpenGapSources();
@@ -407,7 +419,8 @@ export class ReviewSessionHost {
     if (
       cached?.files === this.files &&
       cached.liveNotes === state.liveNotes &&
-      cached.userNotes === state.userNotes
+      cached.userNotes === state.userNotes &&
+      cached.dismissedNoteIds === state.dismissedNoteIds
     ) {
       return cached.index;
     }
@@ -417,6 +430,7 @@ export class ReviewSessionHost {
       files: this.files,
       liveNotes: state.liveNotes,
       userNotes: state.userNotes,
+      dismissedNoteIds: state.dismissedNoteIds,
       index,
     };
     return index;
@@ -1064,6 +1078,19 @@ export class ReviewSessionHost {
     );
   }
 
+  /** Hide one sidecar note for the rest of this review. */
+  dismissNote(noteId: string) {
+    this.applyIntent({ type: "notes/dismiss", noteId });
+  }
+
+  /** Show the most recently dismissed sidecar note again; does nothing when none is left. */
+  restoreDismissedNote() {
+    const intent = this.lowerCommand("hunk.review.restoreDismissedNote");
+    if (intent) {
+      this.applyIntent(intent);
+    }
+  }
+
   /** The agent live comments a session snapshot publishes. */
   getLiveCommentSummaries(): SessionLiveCommentSummary[] {
     return buildLiveCommentSummaries(this.files, this.fileIndex, this.store.getSnapshot());
@@ -1152,6 +1179,10 @@ export class ReviewSessionHost {
           viewed: true,
         });
       }
+    }
+
+    for (const noteId of saved.dismissedNoteIds ?? []) {
+      this.store.dispatch({ type: "notes/set-dismissed", noteId, dismissed: true });
     }
 
     this.setShowAgentNotes(saved.showAgentNotes);

@@ -38,6 +38,7 @@ import type { ActiveAddNoteAffordance } from "../../diff/DiffSectionBody";
 import type { CursorHighlight } from "../../diff/cursorHighlight";
 import { useIntermediateRenderAfterMount } from "../../hooks/useIntermediateRenderAfterMount";
 import {
+  sidecarAnnotationNoteId,
   storedReviewNoteMetadata,
   storedReviewNoteTarget,
   type DraftReviewNote,
@@ -382,6 +383,7 @@ export function DiffPane({
   onReplyToNote,
   onRemoveLiveNote,
   onRemoveUserNote,
+  onDismissNote,
   onSaveDraftNote,
   draftSaveKeyLabel,
   onStartUserNoteAtHunk,
@@ -482,6 +484,7 @@ export function DiffPane({
   onReplyToNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
   onRemoveLiveNote?: (noteId: string) => void;
   onRemoveUserNote?: (noteId: string) => void;
+  onDismissNote?: (noteId: string) => void;
   onSaveDraftNote?: (editorBody?: string) => void;
   /** Live chord for the draft save action; omitted when unbound. */
   draftSaveKeyLabel?: string;
@@ -691,6 +694,9 @@ export function DiffPane({
         const source = reviewNoteSource(annotation);
         const metadata = storedReviewNoteMetadata(annotation);
         const storedTarget = storedReviewNoteTarget(annotation);
+        const sidecarNoteId = metadata ? undefined : sidecarAnnotationNoteId(annotation);
+        const focusId = metadata?.reviewNoteId ?? sidecarNoteId;
+        const active = focusId !== undefined && focusId === activeNoteId;
         if (
           metadata &&
           draftNote?.kind === "edit" &&
@@ -698,14 +704,16 @@ export function DiffPane({
         ) {
           return [];
         }
-        // Explicit ids and synthesized index ids live in disjoint namespaces so an
-        // annotation named "3" can never collide with an id-less annotation at index 3 —
-        // reveal resolves rows by this id, and a collision would aim it at the wrong note.
+        // Explicit ids and synthesized ids live in disjoint namespaces so an annotation named
+        // "3" can never collide with an id-less annotation at index 3 — reveal resolves rows by
+        // this id, and a collision would aim it at the wrong note. The review id is preferred
+        // over the index because dismissing one card must not rename the cards below it.
         const id = annotation.id
           ? `annotation:${file.id}:id:${annotation.id}`
-          : `annotation:${file.id}:at:${index}`;
-        const actions =
-          metadata && !draftNote
+          : `annotation:${file.id}:at:${sidecarNoteId ?? index}`;
+        const actions = draftNote
+          ? undefined
+          : metadata
             ? storedReviewNoteActions({
                 editable: annotation.editable === true,
                 hasReplies: metadata.hasReplies === true,
@@ -716,7 +724,9 @@ export function DiffPane({
                 onReplyToNote,
                 source,
               })
-            : undefined;
+            : sidecarNoteId && onDismissNote
+              ? { onDismiss: () => onDismissNote(sidecarNoteId) }
+              : undefined;
 
         return [
           createVisibleAgentNote(hunks, {
@@ -725,15 +735,18 @@ export function DiffPane({
             source,
             editable: source === "user" && annotation.editable === true,
             ...(storedTarget ? { target: storedTarget } : {}),
-            ...(metadata
+            ...(sidecarNoteId ? { sidecarNoteId } : {}),
+            ...(focusId
               ? {
-                  active: metadata.reviewNoteId === activeNoteId,
-                  ...(metadata.reviewNoteId === activeNoteId && noteActionKeyLabels
+                  active,
+                  ...(active && noteActionKeyLabels
                     ? { actionKeyLabels: noteActionKeyLabels }
                     : {}),
-                  ...(onActivateNote
-                    ? { onActivate: () => onActivateNote(metadata.reviewNoteId) }
-                    : {}),
+                  ...(onActivateNote ? { onActivate: () => onActivateNote(focusId) } : {}),
+                }
+              : {}),
+            ...(metadata
+              ? {
                   thread: {
                     noteId: metadata.reviewNoteId,
                     ...(metadata.parentId ? { parentId: metadata.parentId } : {}),
@@ -871,6 +884,7 @@ export function DiffPane({
     onReplyToNote,
     onRemoveLiveNote,
     onRemoveUserNote,
+    onDismissNote,
     onSaveDraftNote,
     draftSaveKeyLabel,
     onUpdateDraftNote,

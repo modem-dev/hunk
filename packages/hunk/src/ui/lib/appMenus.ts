@@ -212,6 +212,7 @@ export function buildAppMenus({
     ],
     agent: [
       { commandId: "hunk.view.toggleAgentNotes", label: "Agent notes", checked: showAgentNotes },
+      { commandId: "hunk.review.restoreDismissedNote" },
       { commandId: "hunk.app.openAgentSkill", label: "Agent skill" },
       SEPARATOR,
       { commandId: "hunk.review.nextAnnotatedFile" },

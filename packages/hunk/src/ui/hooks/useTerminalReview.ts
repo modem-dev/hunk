@@ -33,10 +33,11 @@ import {
   type ReviewNavigationFile,
 } from "../../core/review/navigation";
 import {
-  selectActiveStoredReviewNote,
+  selectActiveReviewNote,
   selectExpandedGapIdsByFileKey,
-  selectNavigableStoredReviewNotes,
+  selectNavigableReviewNotes,
   selectNormalizedSelection,
+  selectShownSidecarNotes,
   selectThreadedStoredReviewNotes,
   selectVisibleThreadedStoredReviewNotes,
 } from "../../core/review/selectors";
@@ -108,9 +109,11 @@ import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout
 import {
   groupStoredNotesByFileId,
   groupThreadedStoredNotesByFileId,
+  identifySidecarAnnotations,
   storedDraftToDraftNote,
   storedNoteToLiveComment,
   storedNoteToUserNote,
+  withoutDismissedAnnotations,
   type DraftReviewNote,
   type UserReviewNote,
 } from "../lib/reviewNoteMapping";
@@ -265,6 +268,10 @@ export interface TerminalReview {
   clearAgentLineHighlights: (filePath?: string) => ClearedHighlightsResult;
   cancelDraftNote: () => void;
   removeUserNote: (noteId: string) => void;
+  /** Hide one sidecar note for the rest of this review. */
+  dismissNote: (noteId: string) => void;
+  /** Show the most recently dismissed sidecar note again and focus it. */
+  restoreDismissedNote: () => void;
   saveDraftNote: () => UserReviewNote | null;
   /** Jump to one file; the shared file-jump rule decides which hunk it lands on. */
   selectFile: (fileId: string, options?: ReviewSelectionOptions) => void;
@@ -495,14 +502,22 @@ export function useTerminalReview({
   }, [fileByKey, state.sourceStatusByFileKey]);
 
   const deferredFilter = useDeferredValue(filter);
+  const identifiedFiles = useMemo(
+    () => identifySidecarAnnotations(files, keyByFileId),
+    [files, keyByFileId],
+  );
+  const openFiles = useMemo(
+    () => withoutDismissedAnnotations(identifiedFiles, state.dismissedNoteIds),
+    [identifiedFiles, state.dismissedNoteIds],
+  );
   const { allFiles, visibleFiles: userVisibleFiles } = useMemo(
     () =>
       buildReviewStreamState({
-        files,
+        files: openFiles,
         liveCommentsByFileId: storedNotesByFileId,
         filterQuery: deferredFilter,
       }),
-    [deferredFilter, files, storedNotesByFileId],
+    [deferredFilter, openFiles, storedNotesByFileId],
   );
   const visibleHunkIndexesByFileId = useMemo(() => {
     if (!presentationScope) return null;
@@ -518,7 +533,7 @@ export function useTerminalReview({
   // same derivation the host plans canonical moves with.
   const annotations = useMemo(
     () => buildReviewSessionAnnotationIndex(files, fileIndex, state),
-    [fileIndex, files, state.liveNotes, state.userNotes],
+    [fileIndex, files, state.dismissedNoteIds, state.liveNotes, state.userNotes],
   );
   const projectedNavigationFiles = useMemo<ReviewNavigationFile[]>(
     () =>
@@ -554,18 +569,18 @@ export function useTerminalReview({
     const annotatedFileKeys = new Set(
       [...annotations.annotatedFileKeys].filter((fileKey) => visibleFilesByKey.has(fileKey)),
     );
-    const notes = selectNavigableStoredReviewNotes(state)
+    const notes = selectNavigableReviewNotes(state)
       .filter((item) => visibleFilesByKey.get(item.fileKey)?.has(item.hunkIndex))
       .map((item) => ({
         fileKey: item.fileKey,
         hunkIndex: item.hunkIndex,
-        noteId: item.entry.note.id,
+        noteId: item.noteId,
       }));
     return {
       files: projectedNavigationFiles,
       annotations: { annotatedHunkIndicesByFileKey, annotatedFileKeys },
       notes,
-      activeNoteId: selectActiveStoredReviewNote(state)?.note.id,
+      activeNoteId: selectActiveReviewNote(state)?.noteId,
     };
   }, [annotations, projectedNavigationFiles, state]);
   // The shared normalization rule, not a terminal copy: a selected file the filter hides
@@ -592,15 +607,15 @@ export function useTerminalReview({
    */
   const getActiveNoteTarget = useCallback((): ActiveNoteTarget | null => {
     const snapshot = store.getSnapshot();
-    const entry = selectActiveStoredReviewNote(snapshot);
-    const file = entry ? fileByKey.get(entry.note.fileKey) : undefined;
+    const entry = selectActiveReviewNote(snapshot);
+    const file = entry ? fileByKey.get(entry.fileKey) : undefined;
     if (!entry || !file) {
       return null;
     }
 
     // An active note only ever resolves inside the selected hunk, which owns its card.
     const { hunkIndex } = selectNormalizedSelection(snapshot);
-    const { side, line } = reviewNoteAnchorLine(entry.note);
+    const { side, line } = reviewNoteAnchorLine(entry);
     return { fileId: file.id, hunkIndex, target: { side, line } };
   }, [fileByKey, store]);
 
@@ -717,7 +732,7 @@ export function useTerminalReview({
   );
 
   const reconcileLineCursor = useCallback(() => {
-    if (selectActiveStoredReviewNote(store.getSnapshot())) {
+    if (selectActiveReviewNote(store.getSnapshot())) {
       applyLineCursor(null);
       return;
     }
@@ -805,10 +820,11 @@ export function useTerminalReview({
 
   /** Retire deleted note stops before the renderer publishes the next measurement. */
   const pruneDeletedReviewVerticalStops = useCallback(() => {
-    const { liveNotes, userNotes } = store.getSnapshot();
+    const snapshot = store.getSnapshot();
     const remainingIds = new Set<string>();
-    for (const { note } of liveNotes) remainingIds.add(note.id);
-    for (const { note } of userNotes) remainingIds.add(note.id);
+    for (const { note } of snapshot.liveNotes) remainingIds.add(note.id);
+    for (const { note } of snapshot.userNotes) remainingIds.add(note.id);
+    for (const note of selectShownSidecarNotes(snapshot)) remainingIds.add(note.id);
     reviewVerticalStopsRef.current = retainReviewNoteStops(
       reviewVerticalStopsRef.current,
       (noteId) => remainingIds.has(noteId),
@@ -817,7 +833,7 @@ export function useTerminalReview({
 
   /** Read the exact rendered stop that currently owns keyboard focus. */
   const currentReviewVerticalStop = useCallback((): ReviewVerticalStop | null => {
-    const activeNoteId = selectActiveStoredReviewNote(store.getSnapshot())?.note.id;
+    const activeNoteId = selectActiveReviewNote(store.getSnapshot())?.noteId;
     if (activeNoteId) {
       return findReviewNoteStop(reviewVerticalStopsRef.current, activeNoteId) ?? null;
     }
@@ -828,8 +844,8 @@ export function useTerminalReview({
   const focusReviewNoteStop = useCallback(
     (next: Extract<ReviewVerticalStop, { kind: "note" }>) => {
       const snapshot = store.getSnapshot();
-      const target = selectNavigableStoredReviewNotes(snapshot).find(
-        (item) => item.entry.note.id === next.noteId,
+      const target = selectNavigableReviewNotes(snapshot).find(
+        (item) => item.noteId === next.noteId,
       );
       if (!target || keyByFileId.get(next.fileId) !== target.fileKey) return;
 
@@ -853,8 +869,8 @@ export function useTerminalReview({
   /** Select one visible semantic note as the keyboard action target without scrolling. */
   const activateNote = useCallback(
     (noteId: string) => {
-      const target = selectNavigableStoredReviewNotes(store.getSnapshot()).find(
-        (item) => item.entry.note.id === noteId,
+      const target = selectNavigableReviewNotes(store.getSnapshot()).find(
+        (item) => item.noteId === noteId,
       );
       if (!target) return;
 
@@ -1120,13 +1136,13 @@ export function useTerminalReview({
   /** Prefer the row above the card, falling back to its anchor before layout is ready. */
   const fallbackLineCursorAboveActiveNote = useCallback(
     (noteId: string): LineCursor | null => {
-      const active = selectActiveStoredReviewNote(store.getSnapshot());
-      if (active?.note.id !== noteId) return null;
+      const active = selectActiveReviewNote(store.getSnapshot());
+      if (active?.noteId !== noteId) return null;
       const renderedLineAbove = findLineCursorAboveNoteStop(reviewVerticalStopsRef.current, noteId);
       if (renderedLineAbove) return renderedLineAbove;
-      const fileId = fileByKey.get(active.note.fileKey)?.id;
+      const fileId = fileByKey.get(active.fileKey)?.id;
       if (!fileId) return null;
-      const anchor = reviewNoteAnchorLine(active.note);
+      const anchor = reviewNoteAnchorLine(active);
       return findLineCursorAt(lineCursorsRef.current, fileId, anchor.side, anchor.line);
     },
     [fileByKey, store],
@@ -1138,7 +1154,7 @@ export function useTerminalReview({
       const fallbackCursor = fallbackLineCursorAboveActiveNote(noteId);
       const removed = remove();
       pruneDeletedReviewVerticalStops();
-      if (fallbackCursor && !selectActiveStoredReviewNote(store.getSnapshot())) {
+      if (fallbackCursor && !selectActiveReviewNote(store.getSnapshot())) {
         applyLineCursor(fallbackCursor);
       }
       return removed;
@@ -1263,10 +1279,19 @@ export function useTerminalReview({
     [host, removeNoteKeepingCursor],
   );
 
+  /** Hide one sidecar note, moving focus as removing a stored note does. */
+  const dismissNote = useCallback(
+    (noteId: string) => removeNoteKeepingCursor(noteId, () => host.dismissNote(noteId)),
+    [host, removeNoteKeepingCursor],
+  );
+
+  /** Bring back the most recently dismissed sidecar note. */
+  const restoreDismissedNote = useCallback(() => host.restoreDismissedNote(), [host]);
+
   /** Format current inline notes for daemon snapshots without exposing UI-only objects. */
   const reviewNoteSummaries = useMemo<SessionReviewNoteSummary[]>(
     () => buildReviewNoteSummaries(files, fileIndex, state),
-    [fileIndex, files, state.liveNotes, state.userNotes],
+    [fileIndex, files, state.dismissedNoteIds, state.liveNotes, state.userNotes],
   );
 
   /** Format current live comments for daemon snapshots without exposing merged UI-only objects. */
@@ -1330,6 +1355,8 @@ export function useTerminalReview({
     navigateToLocation,
     removeLiveComment,
     removeUserNote,
+    dismissNote,
+    restoreDismissedNote,
     revealLine,
     saveDraftNote,
     selectFile,

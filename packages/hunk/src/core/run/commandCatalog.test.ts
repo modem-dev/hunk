@@ -199,6 +199,37 @@ describe("app command catalog", () => {
     ).toEqual({ type: "notes/remove-user", noteId: "user-1" });
   });
 
+  test("lowers delete to a dismissal on a sidecar note, which takes no other note action", () => {
+    const state = {
+      ...createTestReviewState(["alpha"], { showAgentNotes: true }),
+      activeNoteId: "sidecar:1",
+      sidecarNotes: [
+        {
+          id: "sidecar:1",
+          fileKey: "alpha",
+          source: "ai" as const,
+          anchor: { intersectingHunkIndices: [0], ownerHunkIndex: 0 },
+        },
+      ],
+    };
+    const lower = (id: string, current: typeof state) =>
+      lowerAppCommandToReviewIntent(entry(id), { count: 1, state: current });
+
+    expect(lower("hunk.review.deleteActiveNote", state)).toEqual({
+      type: "notes/dismiss",
+      noteId: "sidecar:1",
+    });
+    expect(lower("hunk.review.editActiveNote", state)).toBeUndefined();
+    expect(lower("hunk.review.replyToActiveNote", state)).toBeUndefined();
+    expect(lower("hunk.review.restoreDismissedNote", state)).toBeUndefined();
+
+    const dismissed = { ...state, dismissedNoteIds: ["sidecar:1"] };
+    expect(lower("hunk.review.deleteActiveNote", dismissed)).toBeUndefined();
+    expect(lower("hunk.review.restoreDismissedNote", dismissed)).toEqual({
+      type: "notes/restore-dismissed",
+    });
+  });
+
   test("does not retarget actions away from the one active note", () => {
     const state = {
       ...createTestReviewState(["alpha"], { showAgentNotes: true }),
