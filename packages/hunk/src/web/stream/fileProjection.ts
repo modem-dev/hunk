@@ -77,6 +77,17 @@ export function reviewGapIdForSeparator(file: ReviewFile, separatorHunkIndex: nu
 }
 
 /**
+ * What a gap leads into: the enclosing function or section Git named on the next hunk's `@@`
+ * line, which the terminal shows in its hunk header. A trailing gap leads into nothing.
+ */
+export function reviewGapHunkContext(file: ReviewFile, gapId: string) {
+  return (
+    file.hunks.find((_hunk, index) => reviewGapId("before", index) === gapId)?.hunkContext ||
+    undefined
+  );
+}
+
+/**
  * Translate one shared-model file into Pierre's parsed-diff metadata.
  *
  * `cacheKey` must change whenever the rendered content does: Pierre treats two metadata
@@ -167,6 +178,7 @@ export function planReviewFileRender(
         changeKind: file.changeKind,
         binary: file.flags.binary,
         tooLarge: file.flags.tooLarge,
+        statsTruncated: file.stats.truncated,
       }),
       gaps: [],
       reservedRows: { split: 1, unified: 1 },

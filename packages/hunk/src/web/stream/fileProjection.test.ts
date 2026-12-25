@@ -9,6 +9,7 @@ import { reviewHunkRowFractions } from "../../core/review/geometry";
 import {
   planReviewFileRender,
   reviewDrawnRows,
+  reviewGapHunkContext,
   reviewGapIdForSeparator,
   type ReviewFileRenderPlan,
 } from "./fileProjection";
@@ -105,6 +106,24 @@ describe("planReviewFileRender of a VCS patch's trailing gap", () => {
   test("reports source that is not the patch's own as unloadable", () => {
     const { plan } = planTrailing(true, { kind: "loaded", text: `edited since\n${after}` });
     expect(plan.trailingRow?.state).toBe("error");
+  });
+});
+
+describe("reviewGapHunkContext", () => {
+  test("names what the next hunk is in, and nothing after the last hunk", () => {
+    const file = createTestGapFile();
+    const hunk = file.hunks[0]!;
+    const named = {
+      ...file,
+      hunks: [
+        { ...hunk, hunkContext: undefined },
+        { ...hunk, hunkContext: "function tail() {" },
+      ],
+    };
+
+    expect(reviewGapHunkContext(named, "before:0")).toBeUndefined();
+    expect(reviewGapHunkContext(named, "before:1")).toBe("function tail() {");
+    expect(reviewGapHunkContext(named, "trailing:1")).toBeUndefined();
   });
 });
 

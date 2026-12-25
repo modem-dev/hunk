@@ -59,6 +59,9 @@ describe("webFileStateChip", () => {
     expect(
       webFileStateChip({ changeKind: "change", untracked: false, emptyReason: "too-large" }),
     ).toBe("too large");
+    expect(
+      webFileStateChip({ changeKind: "new", untracked: true, emptyReason: "unreadable" }),
+    ).toBe("untracked · could not be read");
     expect(webFileStateChip({ changeKind: "new", untracked: false, emptyReason: "new-file" })).toBe(
       "new · empty",
     );
