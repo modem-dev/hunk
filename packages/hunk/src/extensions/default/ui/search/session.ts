@@ -51,6 +51,10 @@ export interface SearchSession {
   readonly query: string | null;
   /** How many match occurrences the active query has in the last corpus searched. */
   readonly total: number;
+  /** Whether the last search or repeat ran over exactly these files. */
+  searched(files: readonly ExtensionDiffFile[]): boolean;
+  /** The file holding the match painted as current, or `null` when none is. */
+  readonly currentFileId: string | null;
   /**
    * Run a new query over `files` from `position`, like typing `/pattern` in `less`. Matches on
    * the cursor line, or in the selected hunk, count as ahead, unlike a repeat.
@@ -200,6 +204,12 @@ export function createSearchSession(options: SearchSessionOptions): SearchSessio
     },
     get total() {
       return targets.length;
+    },
+    searched(files) {
+      return files === corpus;
+    },
+    get currentFileId() {
+      return current?.fileId ?? null;
     },
     search(raw, files, position, nextLayout) {
       const compiled = compileQuery(raw, options.mode);

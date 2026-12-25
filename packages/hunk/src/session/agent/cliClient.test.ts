@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   createTestListedSession,
   createTestSelectedSessionContext,
@@ -337,6 +337,53 @@ describe("HTTP Hunk session CLI client", () => {
     await expect(client.listSessions()).rejects.toThrow(
       "Timed out waiting for the Hunk session daemon to complete session list.",
     );
+  });
+
+  test("waits longer than the daemon gives a session to reload or apply comments", async () => {
+    const daemonDispatchTimeoutMs = 30_000;
+    const selector = { sessionId: "session-1" };
+    globalThis.fetch = (async () =>
+      new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    jest.useFakeTimers();
+
+    try {
+      const client = createHttpHunkSessionCliClient({ caller: injectedCaller });
+      const settled: string[] = [];
+      const requests = [
+        client
+          .reloadSession({
+            kind: "session",
+            action: "reload",
+            output: "text",
+            selector,
+            nextInput: { kind: "vcs", staged: false, options: {} },
+          })
+          .catch((error: Error) => settled.push(error.message)),
+        client
+          .applyComments({
+            kind: "session",
+            action: "comment-apply",
+            output: "text",
+            selector,
+            comments: [{ filePath: "src/app.ts", hunkNumber: 1, summary: "Check this" }],
+            revealMode: "none",
+          })
+          .catch((error: Error) => settled.push(error.message)),
+      ];
+
+      jest.advanceTimersByTime(daemonDispatchTimeoutMs);
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      expect(settled).toEqual([]);
+
+      jest.advanceTimersByTime(daemonDispatchTimeoutMs);
+      await Promise.all(requests);
+      expect(settled).toEqual([
+        "Timed out waiting for the Hunk session daemon to complete session reload.",
+        "Timed out waiting for the Hunk session daemon to complete session comment-apply.",
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("rejects malformed successful responses instead of returning asserted types", async () => {

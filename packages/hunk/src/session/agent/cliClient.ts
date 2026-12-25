@@ -5,10 +5,8 @@ import {
   type SessionBrokerSignedRequestInit,
 } from "@hunk/session-broker";
 import type { SessionTerminalLocation, SessionTerminalMetadata } from "@hunk/session-broker-core";
-import {
-  HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS,
-  withSessionDaemonHttpTimeout,
-} from "../client/daemonHttp";
+import { sessionActionHttpTimeoutMs } from "../actionTimeouts";
+import { withSessionDaemonHttpTimeout } from "../client/daemonHttp";
 import { loadOrCreateHunkSessionBrokerCredentials } from "../broker/credentials";
 import {
   HUNK_SESSION_BROKER_APP_ID,
@@ -101,7 +99,7 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
   private callerPromise: Promise<HunkCallerTransport> | null = null;
 
   constructor(
-    private readonly timeoutMs = HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS,
+    private readonly timeoutMs?: number,
     private readonly injectedCaller?: HunkCallerTransport,
   ) {}
 
@@ -128,7 +126,7 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
   ): Promise<SessionDaemonResponses[Action]> {
     return withSessionDaemonHttpTimeout({
       operation: `complete session ${input.action}`,
-      timeoutMs: this.timeoutMs,
+      timeoutMs: this.timeoutMs ?? sessionActionHttpTimeoutMs(input.action),
       task: async (signal) => {
         const caller = await this.caller();
         const response = await caller.request(

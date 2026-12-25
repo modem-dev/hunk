@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { treePathsOf } from "./sidebarEntry";
+import type { ReviewFileIndexEntry } from "../mirror/fileIndex";
+import { sameTreeRows, treePathsOf } from "./sidebarEntry";
 
 describe("treePathsOf", () => {
   test("keeps distinct paths as they are", () => {
@@ -62,5 +63,49 @@ describe("treePathsOf", () => {
       "a.ts (3)",
       "a.ts (2)",
     ]);
+  });
+});
+
+/** One indexed file with the fields the tree reads, and any overrides. */
+function createTestIndexEntry(overrides: Partial<ReviewFileIndexEntry> = {}): ReviewFileIndexEntry {
+  return {
+    key: "file:a",
+    path: "src/a.ts",
+    changeKind: "change",
+    stats: { additions: 1, deletions: 2, truncated: false },
+    flags: { untracked: false, binary: false, tooLarge: false },
+    splitLineCount: 3,
+    unifiedLineCount: 4,
+    ...overrides,
+  } as ReviewFileIndexEntry;
+}
+
+describe("sameTreeRows", () => {
+  // Intent: every loaded batch re-lists the files with facts the tree never shows.
+  test("ignores facts the tree does not draw", () => {
+    expect(
+      sameTreeRows([createTestIndexEntry()], [createTestIndexEntry({ hunkCount: 5 })]),
+    ).toBeTrue();
+  });
+
+  test("notices every fact the tree draws, and the file order", () => {
+    const base = createTestIndexEntry();
+    const changed: Partial<ReviewFileIndexEntry>[] = [
+      { key: "file:b" },
+      { path: "src/b.ts" },
+      { previousPath: "src/old.ts" },
+      { changeKind: "new" },
+      { stats: { ...base.stats, additions: 9 } },
+      { stats: { ...base.stats, deletions: 9 } },
+      { stats: { ...base.stats, truncated: true } },
+      { flags: { ...base.flags, untracked: true } },
+    ];
+    for (const overrides of changed) {
+      expect(sameTreeRows([base], [createTestIndexEntry(overrides)])).toBeFalse();
+    }
+
+    const other = createTestIndexEntry({ key: "file:b", path: "src/b.ts" });
+    expect(sameTreeRows([base, other], [other, base])).toBeFalse();
+    expect(sameTreeRows([base], [base, other])).toBeFalse();
   });
 });
