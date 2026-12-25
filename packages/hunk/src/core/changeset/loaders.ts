@@ -6,14 +6,15 @@
  * stdin — and each ends by handing text to `changesetFromPatch`. This module owns the I/O
  * (spawning, reading, stat-ing); the model it produces is built next door.
  */
-import { parseDiffFromFile, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
-import { createTwoFilesPatch } from "diff";
+import { processFile, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
 import { resolve as resolvePath } from "node:path";
 import { findSidecarFileContext, loadSidecarContext } from "./sidecar";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
 import { buildDiffFile, type BuildDiffFileOptions, type DiffFileSourceContext } from "./diffFile";
 import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
 import { changesetFromPatch } from "./fromPatch";
+import { loadWholeFileChangeset } from "./wholeFile";
+import { createFilePairPatch } from "../patch/filePairPatch";
 
 import { HunkUserError } from "../run/errors";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../run/reviewGap";
@@ -164,6 +165,43 @@ function buildBinaryFileDiffChangeset(
   } satisfies Changeset;
 }
 
+/** Return whether a file starts with the UTF-8 byte order mark. */
+function hasByteOrderMark(bytes: Buffer) {
+  return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+}
+
+/**
+ * Read both sides of a file pair without hiding differences that UTF-8 decoding would erase.
+ *
+ * Bytes that are not valid UTF-8 (a Latin-1 file, for example) all decode to the same replacement
+ * character, so such a pair is compared by its bytes. A byte order mark stays out of the shown
+ * text unless only one side has it, when it is itself a change.
+ */
+async function readFilePair(leftPath: string, rightPath: string) {
+  const [left, right] = await Promise.all(
+    [leftPath, rightPath].map(async (path) => Buffer.from(await Bun.file(path).arrayBuffer())),
+  );
+  const keepMark = hasByteOrderMark(left!) !== hasByteOrderMark(right!);
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: keepMark });
+  const leftText = decoder.decode(left);
+  const rightText = decoder.decode(right);
+  const isLossy = leftText.includes("\ufffd") && rightText.includes("\ufffd");
+  // The compared bytes leave out a shared mark too, so they line up with the shown text.
+  const markLength = !keepMark && hasByteOrderMark(left!) ? 3 : 0;
+
+  return {
+    leftText,
+    rightText,
+    // Latin-1 maps every byte to its own character, and a newline byte always decodes to a newline.
+    compare: isLossy
+      ? {
+          oldText: left!.toString("latin1", markLength),
+          newText: right!.toString("latin1", markLength),
+        }
+      : undefined,
+  };
+}
+
 /** Build a changeset by diffing two concrete files on disk. */
 async function loadFileDiffChangeset(
   input: FileCommandInput | DiffToolCommandInput,
@@ -185,23 +223,23 @@ async function loadFileDiffChangeset(
     return buildBinaryFileDiffChangeset(input, displayPath, title, leftPath, rightPath, sidecar);
   }
 
-  const leftText = await Bun.file(leftPath).text();
-  const rightText = await Bun.file(rightPath).text();
-  const oldFile: FileContents = {
-    name: displayPath,
-    contents: leftText,
-    cacheKey: `${leftPath}:left`,
-  };
-  const newFile: FileContents = {
-    name: displayPath,
-    contents: rightText,
-    cacheKey: `${rightPath}:right`,
-  };
+  const { leftText, rightText, compare } = await readFilePair(leftPath, rightPath);
+  const oldFile: FileContents = { name: displayPath, contents: leftText };
+  const newFile: FileContents = { name: displayPath, contents: rightText };
 
-  const metadata = parseDiffFromFile(oldFile, newFile, { context: 3 }, true);
-  const patch = createTwoFilesPatch(displayPath, displayPath, leftText, rightText, "", "", {
-    context: 3,
+  // Pierre's own file-pair entry point diffs internally and keeps the patch to itself. Parsing our
+  // patch instead gives the model and the displayed patch text one diff.
+  const patch = createFilePairPatch(displayPath, leftText, rightText, { context: 3, compare });
+  const metadata = processFile(patch, {
+    cacheKey: JSON.stringify(["file-pair", leftPath, rightPath]),
+    isGitDiff: false,
+    oldFile,
+    newFile,
+    throwOnError: true,
   });
+  if (!metadata) {
+    throw new Error(`Could not parse the generated patch for ${displayPath}.`);
+  }
 
   return {
     id: `pair:${displayPath}`,
@@ -342,7 +380,15 @@ export async function loadAppBootstrap(
       }
       break;
     case "diff":
-      changeset = await loadFileDiffChangeset(input, sidecar, cwd);
+      changeset =
+        input.wholeFileLabel === undefined
+          ? await loadFileDiffChangeset(input, sidecar, cwd)
+          : await loadWholeFileChangeset(
+              resolvePath(cwd, input.right),
+              input.wholeFileLabel,
+              sidecar,
+              input.wholeFileDirectory,
+            );
       break;
     case "patch":
       changeset = await loadPatchChangeset(input, sidecar, cwd);

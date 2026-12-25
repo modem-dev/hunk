@@ -24,15 +24,19 @@ import { TestAppHost as AppHost } from "../../../../test/helpers/app-host";
 
 const tempDirs: string[] = [];
 const originalConfigHome = process.env.XDG_CONFIG_HOME;
+const originalStateHome = process.env.XDG_STATE_HOME;
 
 beforeEach(() => {
   // Trust decisions live in the global state file; keep every test off the developer's real one.
   process.env.XDG_CONFIG_HOME = createTempDir("hunk-status-line-xdg-");
+  process.env.XDG_STATE_HOME = createTempDir("hunk-status-line-state-");
 });
 
 afterEach(async () => {
   if (originalConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
   else process.env.XDG_CONFIG_HOME = originalConfigHome;
+  if (originalStateHome === undefined) delete process.env.XDG_STATE_HOME;
+  else process.env.XDG_STATE_HOME = originalStateHome;
   for (const dir of tempDirs.splice(0)) {
     await removeTestDirectory(dir);
   }
@@ -180,7 +184,7 @@ function writeCommandFixture(extPath: string, logPath: string, body: string) {
     `import { appendFileSync } from "node:fs";\n` +
       `const log = (text) => appendFileSync(${JSON.stringify(logPath)}, text + "\\n");\n` +
       `export default function (hunk) {\n` +
-      `  hunk.registerCommand({ id: "go", title: "Go", key: "Y" }, async (ctx) => {\n` +
+      `  hunk.registerCommand({ id: "go", title: "Go", key: "X" }, async (ctx) => {\n` +
       body +
       `  });\n` +
       `}\n`,
@@ -197,7 +201,7 @@ async function openReview(setup: Awaited<ReturnType<typeof testRender>>) {
 
 async function pressY(setup: Awaited<ReturnType<typeof testRender>>) {
   await act(async () => {
-    await setup.mockInput.typeText("Y");
+    await setup.mockInput.typeText("X");
   });
 }
 
@@ -211,7 +215,7 @@ describe("extension status line items", () => {
       extPath,
       `let shown = false;\n` +
         `export default function (hunk) {\n` +
-        `  hunk.registerCommand({ id: "go", title: "Go", key: "Y" }, (ctx) => {\n` +
+        `  hunk.registerCommand({ id: "go", title: "Go", key: "X" }, (ctx) => {\n` +
         `    if (shown) {\n` +
         `      ctx.statusLine.clear("count");\n` +
         `    } else {\n` +
@@ -305,7 +309,7 @@ describe("extension status line items", () => {
         `      return "handled";\n` +
         `    },\n` +
         `  });\n` +
-        `  hunk.registerCommand({ id: "go", title: "Go", key: "Y" }, (ctx) => {\n` +
+        `  hunk.registerCommand({ id: "go", title: "Go", key: "X" }, (ctx) => {\n` +
         `    ctx.keyboardModes.enterMode("count");\n` +
         `  });\n` +
         `}\n`,

@@ -9,6 +9,7 @@ export const BUILT_IN_CLI_COMMAND_NAMES = new Set([
   "pager",
   "difftool",
   "stash",
+  "resume",
   "session",
   "markup",
   "skill",

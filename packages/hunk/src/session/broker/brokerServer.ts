@@ -15,9 +15,12 @@ import {
   SESSION_BROKER_SOCKET_PATH,
   allowsUnsafeRemoteSessionBroker,
   isLoopbackHost,
+  resolveReviewFrameOrigins,
   resolveSessionBrokerConfig,
 } from "./brokerConfig";
 import { BrowserReviewServer } from "./browserReviewServer";
+import { ReviewPageServer } from "./reviewPageServer";
+import type { ReviewPageAssets } from "./reviewPageAssets";
 import { createHunkSessionBrokerState, type HunkSessionBrokerState } from "./state";
 import type {
   AppliedCommentBatchResult,
@@ -25,6 +28,7 @@ import type {
   AppliedHighlightResult,
   ClearedCommentsResult,
   ClearedHighlightsResult,
+  OpenedReviewResult,
   CommentBatchItemInput,
   CommentToolInput,
   HunkSessionCommandResult,
@@ -40,6 +44,10 @@ import {
   PayloadTooLargeError,
   readRequestBytesWithLimit,
 } from "@hunk/session-broker-core";
+import {
+  LONGEST_SESSION_ACTION_HTTP_TIMEOUT_MS,
+  SESSION_ACTION_DISPATCH_TIMEOUT_MS,
+} from "../actionTimeouts";
 import { listHunkSessionNotes } from "./projections";
 import {
   HUNK_SESSION_API_PATH,
@@ -76,6 +84,7 @@ const SUPPORTED_SESSION_ACTIONS: SessionDaemonAction[] = [
   "comment-clear",
   "highlight-add",
   "highlight-clear",
+  "open",
 ];
 
 type DaemonCommentAddRequest = Extract<SessionDaemonRequest, { action: "comment-add" }>;
@@ -133,6 +142,8 @@ export interface ServeSessionBrokerDaemonOptions {
   idleTimeoutMs?: number;
   staleSessionTtlMs?: number;
   staleSessionSweepIntervalMs?: number;
+  /** Load the browser review page build; defaults to the build this distribution carries. */
+  loadReviewPageAssets?: () => Promise<ReviewPageAssets | undefined>;
 }
 
 export type RunningSessionBrokerDaemon = RunningBunSessionBrokerDaemon;
@@ -335,6 +346,15 @@ function resolveNavigateCommandInput(
     };
   }
 
+  const hasAbsoluteTarget =
+    input.filePath !== undefined ||
+    input.hunkNumber !== undefined ||
+    input.side !== undefined ||
+    input.line !== undefined;
+  if (input.commentDirection !== undefined && hasAbsoluteTarget) {
+    throw new Error("navigate commentDirection cannot be combined with another navigation target.");
+  }
+
   if (
     !input.commentDirection &&
     input.hunkNumber === undefined &&
@@ -343,6 +363,14 @@ function resolveNavigateCommandInput(
     throw new Error(
       "navigate requires commentId, commentDirection, hunkNumber, or both side and line.",
     );
+  }
+
+  // The live terminal cannot resolve a hunk or a line without the file that owns it.
+  if (
+    input.filePath === undefined &&
+    (input.hunkNumber !== undefined || input.line !== undefined)
+  ) {
+    throw new Error("navigate requires filePath for a hunk or line target.");
   }
 
   // Exact coordinates take precedence so callers reveal the row rather than only its hunk.
@@ -384,7 +412,10 @@ function sessionApiAuthorizationFacts(
       );
     }
   }
-  if (["get", "context", "review", "comment-list"].includes(input.action)) {
+  // `open` is authorized as a read: it asks the session for its own URL, or to open it in a
+  // browser on this machine, and changes nothing in the review. Persisted caller grants carry
+  // no `open_review` scope, so a dispatch-scoped check would refuse every existing caller.
+  if (["get", "context", "review", "comment-list", "open"].includes(input.action)) {
     return { operation: "get", sessionId, targetSpecific: true };
   }
   const commandByAction = {
@@ -461,6 +492,7 @@ export async function handleSessionApiRequest(
             command: "navigate_to_hunk",
             input: commandInput,
             timeoutMessage: "Timed out waiting for the session to navigate to the requested hunk.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -476,7 +508,7 @@ export async function handleSessionApiRequest(
               sourcePath: input.sourcePath,
             },
             timeoutMessage: "Timed out waiting for the session to reload the requested contents.",
-            timeoutMs: 30_000,
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -487,6 +519,7 @@ export async function handleSessionApiRequest(
             command: "comment",
             input: toCommentToolInput(input),
             timeoutMessage: "Timed out waiting for the session to apply the comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -501,7 +534,7 @@ export async function handleSessionApiRequest(
               revealMode: input.revealMode,
             },
             timeoutMessage: "Timed out waiting for the session to apply the comment batch.",
-            timeoutMs: 30_000,
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -528,6 +561,7 @@ export async function handleSessionApiRequest(
               commentId: input.commentId,
             },
             timeoutMessage: "Timed out waiting for the session to remove the requested comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -542,6 +576,7 @@ export async function handleSessionApiRequest(
               includeUser: input.includeUser,
             },
             timeoutMessage: "Timed out waiting for the session to clear the requested comments.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -561,6 +596,7 @@ export async function handleSessionApiRequest(
               reveal: input.reveal,
             },
             timeoutMessage: "Timed out waiting for the session to apply the highlight.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -574,6 +610,20 @@ export async function handleSessionApiRequest(
               filePath: input.filePath,
             },
             timeoutMessage: "Timed out waiting for the session to clear the requested highlights.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
+          }),
+        };
+        break;
+      case "open":
+        // The session builds the URL from the capability only it holds; the daemon relays the
+        // request and, for `open: false`, the URL in the result without storing it.
+        response = {
+          result: await state.dispatchCommand<OpenedReviewResult, "open_review">({
+            selector: input.selector,
+            command: "open_review",
+            input: { ...input.selector, open: input.open },
+            timeoutMessage: "Timed out waiting for the session to open its review.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -628,6 +678,23 @@ function createHunkBrokerController(
   };
 }
 
+/**
+ * Resolve who may frame the review page, or nobody when the setting is malformed.
+ *
+ * Embedding is optional, so a bad value locks framing and says so instead of stopping the daemon
+ * every review needs. Commands that start a daemon for embedding refuse the value themselves.
+ */
+function resolveServedFrameOrigins() {
+  try {
+    return resolveReviewFrameOrigins();
+  } catch (error) {
+    console.error(
+      `${error instanceof Error ? error.message : String(error)} No page may frame a review on this daemon.`,
+    );
+    return [];
+  }
+}
+
 /** Serve the local session broker daemon and websocket broker transport. */
 export async function serveSessionBrokerDaemon(
   options: ServeSessionBrokerDaemonOptions = {},
@@ -649,7 +716,7 @@ export async function serveSessionBrokerDaemon(
     credentials: [credentials.producer, credentials.caller],
     // A CLI process normally performs capabilities plus one action, then exits. Retire its caller
     // session quickly so repeated short-lived commands cannot fill the generic retained-session cap.
-    callerSessionTtlMs: 30_000,
+    callerSessionTtlMs: LONGEST_SESSION_ACTION_HTTP_TIMEOUT_MS,
   });
   // The admin scope (`hunk daemon status` / `restart`) must work from a Hunk build on a different
   // revision, so it authenticates against the frozen scope version with the same credentials.
@@ -697,12 +764,21 @@ export async function serveSessionBrokerDaemon(
   });
   // One loopback process serves every attached review, rather than a port per terminal. Authorized
   // review actions join the daemon's shared finite-control and aggregate body budgets.
+  // Assigned once the listener exists; requests cannot arrive before that.
+  let listener: { timeout(request: Request, seconds: number): void } | undefined;
   const browserReview = new BrowserReviewServer(state, {
+    setIdleTimeout: (request, seconds) => listener?.timeout(request, seconds),
     handleActionControl: (request, handler, payloadTooLarge) =>
       daemon.handleBoundedControl(request, handler, {
         maxBodyBytes: Math.min(MAX_HUNK_REVIEW_ENVELOPE_BYTES, MAX_HTTP_BODY_BYTES),
         payloadTooLarge,
       }),
+  });
+  // The page and its assets are static and carry no review data; everything the page shows
+  // comes from the capability-gated review API above.
+  const reviewPage = new ReviewPageServer({
+    loadAssets: options.loadReviewPageAssets,
+    frameOrigins: resolveServedFrameOrigins(),
   });
 
   const server = serveSessionBrokerDaemonWithBun({
@@ -710,7 +786,8 @@ export async function serveSessionBrokerDaemon(
     hostname: config.host,
     port: config.port,
     formatServeError: (error, _address) => formatDaemonServeError(error, config.host, config.port),
-    handleRequest: async (request) => {
+    handleRequest: async (request, server) => {
+      listener = server;
       const hostError = validateHostHeader(request, config.port, allowRemote);
       if (hostError) {
         return hostError;
@@ -771,6 +848,11 @@ export async function serveSessionBrokerDaemon(
       const review = await browserReview.handle(request);
       if (review) {
         return review;
+      }
+
+      const page = await reviewPage.handle(request);
+      if (page) {
+        return page;
       }
 
       if (url.pathname === LEGACY_MCP_PATH) {

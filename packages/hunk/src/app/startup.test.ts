@@ -1,13 +1,36 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createGitHubPrExtension } from "@hunk/gh";
 import { createEmptyExtensionLoadResult } from "../extensions/types";
 import { resolveExtensionCliCommands } from "../extensions/cliCommands";
-import type { HunkConfigResolution } from "../core/run/config";
+import { resolveConfiguredCliInput, type HunkConfigResolution } from "../core/run/config";
 import { HunkUserError } from "../core/run/errors";
 import { getDetectedTerminalColors, setDetectedTerminalColors } from "../core/theme/terminalColors";
 import { prepareStartupPlan, shouldUseInteractiveHistory } from "./startup";
 import type { AppBootstrap } from "../core/bootstrap";
 import type { CliInput, ParsedCliInput } from "../core/run/commandInputs";
-import type { NamedCustomThemeConfig } from "../extension-api/types";
+import type {
+  ExtensionCliCommand,
+  ExtensionCliCommandHandler,
+  HunkExtensionAPI,
+  NamedCustomThemeConfig,
+} from "../extension-api/types";
+
+const testDirectories: string[] = [];
+afterEach(() => {
+  for (const directory of testDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+/** Create one directory the test owns and removes afterwards. */
+function createTestDirectory(prefix: string) {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  testDirectories.push(directory);
+  return directory;
+}
 
 /**
  * Build a config resolution for tests that are not exercising config layering.
@@ -299,6 +322,95 @@ describe("startup planning", () => {
       }),
     ).rejects.toThrow("bootstrap reached");
     expect(resolved).toBe(true);
+  });
+
+  test("serves a bundled `gh pr --web` review through the headless web plan", async () => {
+    const patch = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1 +1 @@",
+      "-export const a = 1;",
+      "+export const a = 2;",
+      "",
+    ].join("\n");
+    const requests: string[] = [];
+    const extensions = createEmptyExtensionLoadResult();
+    extensions.registry.extensions.push({ id: "hunk.gh", sourcePath: "@hunk/gh", origin: "flag" });
+    // Register the real bundled extension, with GitHub answered from fixtures.
+    createGitHubPrExtension({
+      env: {},
+      temporaryRoot: createTestDirectory("hunk-startup-gh-patch-"),
+      fetchImpl: async (url, init) => {
+        requests.push(String(url));
+        if (new Headers(init?.headers).get("accept") === "application/vnd.github+json") {
+          return Response.json({
+            title: "Serve GitHub reviews in the browser",
+            html_url: "https://github.com/modem-dev/hunk/pull/1350",
+            user: { login: "octocat" },
+            state: "closed",
+            draft: false,
+            merged: true,
+            base: { ref: "main" },
+            head: { ref: "feat/gh-web-review" },
+          });
+        }
+        return new Response(patch);
+      },
+    })({
+      registerCliCommand: (command: ExtensionCliCommand, handler: ExtensionCliCommandHandler) =>
+        extensions.registry.cliCommands.push({ extensionId: "hunk.gh", command, handler }),
+      on: (event: string, handler: unknown) => {
+        if (event === "shutdown") {
+          extensions.registry.eventHandlers.shutdown.push({
+            extensionId: "hunk.gh",
+            handler: handler as never,
+          });
+        }
+      },
+    } as unknown as HunkExtensionAPI);
+    const extensionConfig = {
+      extensions: { enabled: true, paths: [], repoPaths: [], extensionConfigs: {} },
+    };
+
+    const plan = await prepareStartupPlan(
+      ["bun", "hunk", "gh", "pr", "1350", "--repo", "modem-dev/hunk", "--web", "--no-open"],
+      {
+        cwd: createTestDirectory("hunk-startup-gh-cwd-"),
+        env: { HOME: createTestDirectory("hunk-startup-gh-home-") },
+        resolveExtensionCliBootstrapImpl: async ({ baseVcsCatalog }) => ({
+          configured: extensionConfig,
+          extensions,
+          commands: resolveExtensionCliCommands(extensions.registry),
+          collisionIssues: [],
+          discoveryCatalog: baseVcsCatalog,
+        }),
+        resolveConfiguredCliInputImpl: (input, options) => ({
+          ...resolveConfiguredCliInput(input, options),
+          ...extensionConfig,
+        }),
+        loadStartupExtensionsImpl: async () => extensions,
+        stdinIsTTY: false,
+        stdoutIsTTY: false,
+        stderr: { write: (_text: string, done?: () => void) => done?.() } as never,
+      },
+    );
+
+    expect(requests).toHaveLength(2);
+    expect(plan.kind).toBe("web");
+    if (plan.kind !== "web") throw new Error("Expected a web plan.");
+    // `--web` implies watch for the reopenable fetched patch, as for any `hunk patch <file>`.
+    expect(plan.cliInput).toMatchObject({
+      kind: "patch",
+      options: { web: true, open: false, watch: true },
+    });
+    expect(plan.bootstrap.changeset.files.map((file) => file.path)).toEqual(["src/a.ts"]);
+    expect(plan.bootstrap.review).toMatchObject({
+      kind: "change-request",
+      id: "#1350",
+      title: "Serve GitHub reviews in the browser",
+    });
+    await (await import("../extensions/events")).retireExtensionLoadResult(extensions);
   });
 
   test("reports a disabled bundled command with a one-run recovery", async () => {
@@ -615,6 +727,60 @@ describe("startup planning", () => {
     expect(loaded).toBe(false);
   });
 
+  test("renders tagged static output when the host negotiates diff line metadata", async () => {
+    const patchText = "diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new\n";
+
+    // LazyGit's pager runs on a PTY, but its probe captures stdout; both must render statically.
+    const plan = await prepareStartupPlan(["bun", "hunk", "pager"], {
+      parseCliImpl: async () => ({ kind: "pager", options: {} }),
+      readStdinText: async () => patchText,
+      looksLikePatchInputImpl: () => true,
+      stdoutIsTTY: false,
+      env: { OSC1717: "V1" },
+      resolveRuntimeCliInputImpl: (input) => input,
+      resolveConfiguredCliInputImpl: (input) => createTestConfigResolution(input),
+      openControllingTerminalImpl: () => {
+        throw new Error("a negotiating host never gets the interactive pager");
+      },
+    });
+
+    expect(plan).toEqual({
+      kind: "static-diff-pager",
+      text: patchText,
+      options: { pager: true },
+      diffLineMetadata: true,
+    });
+  });
+
+  test("answers a diff line metadata probe on empty stdin with a handshake passthrough", async () => {
+    const plan = await prepareStartupPlan(["bun", "hunk", "pager"], {
+      parseCliImpl: async () => ({ kind: "pager", options: {} }),
+      readStdinText: async () => "",
+      looksLikePatchInputImpl: () => false,
+      stdoutIsTTY: false,
+      env: { OSC1717: "V2,V1" },
+    });
+
+    expect(plan).toEqual({
+      kind: "passthrough",
+      text: "",
+      preserveColor: true,
+      diffLineMetadata: true,
+    });
+  });
+
+  test("ignores a diff line metadata offer without a shared version", async () => {
+    const plan = await prepareStartupPlan(["bun", "hunk", "pager"], {
+      parseCliImpl: async () => ({ kind: "pager", options: {} }),
+      readStdinText: async () => "",
+      looksLikePatchInputImpl: () => false,
+      stdoutIsTTY: true,
+      env: { TERM: "dumb", OSC1717: "V2" },
+    });
+
+    expect(plan).toEqual({ kind: "passthrough", text: "", preserveColor: false });
+  });
+
   test("passes configured custom theme data into app bootstrap", async () => {
     const cliInput: CliInput = {
       kind: "patch",
@@ -673,6 +839,176 @@ describe("startup planning", () => {
     if (plan.kind === "app") {
       expect(plan.bootstrap.startupNotices).toEqual([startupNotice]);
     }
+  });
+
+  test("reopens a saved session from its saved input and directory", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    const savedCwd = createTestDirectory("hunk-resume-cwd-");
+    const savedInput: CliInput = {
+      kind: "vcs",
+      range: "main...HEAD",
+      staged: false,
+      options: { mode: "unified", theme: "nord" },
+    };
+    const review = {
+      selection: { fileKey: "file:abc", filePath: "src/a.ts", hunkIndex: 1 },
+      showAgentNotes: true,
+      liveNotes: [],
+      userNotes: [],
+      noteFileContentIdentities: {},
+    };
+    const resolvedCwds: Array<string | undefined> = [];
+
+    const plan = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      // Another directory than the saved one: a terminal without `cwd` support, or a typed resume.
+      cwd: createTestDirectory("hunk-resume-elsewhere-"),
+      readResumeStateImpl: (id) => {
+        expect(id).toBe(sessionId);
+        return {
+          formatVersion: 1,
+          sessionId,
+          pid: 4242,
+          savedAt: "2026-01-02T03:04:05.000Z",
+          cwd: savedCwd,
+          input: savedInput,
+          review,
+        };
+      },
+      resolveRuntimeCliInputImpl: (input) => input,
+      resolveConfiguredCliInputImpl: (input, options) => {
+        resolvedCwds.push(options?.cwd);
+        return createTestConfigResolution(input);
+      },
+      loadAppBootstrapImpl: async (input) => createBootstrap(input),
+      usesPipedPatchInputImpl: () => false,
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+    });
+
+    expect(plan.kind).toBe("app");
+    if (plan.kind !== "app") return;
+    expect(plan.cliInput).toMatchObject({ kind: "vcs", range: "main...HEAD" });
+    expect(plan.cliInput.options).toMatchObject({ mode: "unified", theme: "nord" });
+    expect(plan.resumed).toEqual({
+      sessionId,
+      owner: { pid: 4242, savedAt: "2026-01-02T03:04:05.000Z" },
+      review,
+    });
+    // Config and VCS discovery ran where the review was first launched.
+    expect(new Set(resolvedCwds)).toEqual(new Set([savedCwd]));
+  });
+
+  test("a typed review command carries no resumed session", async () => {
+    const cliInput: CliInput = { kind: "patch", file: "change.patch", options: {} };
+
+    const plan = await prepareStartupPlan(["bun", "hunk", "patch", "change.patch"], {
+      parseCliImpl: async () => cliInput as ParsedCliInput,
+      resolveRuntimeCliInputImpl: (input) => input,
+      resolveConfiguredCliInputImpl: (input) => createTestConfigResolution(input),
+      loadAppBootstrapImpl: async (input) => createBootstrap(input),
+      usesPipedPatchInputImpl: () => false,
+      stdoutIsTTY: true,
+    });
+
+    expect(plan.kind).toBe("app");
+    expect(plan.kind === "app" ? plan.resumed : "not app").toBeUndefined();
+  });
+
+  test("explains a resume with no saved state instead of opening another review", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    let loaded = false;
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      readResumeStateImpl: () => undefined,
+      loadAppBootstrapImpl: async (input) => {
+        loaded = true;
+        return createBootstrap(input);
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toBe(`No saved review matches session ${sessionId}.`);
+    expect(loaded).toBe(false);
+  });
+
+  test("explains a resume whose launch directory is gone, and stays where it is", async () => {
+    const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+    const goneCwd = join(createTestDirectory("hunk-resume-gone-"), "removed");
+    const cwdBefore = process.cwd();
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", sessionId], {
+      readResumeStateImpl: () => ({
+        formatVersion: 1,
+        sessionId,
+        pid: 4242,
+        savedAt: "",
+        cwd: goneCwd,
+        input: { kind: "vcs", staged: false, options: {} },
+      }),
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toContain("is no longer available");
+    expect(process.cwd()).toBe(cwdBefore);
+  });
+
+  test("refuses a resume id that is not a session id without reading any state", async () => {
+    let read = false;
+
+    const failure = await prepareStartupPlan(["bun", "hunk", "resume", "../../etc/passwd"], {
+      readResumeStateImpl: () => {
+        read = true;
+        return undefined;
+      },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HunkUserError);
+    expect((failure as Error).message).toContain("expects the session id of a saved review");
+    expect(read).toBe(false);
+  });
+
+  test("refuses an extension command that delegates to a resume", async () => {
+    const invocation = {
+      kind: "extension-cli" as const,
+      commandName: "tools",
+      args: [],
+      extensionPaths: ["/tools.ts"],
+      extensionsEnabled: true,
+    };
+    const extensions = createEmptyExtensionLoadResult();
+    extensions.registry.extensions.push({ id: "tools", sourcePath: "/tools.ts", origin: "flag" });
+    extensions.registry.cliCommands.push({
+      extensionId: "tools",
+      command: { name: "tools", summary: "Tools" },
+      handler: () => ({
+        kind: "delegate",
+        argv: ["resume", "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a"],
+      }),
+    });
+    let read = false;
+
+    await expect(
+      prepareStartupPlan(["bun", "hunk", "tools"], {
+        parseCliImpl: async (argv) =>
+          argv.includes("resume")
+            ? { kind: "resume", sessionId: "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a" }
+            : invocation,
+        readResumeStateImpl: () => {
+          read = true;
+          return undefined;
+        },
+        resolveExtensionCliBootstrapImpl: async ({ baseVcsCatalog }) => ({
+          configured: {
+            extensions: { enabled: true, paths: [], repoPaths: [], extensionConfigs: {} },
+          },
+          extensions,
+          commands: resolveExtensionCliCommands(extensions.registry),
+          collisionIssues: [],
+          discoveryCatalog: baseVcsCatalog,
+        }),
+      }),
+    ).rejects.toThrow("cannot delegate to `hunk resume`");
+    expect(read).toBe(false);
   });
 
   test("rejects watch mode before affected Bun runtimes can deadlock", async () => {

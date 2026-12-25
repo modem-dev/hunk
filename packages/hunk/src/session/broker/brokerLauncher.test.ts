@@ -8,6 +8,7 @@ import {
   describeSessionBrokerHealthProbeFailure,
   ensureSessionBrokerAvailable,
   isLoopbackPortReachable,
+  launchSessionBrokerDaemon,
   parseSessionBrokerHealth,
   probeSessionBrokerHealth,
   readSessionBrokerHealth,
@@ -84,7 +85,7 @@ afterEach(() => {
 describe("session daemon launcher", () => {
   test("reads only bounded exact launch metadata as a generation hint", () => {
     const runtime = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtime };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtime };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     mkdirSync(paths.runtimeDir, { recursive: true });
     const metadata = {
@@ -356,6 +357,29 @@ describe("session daemon launcher", () => {
     });
   });
 
+  // A headless review whose test directory was deleted under it relaunched its daemon there every
+  // few seconds: each spawn failed in chdir and threw its unobserved `error` event.
+  test.skipIf(process.platform === "win32")(
+    "launches the daemon from a stable directory once the caller's directory is gone",
+    async () => {
+      const deleted = mkdtempSync(join(tmpdir(), "hunk-launch-cwd-"));
+      rmSync(deleted, { recursive: true, force: true });
+
+      // `/bin/true` ignores the `daemon serve` arguments and exits 0 once it has started.
+      const child = launchSessionBrokerDaemon({
+        cwd: deleted,
+        argv: ["bun"],
+        execPath: "/bin/true",
+      });
+      const outcome = await new Promise<string>((resolve) => {
+        child.once("error", (error) => resolve(`error ${(error as NodeJS.ErrnoException).code}`));
+        child.once("exit", (code) => resolve(`exit ${code}`));
+      });
+
+      expect(outcome).toBe("exit 0");
+    },
+  );
+
   test("detects whether some process is already listening on the daemon port", async () => {
     const listener = Bun.serve({
       hostname: "127.0.0.1",
@@ -376,7 +400,7 @@ describe("session daemon launcher", () => {
 
   test("coordinates concurrent ensure calls so only one launcher runs", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const clock = new DeterministicLifecycleClockTest();
     let healthy = false;
     let launchCount = 0;
@@ -421,7 +445,7 @@ describe("session daemon launcher", () => {
 
   test("polls daemon health on the injected lifecycle clock", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const clock = new DeterministicLifecycleClockTest();
     let launchCount = 0;
     let settled = false;
@@ -462,7 +486,7 @@ describe("session daemon launcher", () => {
 
   test("uses the injected polling deadline without wall-clock waits", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const clock = new DeterministicLifecycleClockTest();
     let settled = false;
     const outcome = ensureSessionBrokerAvailable({
@@ -500,7 +524,7 @@ describe("session daemon launcher", () => {
   for (const outcome of ["resolve", "reject"] as const) {
     test(`lost authority fences protected health ${outcome} and still releases the launch lock`, async () => {
       const runtimeDir = createRuntimeDir();
-      const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+      const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
       const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
       const protectedHealth = createDeferredTest<boolean>();
       let healthCalls = 0;
@@ -537,7 +561,7 @@ describe("session daemon launcher", () => {
 
     test(`lost authority fences final port ${outcome} without a late conflict or timeout`, async () => {
       const runtimeDir = createRuntimeDir();
-      const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+      const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
       const portProbe = createDeferredTest<boolean>();
       let portStarted = false;
       let authorized = true;
@@ -563,7 +587,7 @@ describe("session daemon launcher", () => {
 
   test("fences a synchronous foreign throw after authority changes", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     let authorized = true;
     let launchCount = 0;
@@ -609,7 +633,7 @@ describe("session daemon launcher", () => {
 
   test("suppresses a synchronous launch error after the callback revokes authority", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     let authorized = true;
     let healthCalls = 0;
@@ -637,7 +661,7 @@ describe("session daemon launcher", () => {
 
   test("preserves a synchronous launch error while authority remains current", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     const launchFailure = new Error("current synchronous launch failure");
     const ensuring = ensureSessionBrokerAvailable({
@@ -659,7 +683,7 @@ describe("session daemon launcher", () => {
 
   test("does not clean stale metadata after authority is already lost", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     mkdirSync(paths.runtimeDir, { recursive: true });
     writeFileSync(
@@ -686,7 +710,7 @@ describe("session daemon launcher", () => {
 
   test("recovers a stale launch lock from a dead launcher and overwrites stale metadata", async () => {
     const runtimeDir = createRuntimeDir();
-    const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir };
+    const env = { ...process.env, HUNK_RUNTIME_DIR: undefined, XDG_RUNTIME_DIR: runtimeDir };
     const paths = resolveSessionBrokerRuntimePaths(testConfig, env);
     mkdirSync(paths.runtimeDir, { recursive: true });
 

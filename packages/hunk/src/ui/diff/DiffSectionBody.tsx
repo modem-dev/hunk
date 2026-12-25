@@ -13,7 +13,7 @@ import type { UserNoteLineTarget } from "../../core/liveComments";
 import { AgentInlineNote } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import type { CopySelectedRowRange } from "../lib/diffSpatial";
-import type { DiffSectionGeometry } from "./diffSectionGeometry";
+import { EMPTY_DIFF_BODY_HEIGHT, type DiffSectionGeometry } from "./diffSectionGeometry";
 import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
 import { type FileSourceStatus } from "./expandCollapsedRows";
@@ -337,9 +337,9 @@ export function DiffSectionBody({
       <box
         style={{
           width: "100%",
+          height: EMPTY_DIFF_BODY_HEIGHT,
           paddingLeft: 1,
           paddingRight: 1,
-          paddingBottom: 1,
         }}
       >
         <text fg={theme.muted}>{fitText(diffMessage(file), Math.max(1, width - 2))}</text>

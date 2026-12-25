@@ -2,6 +2,7 @@ import type {
   WatchControllerClock,
   WatchEventSourceCallbacks,
 } from "../../packages/hunk/src/core/watch/controller";
+import type { WatchPlan } from "../../packages/hunk/src/core/watch/plan";
 import type { WatchedInputRuntime } from "../../packages/hunk/src/ui/hooks/useWatchedInput";
 
 interface ScheduledWatchTestTimer {
@@ -51,6 +52,7 @@ export function createWatchTestClock() {
 export function createWatchTestRuntime(initialSignature = "signature:0") {
   const testClock = createWatchTestClock();
   let signature = initialSignature;
+  let plan: WatchPlan = { coverage: "hybrid", targets: [] };
   const sources: Array<{
     callbacks: WatchEventSourceCallbacks;
     closeCount: number;
@@ -59,10 +61,8 @@ export function createWatchTestRuntime(initialSignature = "signature:0") {
   const runtime: WatchedInputRuntime = {
     clock: testClock.clock,
     getSignature: () => signature,
-    resolvePlan: () => ({
-      coverage: "hybrid",
-      targets: [],
-    }),
+    // A fresh object each time, as adapters return, so reuse depends on what the plan says.
+    resolvePlan: () => structuredClone(plan),
     createEventSource: (_plan, callbacks) => {
       const source = { callbacks, closeCount: 0 };
       sources.push(source);
@@ -80,6 +80,10 @@ export function createWatchTestRuntime(initialSignature = "signature:0") {
     advanceBy: testClock.advanceBy,
     setSignature(nextSignature: string) {
       signature = nextSignature;
+    },
+    /** Replace the plan later arming resolves, as an ignore-rule edit would. */
+    setPlan(nextPlan: WatchPlan) {
+      plan = nextPlan;
     },
     emit(index = sources.length - 1) {
       sources[index]?.callbacks.onEvent();

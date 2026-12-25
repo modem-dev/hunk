@@ -21,6 +21,7 @@ import { serveSessionBrokerDaemon as serveBunSessionBrokerDaemon } from "@hunk/s
 import { hunkSessionProtocolParsers } from "./protocolParsers";
 import {
   isQuiescentUpgradeRefusal,
+  isOversizedRegistrationRejection,
   isRegistrationRejection,
   SessionBrokerClient,
 } from "./brokerClient";
@@ -48,6 +49,7 @@ const originalHost = process.env.HUNK_MCP_HOST;
 const originalPort = process.env.HUNK_MCP_PORT;
 const originalDisable = process.env.HUNK_MCP_DISABLE;
 const originalUnsafeRemote = process.env.HUNK_MCP_UNSAFE_ALLOW_REMOTE;
+const originalHunkRuntimeDir = process.env.HUNK_RUNTIME_DIR;
 const originalRuntimeDir = process.env.XDG_RUNTIME_DIR;
 // Clients that launch daemons or mint credentials write here unless a test chooses its own dir.
 const { path: testRuntimeDir, cleanup: cleanupTestRuntimeDir } = createTestRuntimeDir(
@@ -258,6 +260,7 @@ function prepareDirectConnectTest(client: SessionBrokerClient) {
 /** Authenticate observed sockets with real signed hellos while keeping retry time deterministic. */
 async function createRefusalLifecycleTest(withMetadata = false, subscribe = false) {
   const runtimeDir = mkdtempSync(join(tmpdir(), "hunk-payload-refusal-"));
+  delete process.env.HUNK_RUNTIME_DIR;
   process.env.XDG_RUNTIME_DIR = runtimeDir;
   const nativeFetch = globalThis.fetch;
   const clock = new DeterministicLifecycleClockTest();
@@ -353,6 +356,7 @@ async function createRefusalLifecycleTest(withMetadata = false, subscribe = fals
 }
 
 beforeAll(() => {
+  delete process.env.HUNK_RUNTIME_DIR;
   process.env.XDG_RUNTIME_DIR = testRuntimeDir;
 });
 
@@ -384,6 +388,7 @@ afterEach(() => {
   }
 
   // Undo per-test runtime overrides without exposing the real runtime dir between tests.
+  delete process.env.HUNK_RUNTIME_DIR;
   process.env.XDG_RUNTIME_DIR = testRuntimeDir;
 
   console.error = originalConsoleError;
@@ -392,6 +397,11 @@ afterEach(() => {
 afterAll(async () => {
   // Restore the ambient runtime dir only after the file, so a stray timer between tests still
   // resolves the private one.
+  if (originalHunkRuntimeDir === undefined) {
+    delete process.env.HUNK_RUNTIME_DIR;
+  } else {
+    process.env.HUNK_RUNTIME_DIR = originalHunkRuntimeDir;
+  }
   if (originalRuntimeDir === undefined) {
     delete process.env.XDG_RUNTIME_DIR;
   } else {
@@ -445,6 +455,26 @@ describe("Hunk session daemon client", () => {
         authenticated: true,
       }),
     ).toBe(false);
+  });
+
+  // A frame over the size limit or a retained-bytes refusal has no reason to match, and the
+  // latter also covers daemon-wide capacity; only the session's own size makes it permanent.
+  test("treats post-hello size closes as rejections only when the session is over a bound", () => {
+    const oversized = () => ({ ok: false });
+    const fits = () => ({ ok: true });
+    expect(isOversizedRegistrationRejection({ code: 1009, authenticated: true }, oversized)).toBe(
+      true,
+    );
+    expect(isOversizedRegistrationRejection({ code: 1013, authenticated: true }, oversized)).toBe(
+      true,
+    );
+    expect(isOversizedRegistrationRejection({ code: 1013, authenticated: true }, fits)).toBe(false);
+    expect(isOversizedRegistrationRejection({ code: 1009, authenticated: false }, oversized)).toBe(
+      false,
+    );
+    expect(isOversizedRegistrationRejection({ code: 1006, authenticated: true }, oversized)).toBe(
+      false,
+    );
   });
 
   /** Build one admin status probe for a daemon at the given revision. */
@@ -690,6 +720,63 @@ describe("Hunk session daemon client", () => {
     }
   });
 
+  // A review near the retained-bytes bound can cross it as notes are added and fall back under it
+  // as they are removed; only the smaller snapshot can end that wait, since no reload follows.
+  test("ends a size refusal once a smaller snapshot brings the session back under the bounds", () => {
+    const webSockets = installWebSocketObserverTest();
+    captureBrokerWarningsTest();
+    // Over the 4 MiB the daemon retains per session; only the size matters to the check.
+    const oversizedSnapshot = () => ({
+      ...createSnapshot(),
+      updatedAt: "x".repeat(5 * 1024 * 1024),
+    });
+    const client = new SessionBrokerClient(createRegistration(), oversizedSnapshot());
+    const config = prepareDirectConnectTest(client);
+
+    try {
+      clientTestAccess(client).connect(config);
+      const connection = clientTestAccess(client).connection;
+      if (!connection?.options?.resolveClose) throw new Error("Expected a live connection.");
+      connection.options.resolveClose({
+        code: 1013,
+        reason: "Session broker capacity exceeded.",
+        authenticated: true,
+      });
+      expect(clientTestAccess(client).incumbentWait?.kind).toBe("payload");
+
+      client.updateSnapshot(oversizedSnapshot());
+      expect(clientTestAccess(client).incumbentWait?.kind).toBe("payload");
+      client.updateSnapshot(createSnapshot());
+      expect(clientTestAccess(client).incumbentWait).toBeNull();
+    } finally {
+      client.stop();
+      webSockets.restoreTest();
+    }
+  });
+
+  test("keeps a parser refusal waiting for a replacement review, whatever the snapshot", () => {
+    const webSockets = installWebSocketObserverTest();
+    captureBrokerWarningsTest();
+    const client = new SessionBrokerClient(createRegistration(), createSnapshot());
+    const config = prepareDirectConnectTest(client);
+
+    try {
+      clientTestAccess(client).connect(config);
+      const connection = clientTestAccess(client).connection;
+      if (!connection?.options?.resolveClose) throw new Error("Expected a live connection.");
+      connection.options.resolveClose({
+        code: 1008,
+        reason: "Incompatible session registration.",
+        authenticated: true,
+      });
+      client.updateSnapshot(createSnapshot());
+      expect(clientTestAccess(client).incumbentWait?.kind).toBe("payload");
+    } finally {
+      client.stop();
+      webSockets.restoreTest();
+    }
+  });
+
   for (const reason of ["Incompatible session registration.", "Incompatible session snapshot."]) {
     for (const metadata of [false, true]) {
       for (const subscribe of [false, true]) {
@@ -767,6 +854,7 @@ describe("Hunk session daemon client", () => {
 
   test("recovers an actual daemon file-limit rejection after explicit smaller-review replacement", async () => {
     const runtimeDir = mkdtempSync(join(tmpdir(), "hunk-file-limit-recovery-"));
+    delete process.env.HUNK_RUNTIME_DIR;
     process.env.XDG_RUNTIME_DIR = runtimeDir;
     process.env.HUNK_MCP_HOST = "127.0.0.1";
     delete process.env.HUNK_MCP_DISABLE;
@@ -1231,6 +1319,7 @@ describe("Hunk session daemon client", () => {
     });
     const port = incumbent.port;
     if (!port) throw new Error("Expected Bun to select an ephemeral incumbent port.");
+    delete process.env.HUNK_RUNTIME_DIR;
     process.env.XDG_RUNTIME_DIR = runtimeDir;
     process.env.HUNK_MCP_HOST = "127.0.0.1";
     process.env.HUNK_MCP_PORT = String(port);
@@ -1318,6 +1407,7 @@ describe("Hunk session daemon client", () => {
     const address = listener.address();
     const port = typeof address === "object" && address ? address.port : 0;
     await new Promise<void>((resolve) => listener.close(() => resolve()));
+    delete process.env.HUNK_RUNTIME_DIR;
     process.env.XDG_RUNTIME_DIR = runtimeDir;
     process.env.HUNK_MCP_HOST = "127.0.0.1";
     process.env.HUNK_MCP_PORT = String(port);
@@ -1952,6 +2042,64 @@ describe("Hunk session daemon client", () => {
     } finally {
       client.stop();
     }
+  });
+
+  test("rejects a first-registration wait with the startup failure, which it then owns", async () => {
+    const messages = captureBrokerWarningsTest();
+    const client = new SessionBrokerClient(createRegistration(), createSnapshot(), {
+      reconnectDelayMs: 10_000,
+    });
+    clientTestAccess(client).ensureDaemonAndConnect = async () => {
+      throw new Error("port held by another process");
+    };
+
+    try {
+      const registered = client.waitForFirstRegistration();
+      await client.start();
+      await expect(registered).rejects.toThrow("port held by another process");
+      // A later caller learns the same first outcome; the console stays quiet for it.
+      await expect(client.waitForFirstRegistration()).rejects.toThrow(
+        "port held by another process",
+      );
+      expect(messages).toEqual([]);
+    } finally {
+      client.stop();
+    }
+  });
+
+  test("rejects a first-registration wait with the refined notice for a different build", async () => {
+    const clock = new DeterministicLifecycleClockTest();
+    const webSockets = installWebSocketObserverTest();
+    const messages = captureBrokerWarningsTest();
+    const client = new SessionBrokerClient(createRegistration(), createSnapshot(), {
+      reconnectDelayMs: 10,
+      lifecycleClock: clock,
+      probeDaemonStatus: async () => statusProbeTest(HUNK_SESSION_DAEMON_VERSION - 1),
+    });
+    const config = prepareDirectConnectTest(client);
+
+    try {
+      const registered = client.waitForFirstRegistration();
+      clientTestAccess(client).connect(config);
+      webSockets.sockets[0]!.emitClose(
+        1008,
+        "Session broker authentication required; upgrade Hunk.",
+      );
+      await clock.flushMicrotasksTest();
+
+      await expect(registered).rejects.toThrow(HUNK_DAEMON_CLIENT_NEWER_MESSAGE);
+      expect(messages).toEqual([]);
+    } finally {
+      client.stop();
+      webSockets.restoreTest();
+    }
+  });
+
+  test("a stopped client rejects its first-registration wait", async () => {
+    const client = new SessionBrokerClient(createRegistration(), createSnapshot());
+    const registered = client.waitForFirstRegistration();
+    client.stop();
+    await expect(registered).rejects.toThrow("stopped");
   });
 
   test("does no daemon work when start follows terminal stop", async () => {

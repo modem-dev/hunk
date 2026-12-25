@@ -1,6 +1,6 @@
 import type { DiffFile } from "../../../core/changeset/model";
 import { reviewRangeTargetCoverageIssue } from "../../../core/review/geometry";
-import type { ReviewRangeTargetV1, ReviewSide } from "../../../core/review/types";
+import type { ReviewRangeTarget, ReviewSide } from "../../../core/review/types";
 import type { LayoutMode } from "../../../core/run/commandInputs";
 import { resolveSplitPaneWidths } from "../../diff/codeColumns";
 import { planCodeRowLayout } from "../../diff/codeRowLayout";
@@ -16,7 +16,7 @@ import type { CopySelectedRowRange } from "../../lib/diffSpatial";
 import { findFileSectionAtOffset, type FileSectionLayout } from "../../lib/fileSectionLayout";
 import { fileHeaderStats, fitFileHeaderLabel } from "../../lib/fileHeader";
 import { cellRangeToCharRange, measureTextWidth, sliceTextByWidth, wrapText } from "../../lib/text";
-import type { LineCursor } from "../../lib/lineCursors";
+import type { LineCursorList } from "../../lib/lineCursors";
 import {
   contextLineStableKeySides,
   contextLineStableKeyTarget,
@@ -47,12 +47,14 @@ export interface CopySelectionDrag {
   moved: boolean;
   /** Double/triple-click expansion always copies, even when its range is within click slop. */
   expanded?: boolean;
+  /** Keyboard and triple-click ranges copy whole code lines, including text scrolled out of view. */
+  wholeLines?: boolean;
 }
 
 export interface CommentableSelection {
   fileId: string;
   hunkIndex: number;
-  target: ReviewRangeTargetV1;
+  target: ReviewRangeTarget;
 }
 
 export type CommentSelectionProjection =
@@ -121,7 +123,7 @@ export function findLineCursorForClick({
   sectionGeometry,
   side,
 }: {
-  cursors: LineCursor[];
+  cursors: LineCursorList;
   fileSectionLayouts: FileSectionLayout[];
   point: CopySelectionPoint;
   sectionGeometry: DiffSectionGeometry[];
@@ -150,9 +152,9 @@ export function findLineCursorForClick({
     }
 
     const stableKeys = new Set([bounds.stableKey, ...bounds.stableKeys]);
-    const rowCursors = cursors.filter(
-      (cursor) => cursor.fileId === section.fileId && stableKeys.has(cursor.stableKey),
-    );
+    const rowCursors = cursors
+      .inFile(section.fileId)
+      .filter((cursor) => stableKeys.has(cursor.stableKey));
     if (side === undefined) {
       return rowCursors[0] ?? null;
     }
@@ -265,8 +267,16 @@ interface CopyVisualLine {
   text: string;
   /** Global terminal column where the locally rendered text starts. */
   globalColumnOffset: number;
+  /** Leading text cells scrolled out of view, which the text still carries. */
+  hiddenColumns?: number;
   /** Decorated output preserves blank visual lines; code-only output omits them. */
   retainEmpty: boolean;
+}
+
+/** Convert a selected pane column to a text cell; columns before the code address the line start. */
+function copyLineCell(line: CopyVisualLine, column: number) {
+  const visibleCell = column - line.globalColumnOffset;
+  return visibleCell < 0 ? 0 : visibleCell + (line.hiddenColumns ?? 0);
 }
 
 /** Clip one rendered visual line to the selected terminal cells. */
@@ -281,12 +291,9 @@ function clipSelectedVisualLine(
     return null;
   }
 
-  const startColumn =
-    line.visualRow === startRow ? Math.max(0, start.column - line.globalColumnOffset) : 0;
+  const startColumn = line.visualRow === startRow ? copyLineCell(line, start.column) : 0;
   const endColumn =
-    line.visualRow === endRow
-      ? Math.max(0, end.column - line.globalColumnOffset)
-      : Number.MAX_SAFE_INTEGER;
+    line.visualRow === endRow ? copyLineCell(line, end.column) : Number.MAX_SAFE_INTEGER;
   const copiedLine = trimCopiedLine(sliceLineByCells(line.text, startColumn, endColumn));
 
   return copiedLine || line.retainEmpty ? copiedLine : null;
@@ -425,11 +432,14 @@ export function renderCopySelectionText({
   end,
   side,
   start,
+  wholeLines = false,
 }: {
   context: CopySelectionContext;
   end: CopySelectionPoint;
   side?: CopySelectionSide;
   start: CopySelectionPoint;
+  /** Ignore the endpoint columns of code-only copies; decorated copies keep the visible columns. */
+  wholeLines?: boolean;
 }) {
   const lines: string[] = [];
   const {
@@ -482,6 +492,9 @@ export function renderCopySelectionText({
   }
 
   const { startRow, endRow } = copySelectionBodyRange(start, end);
+  const copiesWholeCodeLines = wholeLines && !copyDecorations;
+  const codeStart = copiesWholeCodeLines ? { ...start, column: 0 } : start;
+  const codeEnd = copiesWholeCodeLines ? { ...end, column: Number.MAX_SAFE_INTEGER } : end;
 
   for (const section of fileSectionLayouts) {
     if (section.sectionBottom <= startRow || section.headerTop > endRow) {
@@ -524,6 +537,9 @@ export function renderCopySelectionText({
     }
 
     const plannedRows = geometry.plannedRows;
+    // Code-only copies keep whole source lines, as they already do past the right edge, so side
+    // scrolling narrows only the endpoints. Decorated copies reproduce the visible columns.
+    const hiddenColumns = copyDecorations || wrapLines ? 0 : codeHorizontalOffset;
 
     for (let rowIndex = 0; rowIndex < geometry.rowBounds.length; rowIndex += 1) {
       const rowBounds = geometry.rowBounds[rowIndex]!;
@@ -539,7 +555,7 @@ export function renderCopySelectionText({
       }
 
       const rowTextOptions = {
-        codeHorizontalOffset,
+        codeHorizontalOffset: copyDecorations ? codeHorizontalOffset : 0,
         lineNumberDigits: geometry.lineNumberDigits,
         reserveAddNoteColumn,
         showHunkHeaders,
@@ -565,10 +581,11 @@ export function renderCopySelectionText({
             visualRow: rowTop + lineIndex,
             text,
             globalColumnOffset,
+            hiddenColumns,
             retainEmpty: copyDecorations,
           },
-          start,
-          end,
+          codeStart,
+          codeEnd,
         );
         if (copiedLine !== null) {
           lines.push(copiedLine);
@@ -872,7 +889,7 @@ export function projectCommentSelection({
   const preferred = [...selected].sort(
     (left, right) => distanceFromVisualRange(left) - distanceFromVisualRange(right),
   )[0]!;
-  const target: ReviewRangeTargetV1 = {
+  const target: ReviewRangeTarget = {
     ...(oldRange ? { oldRange } : {}),
     ...(newRange ? { newRange } : {}),
     preferred: { side: preferred.side, line: preferred.line },
@@ -897,7 +914,8 @@ export interface SelectionInvalidationFacts {
   showLineNumbers: boolean;
   showHunkHeaders: boolean;
   fileIdentities: readonly string[];
-  rowIdentities: readonly string[];
+  /** Each section's `rowLayoutIdentity`, which changes whenever its rows move or resize. */
+  rowLayoutIdentities: readonly string[];
 }
 
 /** Identify geometry and semantic content changes that retire a committed selection. */

@@ -106,6 +106,7 @@ function processEnv({ port, runtimeDir }: Environment, revision?: number) {
   const env: Record<string, string | undefined> = {
     ...process.env,
     XDG_CONFIG_HOME: testConfigHome,
+    HUNK_RUNTIME_DIR: runtimeDir,
     XDG_RUNTIME_DIR: runtimeDir,
     HUNK_MCP_PORT: String(port),
     HUNK_DISABLE_UPDATE_NOTICE: "1",
@@ -290,7 +291,10 @@ describe("hunk daemon restart", () => {
     await waitUntil("old window told to relaunch", () =>
       oldWindow.notices.includes(HUNK_DAEMON_CLIENT_OLDER_MESSAGE) ? true : null,
     );
-    expect(newWindow.notices.at(-1)).toBeNull();
+    // The daemon lists the window before the window hears that it was accepted.
+    await waitUntil("new window's refusal notice cleared", () =>
+      newWindow.notices.at(-1) === null ? true : null,
+    );
     expect(listSessionIds(environment)).toEqual(["new-window"]);
 
     try {

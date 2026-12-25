@@ -3,6 +3,10 @@
 `hunk open [path]` views a file or browses a directory. The default path is `.`. It requires an
 interactive terminal, but not a repository or a diff.
 
+`hunk open <file> --web` instead serves one complete file as a browser review, whose only hunk is
+the file's unchanged lines. It needs no terminal, and notes, watching, and `hunk session` commands
+work as in any review. The rest of this page describes the terminal browser.
+
 ```bash
 hunk open README.md
 hunk open ~/project

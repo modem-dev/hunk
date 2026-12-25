@@ -10,7 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { buildWebAssets } from "./build-web";
 import { HUNK_NPM_DIST, HUNK_PACKAGE_ROOT, HUNK_SOURCE_ROOT, REPO_ROOT } from "./package-paths";
+import { productionDefineArgs } from "./production-define";
 
 const repoRoot = REPO_ROOT;
 const outdir = HUNK_NPM_DIST;
@@ -83,12 +85,18 @@ runBun([
   "bun",
   "--format",
   "esm",
+  // The application bundles its own React; the library builds below leave React to the consumer.
+  ...productionDefineArgs(),
   ...opentuiNativePackages.flatMap((packageName) => ["--external", packageName]),
   "--outdir",
   outdir,
   "--entry-naming",
   "main.js",
 ]);
+
+// The daemon in `main.js` serves the browser review page from `dist/npm/web`, beside itself.
+const webOutdir = path.join(outdir, "web");
+const webManifest = await buildWebAssets({ outdir: webOutdir });
 
 const mainJs = path.join(outdir, "main.js");
 // chmod is a no-op on Windows; preserve exec bits on Unix so the bin runs in npm-installed packages.
@@ -165,5 +173,6 @@ writeFileSync(
 rmSync(extensionTypesOutdir, { recursive: true, force: true });
 
 console.log(`Built ${mainJs}`);
+console.log(`Built ${webOutdir} (${webManifest.assets.length} assets)`);
 console.log(`Built ${path.join(opentuiOutdir, "index.js")}`);
 console.log(`Built ${path.join(extensionOutdir, "index.js")}`);

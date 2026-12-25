@@ -186,12 +186,26 @@ describe("PTY scrolling", () => {
 
   test("mouse wheel scrolling preserves the divider and header handoff in a real PTY", async () => {
     const fixture = harness.createPinnedHeaderRepoFixture();
+    // The default wheel accelerates with event spacing, so a slow machine could skip the rows
+    // checked here. Fixed one-row events visit every one of them.
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "split"],
+      args: ["diff", "--mode", "split", "--wheel-scroll-lines", "1"],
       cwd: fixture.dir,
       cols: 220,
       rows: 10,
     });
+
+    /** Wheel down row by row until the screen matches, and return that screen. */
+    const wheelUntil = async (label: string, matches: (text: string) => boolean) => {
+      let text = await session.text({ immediate: true });
+      for (let row = 0; row < 40 && !matches(text); row += 1) {
+        const before = text;
+        await session.scrollDown(1);
+        text = await harness.waitForSnapshot(session, (next) => next !== before, 5_000);
+      }
+      if (!matches(text)) throw new Error(`Never reached ${label}. Last snapshot:\n${text}`);
+      return text;
+    };
 
     try {
       const initial = await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, {
@@ -201,63 +215,31 @@ describe("PTY scrolling", () => {
       expect(initial).toContain("first.ts");
       expect(initial).toContain("second.ts");
 
-      // Chrome and sidebar entries precede diff layout; do not wheel before rows exist.
+      // The menu and sidebar draw before the diff does; a wheel event sent then has nothing to move.
       await session.waitForText(/line01 = 101/, { timeout: 5_000 });
-      await harness.ensureKeyboardIsLive(session);
-      await session.scrollDown(17);
-      const boundary = await harness.waitForSnapshot(
-        session,
-        (text) =>
-          harness.countMatches(text, /first\.ts/g) === 2 &&
-          harness.countMatches(text, /second\.ts/g) === 2 &&
-          text.includes("@@ -1,16 +1,16 @@") &&
-          text.includes("line17 = 117"),
-        5_000,
-      );
 
-      expect(boundary).toContain("first.ts");
-      expect(boundary).toContain("second.ts");
+      // The first file's header stays pinned while the second file's own header scrolls in.
+      const boundary = await wheelUntil(
+        "the second file under the first file's pinned header",
+        (text) => text.includes("line17 = 117"),
+      );
+      expect(harness.countMatches(boundary, /first\.ts/g)).toBe(2);
+      expect(harness.countMatches(boundary, /second\.ts/g)).toBe(2);
       expect(boundary).toContain("@@ -1,16 +1,16 @@");
-      expect(boundary).toContain("line17 = 117");
 
-      await session.scrollDown(1);
-      const nextHeader = await harness.waitForSnapshot(
-        session,
-        (text) =>
-          harness.countMatches(text, /first\.ts/g) === 2 &&
-          harness.countMatches(text, /second\.ts/g) === 2 &&
-          text.includes("line18 = 118"),
-        5_000,
+      const nextHeader = await wheelUntil("the second file's next row", (text) =>
+        text.includes("line18 = 118"),
       );
+      expect(harness.countMatches(nextHeader, /first\.ts/g)).toBe(2);
+      expect(harness.countMatches(nextHeader, /second\.ts/g)).toBe(2);
 
-      expect(nextHeader).toContain("first.ts");
-      expect(nextHeader).toContain("second.ts");
-      expect(nextHeader).toContain("line18 = 118");
-
-      let handedOff: string | null = null;
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        await session.scrollDown(1);
-
-        try {
-          handedOff = await harness.waitForSnapshot(
-            session,
-            (text) =>
-              harness.countMatches(text, /first\.ts/g) === 1 &&
-              harness.countMatches(text, /second\.ts/g) === 2 &&
-              !text.includes("@@ -1,16 +1,16 @@"),
-            700,
-          );
-          break;
-        } catch {
-          // Real PTY wheel events can land a few rows differently across environments.
-          // Keep scrolling a little farther before declaring the handoff broken.
-        }
-      }
-
-      expect(handedOff).not.toBeNull();
-      expect(harness.countMatches(handedOff!, /first\.ts/g)).toBe(1);
-      expect(harness.countMatches(handedOff!, /second\.ts/g)).toBe(2);
-      expect(handedOff!).not.toContain("@@ -1,16 +1,16 @@");
+      // The second file then takes over the pinned header, leaving one copy of the first's name.
+      const handedOff = await wheelUntil(
+        "the second file's pinned header",
+        (text) =>
+          harness.countMatches(text, /first\.ts/g) === 1 && !text.includes("@@ -1,16 +1,16 @@"),
+      );
+      expect(harness.countMatches(handedOff, /second\.ts/g)).toBe(2);
     } finally {
       session.close();
     }
@@ -364,7 +346,7 @@ describe("PTY scrolling", () => {
       });
 
       expect(initial).toContain("aaa-collapsed.ts");
-      expect(initial).toContain("▾ 362 unchanged lines");
+      expect(initial).toContain("▸ 362 unchanged lines");
       expect(initial).not.toContain("366 - export const line366 = 366;");
 
       await session.scrollDown(1);
@@ -406,12 +388,12 @@ describe("PTY scrolling", () => {
       const restored = await harness.waitForSnapshot(
         session,
         (text) =>
-          text.includes("▾ 362 unchanged lines") &&
+          text.includes("▸ 362 unchanged lines") &&
           harness.countMatches(text, /aaa-collapsed\.ts/g) === initialHeaderCount,
         5_000,
       );
 
-      expect(restored).toContain("▾ 362 unchanged lines");
+      expect(restored).toContain("▸ 362 unchanged lines");
       expect(restored).not.toContain("366 - export const line366 = 366;");
       expect(harness.countMatches(restored, /aaa-collapsed\.ts/g)).toBe(initialHeaderCount);
     } finally {

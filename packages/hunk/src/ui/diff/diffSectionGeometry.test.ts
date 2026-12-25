@@ -491,7 +491,42 @@ describe("measureDiffSectionGeometry", () => {
     expect(JSON.stringify(previous.plannedRows)).toContain("edit 20");
   });
 
-  test("returns a one-row placeholder for files with no visible hunks", () => {
+  test("keeps the row layout identity when a scope covers every hunk", () => {
+    const before = Array.from({ length: 40 }, (_, index) => `const line${index} = ${index};`);
+    const after = before.map((line, index) =>
+      index === 2 || index === 30 ? `${line} // x` : line,
+    );
+    const file = createTestDiffFile({
+      after: lines(...after),
+      before: lines(...before),
+      id: "scoped",
+      path: "scoped.ts",
+    });
+    /** Read the identity that decides whether a text selection survives a remeasurement. */
+    const identityFor = (scope?: ReadonlySet<number>) =>
+      measureDiffSectionGeometry(
+        file,
+        "split",
+        true,
+        theme,
+        [],
+        120,
+        true,
+        false,
+        new Set(),
+        undefined,
+        false,
+        undefined,
+        undefined,
+        scope,
+      ).rowLayoutIdentity;
+
+    expect(file.metadata.hunks).toHaveLength(2);
+    expect(identityFor(new Set([0, 1]))).toBe(identityFor());
+    expect(identityFor(new Set([1]))).not.toBe(identityFor());
+  });
+
+  test("measures the message row and its bottom padding for files with no visible hunks", () => {
     const file = createTestDiffFile({
       after: "const stable = true;\n",
       before: "const stable = true;\n",
@@ -502,7 +537,7 @@ describe("measureDiffSectionGeometry", () => {
     const metrics = measureDiffSectionGeometry(file, "split", true, theme);
 
     expect(file.metadata.hunks).toHaveLength(0);
-    expect(metrics.bodyHeight).toBe(1);
+    expect(metrics.bodyHeight).toBe(2);
     expect(metrics.hunkBounds.size).toBe(0);
     expect(metrics.rowBounds).toEqual([]);
   });
@@ -719,5 +754,36 @@ describe("measureDiffSectionGeometry", () => {
     );
 
     expect(longGeometry.bodyHeight).toBeGreaterThan(shortGeometry.bodyHeight);
+  });
+});
+
+describe("measureDiffSectionGeometry note target invalidation", () => {
+  const theme = resolveTheme("github-dark-default", null);
+
+  test("rebuilds note-aware geometry when only the resolved target hunk moves", () => {
+    const before = Array.from({ length: 40 }, (_, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed 5\n").replace("line 35\n", "changed 35\n");
+    const file = createTestDiffFile({ before, after });
+    const base = {
+      id: "stored-note",
+      annotation: { summary: "Same note" },
+      source: "user" as const,
+      thread: { noteId: "note-1", depth: 0 },
+    };
+    const first = createVisibleAgentNote(file.metadata.hunks, {
+      ...base,
+      target: { hunkIndex: 0, side: "new", line: 5 },
+    });
+    const moved = createVisibleAgentNote(file.metadata.hunks, {
+      ...base,
+      target: { hunkIndex: 1, side: "new", line: 35 },
+    });
+
+    const original = measureDiffSectionGeometry(file, "split", true, theme, [first], 120);
+    const updated = measureDiffSectionGeometry(file, "split", true, theme, [moved], 120);
+
+    expect(updated).not.toBe(original);
+    const ownerTarget = updated.rowBounds.find((row) => row.noteTarget)?.noteTarget;
+    expect(ownerTarget?.hunkIndex).toBe(1);
   });
 });

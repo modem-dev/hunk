@@ -1,6 +1,6 @@
 {
   "name": "hunkdiff",
-  "version": "0.25.0",
+  "version": "0.27.0-beta.0",
   "description": "Desktop-inspired terminal diff viewer for understanding agent-authored changesets.",
   "keywords": [
     "ai",
@@ -54,7 +54,6 @@
     "bun": "^1.4.4",
     "chokidar": "^4.0.3",
     "commander": "^14.0.3",
-    "diff": "^8.0.3",
     "enhanced-resolve": "^5.24.0",
     "eslint-scope": "^8.4.0",
     "get-east-asian-width": "^1.5.0",
@@ -66,11 +65,15 @@
     "@opentui/core": "^0.5.6",
     "@opentui/react": "^0.5.6",
     "@pierre/diffs": "1.5.2",
+    "@pierre/trees": "1.0.0-beta.6",
     "@shikijs/themes": "3.23.0",
     "@types/bun": "1.4.3",
     "@types/eslint-scope": "^8.4.0",
     "@types/react": "^19.2.14",
+    "@types/react-dom": "19.2.3",
+    "diff": "^8.0.3",
     "react": "^19.2.4",
+    "react-dom": "19.2.4",
     "typescript": "^5.9.3"
   },
   "peerDependencies": {

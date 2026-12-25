@@ -27,7 +27,9 @@ import {
 } from "./reviewGap";
 import { DEFAULT_SCROLL_OFF, MAX_SCROLL_OFF, MIN_SCROLL_OFF, validateScrollOff } from "./scrollOff";
 import { DEFAULT_TAB_WIDTH, validateTabWidth } from "./tabWidth";
+import { setTopLevelTomlValue } from "./tomlEdit";
 import { DEFAULT_WHEEL_SCROLL_LINES, validateWheelScrollLines } from "./wheelScrollLines";
+import { canReloadInput } from "./inputReload";
 import { findProjectRootCandidate } from "../process/projectRoot";
 import { createVcsCatalog, detectVcs } from "../vcs";
 import type { VcsCatalog } from "../vcs/types";
@@ -130,6 +132,39 @@ export function persistedViewPreferencesFromOptions(
   };
 }
 
+/**
+ * Project live view preferences back onto the launch options they came from.
+ *
+ * The inverse of `persistedViewPreferencesFromOptions`: a review reopened with these options
+ * starts with the layout, theme, and toggles the reviewer last had on screen.
+ */
+export function optionsFromPersistedViewPreferences(
+  preferences: PersistedViewPreferences,
+): Pick<
+  CommonOptions,
+  | "mode"
+  | "theme"
+  | "lineNumbers"
+  | "wrapLines"
+  | "hunkHeaders"
+  | "menuBar"
+  | "agentNotes"
+  | "copyDecorations"
+  | "cursorLine"
+> {
+  return {
+    mode: preferences.mode,
+    theme: preferences.theme,
+    lineNumbers: preferences.showLineNumbers,
+    wrapLines: preferences.wrapLines,
+    hunkHeaders: preferences.showHunkHeaders,
+    menuBar: preferences.showMenuBar,
+    agentNotes: preferences.showAgentNotes,
+    copyDecorations: preferences.copyDecorations,
+    cursorLine: preferences.cursorLine,
+  };
+}
+
 const VIEW_PREFERENCES_PROMPT_CONFIG_KEY = "prompt_save_view_preferences";
 const PERSISTED_VIEW_PREFERENCE_KEYS: Array<{
   configKey: string;
@@ -212,38 +247,6 @@ function serializeTomlPreferenceValue(value: string | boolean) {
   }
 
   return JSON.stringify(value);
-}
-
-/** Update one top-level TOML key while preserving sections and unrelated comments. */
-function upsertTopLevelTomlValue(source: string, key: string, value: string | boolean) {
-  const lines = source.length > 0 ? source.split("\n") : [];
-  const serialized = serializeTomlPreferenceValue(value);
-  const assignment = `${key} = ${serialized}`;
-  let firstTableIndex = lines.findIndex((line) => /^\s*\[/.test(line));
-  if (firstTableIndex < 0) {
-    firstTableIndex = lines.length;
-  }
-
-  const keyPattern = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
-  for (let index = 0; index < firstTableIndex; index += 1) {
-    if (keyPattern.test(lines[index] ?? "")) {
-      lines[index] = assignment;
-      return `${lines.join("\n").replace(/\n*$/, "")}\n`;
-    }
-  }
-
-  let insertAt = firstTableIndex;
-  const hasTableSpacer = insertAt > 0 && lines[insertAt - 1] === "";
-  if (hasTableSpacer) {
-    insertAt -= 1;
-  }
-  lines.splice(
-    insertAt,
-    0,
-    assignment,
-    ...(hasTableSpacer || insertAt === lines.length ? [] : [""]),
-  );
-  return `${lines.join("\n").replace(/\n*$/, "")}\n`;
 }
 
 /** Accept only the current-line styles the review stream can draw. */
@@ -1208,7 +1211,9 @@ function resolveConfigLayer(
 ): CommonOptions {
   let resolved = readConfigPreferences(source, { includeUserOnly });
 
-  const commandSection = CONFIG_COMMAND_SECTIONS[input.kind] ? source[input.kind] : undefined;
+  // A complete file served by `hunk open --web` is loaded as a file input but configured as `open`.
+  const command = input.kind === "diff" && input.wholeFileLabel !== undefined ? "open" : input.kind;
+  const commandSection = CONFIG_COMMAND_SECTIONS[command] ? source[command] : undefined;
   if (isRecord(commandSection)) {
     resolved = mergeOptions(resolved, readConfigPreferences(commandSection, { includeUserOnly }));
   }
@@ -1286,6 +1291,9 @@ function writeConfigSource(configPath: string, source: string) {
   fs.writeFileSync(configPath, source);
 }
 
+/** Prompt text for a preference with no value; unquoted, so it never equals a serialized string. */
+const UNSET_PREFERENCE_VALUE = "unset";
+
 /** One view preference the quit prompt would rewrite, as TOML assignment text. */
 export interface ViewPreferenceChange {
   configKey: string;
@@ -1313,17 +1321,26 @@ export function diffPersistedViewPreferences(
     changes.push({
       configKey: key.configKey,
       previousValue:
-        previousValue === undefined ? "unset" : serializeTomlPreferenceValue(previousValue),
-      nextValue: nextValue === undefined ? "unset" : serializeTomlPreferenceValue(nextValue),
+        previousValue === undefined
+          ? UNSET_PREFERENCE_VALUE
+          : serializeTomlPreferenceValue(previousValue),
+      nextValue:
+        nextValue === undefined ? UNSET_PREFERENCE_VALUE : serializeTomlPreferenceValue(nextValue),
     });
   }
 
   return changes;
 }
 
-/** Persist accepted in-app view preferences to the selected Hunk config file. */
+/**
+ * Persist the view-preference changes the reader accepted to the selected Hunk config file.
+ *
+ * Takes the diff the quit prompt showed rather than a full snapshot: the other preferences may
+ * come from one-off CLI flags or from another config layer, and writing them here would turn them
+ * into permanent settings, or copy a personal theme into a shared repository config.
+ */
 export function saveGlobalViewPreferences(
-  preferences: PersistedViewPreferences,
+  changes: readonly ViewPreferenceChange[],
   {
     configPath: configuredPath,
     env = process.env,
@@ -1331,10 +1348,9 @@ export function saveGlobalViewPreferences(
 ) {
   const configPath = resolveWritableConfigPath(configuredPath, env);
   let nextSource = readConfigSource(configPath);
-  for (const key of PERSISTED_VIEW_PREFERENCE_KEYS) {
-    const value = key.value(preferences);
-    if (value !== undefined) {
-      nextSource = upsertTopLevelTomlValue(nextSource, key.configKey, value);
+  for (const change of changes) {
+    if (change.nextValue !== UNSET_PREFERENCE_VALUE) {
+      nextSource = setTopLevelTomlValue(nextSource, change.configKey, change.nextValue);
     }
   }
 
@@ -1351,10 +1367,10 @@ export function saveViewPreferencesPromptPreference(
   }: Pick<ConfigResolutionOptions, "env"> & { configPath?: string } = {},
 ) {
   const configPath = resolveWritableConfigPath(configuredPath, env);
-  const nextSource = upsertTopLevelTomlValue(
+  const nextSource = setTopLevelTomlValue(
     readConfigSource(configPath),
     VIEW_PREFERENCES_PROMPT_CONFIG_KEY,
-    promptSaveViewPreferences,
+    serializeTomlPreferenceValue(promptSaveViewPreferences),
   );
 
   writeConfigSource(configPath, nextSource);
@@ -1461,11 +1477,15 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
   // The merged `vcs` value loses track of who chose it, so record every layer
   // that names one explicitly, in the same last-layer-wins order options merge.
   let explicitVcsId: string | undefined;
+  // Likewise for `watch`: the merged value starts at its built-in `false`, so `--web` can only
+  // tell "config said false" from "nobody said" by recording which layers named it.
+  let explicitConfigWatch: boolean | undefined;
 
   if (userConfigPath && sources.userConfig) {
     const userConfig = sources.userConfig;
     const userLayer = resolveConfigLayer(userConfig, input);
     explicitVcsId = userLayer.vcs ?? explicitVcsId;
+    explicitConfigWatch = userLayer.watch ?? explicitConfigWatch;
     resolvedOptions = mergeOptions(resolvedOptions, userLayer);
     applyCustomThemeLayer(readCustomThemes(userConfig));
     userExtensionsLayer = readExtensionsLayer(userConfig);
@@ -1476,6 +1496,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     const repoConfig = sources.repoConfig;
     const repoLayer = resolveConfigLayer(repoConfig, input, { includeUserOnly: false });
     explicitVcsId = repoLayer.vcs ?? explicitVcsId;
+    explicitConfigWatch = repoLayer.watch ?? explicitConfigWatch;
     resolvedOptions = mergeOptions(resolvedOptions, repoLayer);
     applyCustomThemeLayer(readCustomThemes(repoConfig));
     repoExtensionsLayer = readExtensionsLayer(repoConfig);
@@ -1487,7 +1508,15 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     ...resolvedOptions,
     agentContext: input.options.agentContext,
     pager: input.options.pager ?? false,
-    watch: input.options.watch ?? resolvedOptions.watch ?? false,
+    // Precedence: CLI flag, then config `watch`, then `--web`'s implied watch (only for an input
+    // that can be reopened), then off. A config `watch = false` therefore keeps `--web` unwatched.
+    watch:
+      input.options.watch ??
+      explicitConfigWatch ??
+      (input.options.web === true && input.kind !== "open" && canReloadInput(input)),
+    // Launch-only, like `--pager`: no config layer can select a headless web review.
+    ...(input.options.web ? { web: true } : {}),
+    ...(input.options.open === false ? { open: false } : {}),
     experimental: input.options.experimental ?? false,
     excludeUntracked: resolvedOptions.excludeUntracked ?? false,
     theme: resolvedOptions.theme,

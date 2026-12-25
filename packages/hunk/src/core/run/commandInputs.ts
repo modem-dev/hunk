@@ -48,6 +48,10 @@ export interface CommonOptions {
   agentContext?: string;
   pager?: boolean;
   watch?: boolean;
+  /** Serve the review headless for a browser instead of opening the terminal UI. */
+  web?: boolean;
+  /** False when `--no-open` asks a browser review to print its URL without opening it. */
+  open?: boolean;
   /** Enable launch-scoped experimental review features. */
   experimental?: boolean;
   excludeUntracked?: boolean;
@@ -101,6 +105,18 @@ export interface FileCommandInput {
   kind: "diff";
   left: string;
   right: string;
+  /**
+   * Set by `hunk open <file> --web`: show the complete file, named so, instead of comparing.
+   * `left` and `right` are then both that file.
+   */
+  wholeFileLabel?: string;
+  /**
+   * With `wholeFileLabel`: the file's directory as resolved when it was opened. A later load
+   * refuses the file once its path leads anywhere else.
+   */
+  wholeFileDirectory?: string;
+  /** With `wholeFileLabel`: the line the printed and opened URL points at. */
+  wholeFileLine?: number;
   options: CommonOptions;
 }
 
@@ -370,6 +386,15 @@ export interface SessionHighlightClearCommandInput {
   filePath?: string;
 }
 
+/** Open one live session's review in a browser, or print its URL with `open: false`. */
+export interface SessionOpenCommandInput {
+  kind: "session";
+  action: "open";
+  output: SessionCommandOutput;
+  selector: SessionSelectorInput;
+  open: boolean;
+}
+
 export type SessionCommandInput =
   | SessionListCommandInput
   | SessionGetCommandInput
@@ -382,7 +407,8 @@ export type SessionCommandInput =
   | SessionCommentRemoveCommandInput
   | SessionCommentClearCommandInput
   | SessionHighlightAddCommandInput
-  | SessionHighlightClearCommandInput;
+  | SessionHighlightClearCommandInput
+  | SessionOpenCommandInput;
 
 export interface MarkupRenderCommandInput {
   kind: "markup-render";
@@ -476,7 +502,20 @@ export type ExtensionManageCommandInput =
 export interface OpenCommandInput {
   kind: "open";
   path: string;
+  /** The line to show first; only `--web` takes one. */
+  line?: number;
   options: CommonOptions;
+}
+
+/**
+ * Reopen the review a terminal saved under one session id (`hunk resume <session-id>`).
+ *
+ * Startup replaces this with the review input stored in that session's state file, so nothing
+ * past startup sees it.
+ */
+export interface ResumeCommandInput {
+  kind: "resume";
+  sessionId: string;
 }
 
 /** Inputs whose view preferences use the shared configuration resolver. */
@@ -497,4 +536,5 @@ export type ParsedCliInput =
   | ExtensionManageCommandInput
   | ExtensionCliInvocationInput
   | SelfUpdateCommandInput
-  | FeedbackCommandInput;
+  | FeedbackCommandInput
+  | ResumeCommandInput;

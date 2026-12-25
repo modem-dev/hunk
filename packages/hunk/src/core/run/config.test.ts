@@ -77,17 +77,30 @@ describe("config persistence", () => {
     );
 
     const savedPath = saveGlobalViewPreferences(
-      {
-        mode: "unified",
-        theme: "dracula",
-        showLineNumbers: false,
-        wrapLines: true,
-        showHunkHeaders: false,
-        showMenuBar: false,
-        showAgentNotes: true,
-        copyDecorations: true,
-        cursorLine: "row",
-      },
+      diffPersistedViewPreferences(
+        {
+          mode: "auto",
+          theme: "github-dark-default",
+          showLineNumbers: true,
+          wrapLines: false,
+          showHunkHeaders: true,
+          showMenuBar: true,
+          showAgentNotes: false,
+          copyDecorations: false,
+          cursorLine: "off",
+        },
+        {
+          mode: "unified",
+          theme: "dracula",
+          showLineNumbers: false,
+          wrapLines: true,
+          showHunkHeaders: false,
+          showMenuBar: false,
+          showAgentNotes: true,
+          copyDecorations: true,
+          cursorLine: "row",
+        },
+      ),
       { env: { HOME: home } },
     );
 
@@ -130,6 +143,49 @@ describe("config persistence", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  test("leaves a config it cannot edit safely as it was", () => {
+    const home = createTempDir("hunk-save-config-home-");
+    const configPath = join(home, "config.toml");
+    const source = '[theme]\nlabel = "Keep me"\n';
+    writeFileSync(configPath, source);
+
+    expect(() =>
+      saveGlobalViewPreferences(
+        [
+          { configKey: "mode", previousValue: '"auto"', nextValue: '"split"' },
+          { configKey: "theme", previousValue: '"nord"', nextValue: '"dracula"' },
+        ],
+        { configPath },
+      ),
+    ).toThrow("Could not set theme");
+    expect(readFileSync(configPath, "utf8")).toBe(source);
+  });
+
+  test("keeps multi-line values intact when saving a changed preference", () => {
+    const home = createTempDir("hunk-save-config-home-");
+    const configPath = join(home, "config.toml");
+    writeFileSync(
+      configPath,
+      ['"theme" = "nord"', 'keybindings."hunk.app.quit" = [', '  "q",', "  [],", "]", ""].join(
+        "\n",
+      ),
+    );
+
+    saveGlobalViewPreferences(
+      [
+        { configKey: "theme", previousValue: '"nord"', nextValue: '"dracula"' },
+        { configKey: "wrap_lines", previousValue: "false", nextValue: "true" },
+      ],
+      { configPath },
+    );
+
+    expect(Bun.TOML.parse(readFileSync(configPath, "utf8"))).toEqual({
+      theme: "dracula",
+      keybindings: { "hunk.app.quit": ["q", []] },
+      wrap_lines: true,
+    });
   });
 
   test("diffs view preference snapshots as the TOML assignments a save would rewrite", () => {
@@ -995,6 +1051,36 @@ describe("config resolution", () => {
       name: "lets CLI enable watch over config",
       config: "watch = false\n",
       cliOptions: { watch: true },
+      expected: true,
+    },
+    {
+      name: "watches a reopenable --web review by default",
+      config: "",
+      cliOptions: { web: true },
+      expected: true,
+    },
+    {
+      name: "keeps a --web review unwatched when config disables watch",
+      config: "watch = false\n",
+      cliOptions: { web: true },
+      expected: false,
+    },
+    {
+      name: "lets --watch enable a --web review over config watch = false",
+      config: "watch = false\n",
+      cliOptions: { web: true, watch: true },
+      expected: true,
+    },
+    {
+      name: "lets --no-watch disable a --web review",
+      config: "",
+      cliOptions: { web: true, watch: false },
+      expected: false,
+    },
+    {
+      name: "keeps config watch = true on a --web review",
+      config: "watch = true\n",
+      cliOptions: { web: true },
       expected: true,
     },
     {

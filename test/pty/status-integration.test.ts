@@ -46,6 +46,19 @@ function createStatusPtyTestRepo() {
   writeFileSync(join(cwd, "beta.ts"), "export const statusBeta = 2;\n");
   return { cwd, sibling };
 }
+
+/**
+ * Wait until the sibling worktree is the one shown. Its change count is no proof: the launch
+ * worktree lists the same count beside the sibling, and a key pressed before the sibling opens
+ * is dropped. Only an inspected worktree offers Back.
+ */
+async function waitForSiblingStatusPtyTest(
+  session: Awaited<ReturnType<typeof harness.launchHunk>>,
+) {
+  const status = await session.waitForText(/Working tree changes\s+Back/, { timeout: 15_000 });
+  expect(status).toContain("1 changed path");
+}
+
 afterEach(() => {
   harness.cleanup();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -172,7 +185,7 @@ test("launch config and custom themes survive invalid sibling config during manu
     await session.press("down");
     await session.press("down");
     await session.press("enter");
-    await session.waitForText(/1 changed path/, { timeout: 15_000 });
+    await waitForSiblingStatusPtyTest(session);
     await session.press("u");
     await session.waitForText(/statusAlpha = 8/, { timeout: 15_000 });
     await session.press("r");
@@ -389,6 +402,7 @@ test("enabled trusted launch extensions span real broker-mounted sibling reviews
     ...process.env,
     XDG_CONFIG_HOME: configHome,
     XDG_STATE_HOME: configHome,
+    HUNK_RUNTIME_DIR: undefined,
     XDG_RUNTIME_DIR: configHome,
   };
   writeExtensionTrust(cwd, "trusted", { env });
@@ -402,6 +416,7 @@ test("enabled trusted launch extensions span real broker-mounted sibling reviews
     rows: 24,
     env: {
       XDG_CONFIG_HOME: configHome,
+      HUNK_RUNTIME_DIR: undefined,
       XDG_RUNTIME_DIR: configHome,
       XDG_STATE_HOME: configHome,
       HUNK_MCP_DISABLE: "0",
@@ -434,7 +449,7 @@ test("enabled trusted launch extensions span real broker-mounted sibling reviews
     await session.press("down");
     await session.press("down");
     await session.press("enter");
-    await session.waitForText(/1 changed path/, { timeout: 15_000 });
+    await waitForSiblingStatusPtyTest(session);
     await session.press("u");
     await session.waitForText(/siblingBrokerTarget = 42/, { timeout: 15_000 });
     await waitStatusPtyTestFact(async () => {

@@ -15,6 +15,7 @@ import {
   lineStableKeyTarget,
 } from "../diff/reviewRenderPlan";
 import type { VerticalBounds } from "./diffSpatial";
+import { FileSectionedList } from "./fileSectionedList";
 
 export interface LineCursor {
   fileId: string;
@@ -26,24 +27,21 @@ export interface LineCursor {
   expandedGapKey?: string;
 }
 
-export const EMPTY_LINE_CURSORS: LineCursor[] = [];
+/** Every navigable line in review order, enumerated file by file as each is visited. */
+export type LineCursorList = FileSectionedList<LineCursor>;
 
-const cursorsBySectionGeometry = new WeakMap<DiffSectionGeometry, LineCursor[]>();
-const indexesByCursorList = new WeakMap<LineCursor[], Map<string, number>>();
+export const EMPTY_LINE_CURSORS: LineCursorList = FileSectionedList.fromSources([]);
 
-/** Index one cursor list by position, so stepping does not rescan the changeset per keypress. */
-function cursorIndexes(cursors: LineCursor[]) {
-  let indexes = indexesByCursorList.get(cursors);
-  if (!indexes) {
-    indexes = new Map(cursors.map((cursor, index) => [cursorId(cursor), index]));
-    indexesByCursorList.set(cursors, indexes);
+const stableKeysByFileCursors = new WeakMap<readonly LineCursor[], ReadonlySet<string>>();
+
+/** Index one file's cursors, so checking the current line does not rescan the file per keypress. */
+function cursorStableKeys(cursors: readonly LineCursor[]) {
+  let stableKeys = stableKeysByFileCursors.get(cursors);
+  if (!stableKeys) {
+    stableKeys = new Set(cursors.map((cursor) => cursor.stableKey));
+    stableKeysByFileCursors.set(cursors, stableKeys);
   }
-  return indexes;
-}
-
-/** Identify one navigable line across the whole review stream. */
-function cursorId(cursor: LineCursor) {
-  return `${cursor.fileId}\u0000${cursor.stableKey}`;
+  return stableKeys;
 }
 
 /** Enumerate the navigable stops one measured row renders, left to right. */
@@ -83,70 +81,45 @@ function rowLineCursors(fileId: string, bounds: DiffSectionRowBounds): LineCurso
   return cursors;
 }
 
-/** List one file's cursors, reusing the last result while its measured rows are unchanged. */
-function fileLineCursors(file: DiffFile, geometry: DiffSectionGeometry): LineCursor[] {
-  const cached = cursorsBySectionGeometry.get(geometry);
-  if (cached) {
-    return cached;
-  }
-
-  const cursors = geometry.rowBounds.flatMap((bounds) => rowLineCursors(file.id, bounds));
-  cursorsBySectionGeometry.set(geometry, cursors);
-  return cursors;
-}
-
-/** Flatten the measured review stream into one ordered line cursor list. */
+/** Describe the measured review stream as one ordered line cursor list. */
 export function buildLineCursors(
   files: DiffFile[],
   sectionGeometry: DiffSectionGeometry[],
-): LineCursor[] {
-  return files.flatMap((file, index) => {
-    const geometry = sectionGeometry[index];
-    return geometry ? fileLineCursors(file, geometry) : [];
-  });
+): LineCursorList {
+  return FileSectionedList.fromSources(
+    files.flatMap((file, index) => {
+      const geometry = sectionGeometry[index];
+      return geometry
+        ? [
+            {
+              fileId: file.id,
+              identity: geometry.lineStopIdentity,
+              build: () => geometry.rowBounds.flatMap((bounds) => rowLineCursors(file.id, bounds)),
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
-/** Reuse the previous ordered cursor list when remeasurement preserved every navigation target. */
-export function reuseEquivalentLineCursors(previous: LineCursor[], next: LineCursor[]) {
-  if (
-    previous.length === next.length &&
-    next.every((cursor, index) => {
-      const prior = previous[index];
-      return (
-        prior?.fileId === cursor.fileId &&
-        prior.hunkIndex === cursor.hunkIndex &&
-        prior.stableKey === cursor.stableKey &&
-        prior.expandedGapKey === cursor.expandedGapKey &&
-        prior.target.side === cursor.target.side &&
-        prior.target.line === cursor.target.line
-      );
-    })
-  ) {
-    return previous;
-  }
-  return next;
-}
-
-/** Create a cursor stabilizer that only compares newly measured lists. */
+/** Create a cursor stabilizer that keeps list identity while remeasurement moves no target. */
 export function createLineCursorStabilizer() {
   let measured = EMPTY_LINE_CURSORS;
   let stable = EMPTY_LINE_CURSORS;
 
-  return (next: LineCursor[]) => {
+  return (next: LineCursorList) => {
     if (measured !== next) {
       measured = next;
-      stable = reuseEquivalentLineCursors(stable, next);
+      stable = stable.reconcile(next);
     }
     return stable;
   };
 }
 
 /** Find the first cursor in one hunk, then anywhere in its file. */
-function nearestCursorInFile(cursors: LineCursor[], fileId: string, hunkIndex: number) {
-  return (
-    cursors.find((cursor) => cursor.fileId === fileId && cursor.hunkIndex === hunkIndex) ??
-    cursors.find((cursor) => cursor.fileId === fileId)
-  );
+function nearestCursorInFile(cursors: LineCursorList, fileId: string, hunkIndex: number) {
+  const fileCursors = cursors.inFile(fileId);
+  return fileCursors.find((cursor) => cursor.hunkIndex === hunkIndex) ?? fileCursors[0];
 }
 
 /**
@@ -156,40 +129,25 @@ function nearestCursorInFile(cursors: LineCursor[], fileId: string, hunkIndex: n
  * and with it the selection, off the file the reviewer just picked.
  */
 export function firstLineCursorInHunk(
-  cursors: LineCursor[],
+  cursors: LineCursorList,
   fileId: string | undefined,
   hunkIndex: number,
 ): LineCursor | null {
   if (!fileId) {
-    return cursors[0] ?? null;
+    return cursors.first() ?? null;
   }
 
   return nearestCursorInFile(cursors, fileId, hunkIndex) ?? null;
 }
 
-/** Move forward or backward through the review-stream line cursor list. */
-export function findNextLineCursor(
-  cursors: LineCursor[],
-  current: LineCursor | null,
-  delta: number,
-): LineCursor | null {
-  const currentIndex = current ? (cursorIndexes(cursors).get(cursorId(current)) ?? -1) : -1;
-  if (currentIndex < 0) {
-    return cursors[0] ?? null;
-  }
-
-  const nextIndex = Math.min(Math.max(currentIndex + delta, 0), cursors.length - 1);
-  return cursors[nextIndex] ?? null;
-}
-
 /** Check whether one cursor still names a row the review stream renders. */
-export function hasLineCursor(cursors: LineCursor[], cursor: LineCursor | null) {
-  return cursor !== null && cursorIndexes(cursors).has(cursorId(cursor));
+export function hasLineCursor(cursors: LineCursorList, cursor: LineCursor | null) {
+  return cursor !== null && cursorStableKeys(cursors.inFile(cursor.fileId)).has(cursor.stableKey);
 }
 
 /** Keep a cursor pointing at a real line after filtering or a reload retires the one it was on. */
 export function resolveLineCursor(
-  cursors: LineCursor[],
+  cursors: LineCursorList,
   current: LineCursor | null,
 ): LineCursor | null {
   if (!current) {
@@ -210,18 +168,19 @@ export function resolveLineCursor(
  * which reveal and rendering still resolve through aliases.
  */
 export function lineCursorAt(
-  cursors: LineCursor[],
+  cursors: LineCursorList,
   fileId: string,
   hunkIndex: number,
   target: UserNoteLineTarget,
 ): LineCursor {
-  const stop = cursors.find(
-    (cursor) =>
-      cursor.fileId === fileId &&
-      cursor.hunkIndex === hunkIndex &&
-      cursor.target.side === target.side &&
-      cursor.target.line === target.line,
-  );
+  const stop = cursors
+    .inFile(fileId)
+    .find(
+      (cursor) =>
+        cursor.hunkIndex === hunkIndex &&
+        cursor.target.side === target.side &&
+        cursor.target.line === target.line,
+    );
   return (
     stop ?? {
       fileId,
@@ -254,37 +213,37 @@ function lineCursorAddresses(cursor: LineCursor, side: "old" | "new", line: numb
  * gap, or absent from a partial patch, has no cursor and no measured row to scroll to.
  */
 export function findLineCursorAt(
-  cursors: LineCursor[],
+  cursors: LineCursorList,
   fileId: string,
   side: "old" | "new",
   line: number,
 ): LineCursor | null {
-  return (
-    cursors.find((cursor) => cursor.fileId === fileId && lineCursorAddresses(cursor, side, line)) ??
-    null
-  );
+  return cursors.inFile(fileId).find((cursor) => lineCursorAddresses(cursor, side, line)) ?? null;
 }
 
 /** Read one cursor's measured extent in whole-stream rows. */
 export type LineCursorBoundsLookup = (cursor: LineCursor) => VerticalBounds | undefined;
 
+/** Read one file section's extent in whole-stream rows without resolving the rows inside it. */
+export type FileSectionBoundsLookup = (fileId: string) => VerticalBounds | undefined;
+
 /**
- * Find the first cursor whose row satisfies a monotonic viewport test.
+ * Find the first index whose bounds satisfy a monotonic viewport test.
  *
- * Cursor tops are non-decreasing, so both edges of the viewport resolve by binary search instead of
- * a walk over every row in the changeset.
+ * Stream positions never decrease, so both edges of the viewport resolve by binary search instead
+ * of a walk over every file and row in the changeset.
  */
-function firstCursorIndexWhere(
-  cursors: LineCursor[],
-  boundsOf: LineCursorBoundsLookup,
+function firstIndexWhere<T>(
+  items: readonly T[],
+  boundsOf: (item: T) => VerticalBounds | undefined,
   reached: (bounds: VerticalBounds) => boolean,
 ) {
   let low = 0;
-  let high = cursors.length;
+  let high = items.length;
 
   while (low < high) {
     const middle = (low + high) >>> 1;
-    const bounds = boundsOf(cursors[middle]!);
+    const bounds = boundsOf(items[middle]!);
     if (bounds && reached(bounds)) {
       high = middle;
     } else {
@@ -295,19 +254,70 @@ function firstCursorIndexWhere(
   return low;
 }
 
+/** Find the first cursor whose row starts at or below the viewport's top edge. */
+function firstCursorFrom(
+  cursors: LineCursorList,
+  boundsOf: LineCursorBoundsLookup,
+  sectionBoundsOf: FileSectionBoundsLookup,
+  scrollTop: number,
+) {
+  const { fileIds } = cursors;
+  // Sections that end above the edge cannot hold it, so their rows are never measured.
+  let fileIndex = firstIndexWhere(
+    fileIds,
+    sectionBoundsOf,
+    (bounds) => bounds.top + bounds.height > scrollTop,
+  );
+
+  for (; fileIndex < fileIds.length; fileIndex += 1) {
+    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
+    const index = firstIndexWhere(fileCursors, boundsOf, (bounds) => bounds.top >= scrollTop);
+    if (index < fileCursors.length) return fileCursors[index];
+  }
+
+  return cursors.last();
+}
+
+/** Find the last cursor whose row ends at or above the viewport's bottom edge. */
+function lastCursorWithin(
+  cursors: LineCursorList,
+  boundsOf: LineCursorBoundsLookup,
+  sectionBoundsOf: FileSectionBoundsLookup,
+  viewportBottom: number,
+) {
+  const { fileIds } = cursors;
+  // Sections that start below the edge cannot hold it, so their rows are never measured.
+  let fileIndex =
+    firstIndexWhere(fileIds, sectionBoundsOf, (bounds) => bounds.top >= viewportBottom) - 1;
+
+  for (; fileIndex >= 0; fileIndex -= 1) {
+    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
+    const index = firstIndexWhere(
+      fileCursors,
+      boundsOf,
+      (bounds) => bounds.top + bounds.height > viewportBottom,
+    );
+    if (index > 0) return fileCursors[index - 1];
+  }
+
+  return cursors.first();
+}
+
 /** Keep the current line inside the viewport after the reviewer scrolls past it. */
 export function clampLineCursorToViewport({
   boundsOf,
   current,
   cursors,
   scrollTop,
+  sectionBoundsOf,
   viewportHeight,
   clampedFrom,
 }: {
   boundsOf: LineCursorBoundsLookup;
   current: LineCursor | null;
-  cursors: LineCursor[];
+  cursors: LineCursorList;
   scrollTop: number;
+  sectionBoundsOf: FileSectionBoundsLookup;
   viewportHeight: number;
   /**
    * The original stop displaced by viewport clamping, when the caller knows it.
@@ -318,7 +328,7 @@ export function clampLineCursorToViewport({
    */
   clampedFrom?: LineCursor | null;
 }): LineCursor | null {
-  if (cursors.length === 0 || viewportHeight <= 0) {
+  if (cursors.isEmpty() || viewportHeight <= 0) {
     return current;
   }
 
@@ -347,12 +357,9 @@ export function clampLineCursorToViewport({
   }
 
   const scrolledPastAbove = !currentBounds || currentBounds.top < scrollTop;
-  const index = scrolledPastAbove
-    ? firstCursorIndexWhere(cursors, boundsOf, (bounds) => bounds.top >= scrollTop)
-    : firstCursorIndexWhere(
-        cursors,
-        boundsOf,
-        (bounds) => bounds.top + bounds.height > viewportBottom,
-      ) - 1;
-  return cursors[Math.min(Math.max(index, 0), cursors.length - 1)] ?? null;
+  return (
+    (scrolledPastAbove
+      ? firstCursorFrom(cursors, boundsOf, sectionBoundsOf, scrollTop)
+      : lastCursorWithin(cursors, boundsOf, sectionBoundsOf, viewportBottom)) ?? null
+  );
 }

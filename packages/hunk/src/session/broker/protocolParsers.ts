@@ -1,10 +1,12 @@
 import { createSessionBrokerProtocolParsers } from "@hunk/session-broker";
 import { z } from "zod";
+import { MAX_REVIEW_NOTE_BYTES } from "../../core/review/noteSize";
+import { utf8ByteLength } from "../../core/review/validation";
 import { parseSessionRegistration, parseSessionSnapshot } from "./wire";
 import {
   HUNK_REVIEW_PROTOCOL_VERSION,
-  parseHunkReviewActionEnvelope,
-  parseHunkReviewResourceReadEnvelope,
+  parseReviewActionEnvelope,
+  parseReviewResourceReadEnvelope,
 } from "../reviewProtocol";
 import type {
   HunkSessionCommandResult,
@@ -25,6 +27,16 @@ const side = z.enum(["old", "new"]);
 const positive = z.int().positive();
 const nonnegative = z.int().nonnegative();
 const optionalString = z.string().min(1).max(4096).optional();
+/**
+ * One comment text field, bounded like the snapshot's note text (`parseNoteText` in `wire.ts`).
+ *
+ * The session measures the whole note and names the limit it exceeded; this bound only keeps a
+ * field no legal note could hold off the wire.
+ */
+const noteText = z
+  .string()
+  .min(1)
+  .refine((value) => utf8ByteLength(value) <= MAX_REVIEW_NOTE_BYTES);
 
 /** Require a brokered comment to name either one parent or one complete root anchor. */
 function hasValidCommentTarget(input: {
@@ -54,10 +66,10 @@ const commentItem = z
     side: side.optional(),
     line: positive.optional(),
     replyTo: z.string().min(1).max(128).optional(),
-    summary: z.string().min(1).max(4096),
-    rationale: optionalString,
-    markup: optionalString,
-    author: optionalString,
+    summary: noteText,
+    rationale: noteText.optional(),
+    markup: noteText.optional(),
+    author: noteText.optional(),
   })
   .refine(hasValidCommentTarget, {
     message: "A comment must be either a reply or one explicitly anchored root note.",
@@ -72,10 +84,10 @@ const commandInputs = {
       side: side.optional(),
       line: positive.optional(),
       replyTo: z.string().min(1).max(128).optional(),
-      summary: z.string().min(1).max(4096),
-      rationale: optionalString,
-      markup: optionalString,
-      author: optionalString,
+      summary: noteText,
+      rationale: noteText.optional(),
+      markup: noteText.optional(),
+      author: noteText.optional(),
       reveal: z.boolean().optional(),
     })
     .refine(hasValidCommentTarget, {
@@ -117,8 +129,10 @@ const commandInputs = {
     })
     .refine(
       ({ protocolVersion, actor, request }) =>
-        parseHunkReviewResourceReadEnvelope({ protocolVersion, actor, request }).ok,
+        parseReviewResourceReadEnvelope({ protocolVersion, actor, request }).ok,
     ),
+  // No arguments: what a refresh reopens is the session's own input, never the caller's.
+  refresh_review: z.strictObject({ ...selectorFields }),
   apply_review_action: z
     .strictObject({
       ...selectorFields,
@@ -130,7 +144,7 @@ const commandInputs = {
     })
     .refine(
       ({ protocolVersion, generation, expectedStateRevision, actor, action }) =>
-        parseHunkReviewActionEnvelope({
+        parseReviewActionEnvelope({
           protocolVersion,
           generation,
           ...(expectedStateRevision === undefined ? {} : { expectedStateRevision }),
@@ -152,6 +166,7 @@ const commandInputs = {
     ...selectorFields,
     filePath: optionalString,
   }),
+  open_review: z.strictObject({ ...selectorFields, open: z.boolean() }),
 } as const;
 
 const failure = z.strictObject({
@@ -168,8 +183,19 @@ const failure = z.strictObject({
     "hunk-not-found",
     "gap-not-found",
     "draft-missing",
+    "draft-active",
+    "draft-mode-mismatch",
     "note-not-found",
+    "note-not-editable",
+    "note-has-replies",
+    "note-id-conflict",
+    "invalid-note-parent",
+    "blank-note",
+    "note-too-large",
+    "too-many-notes",
     "missing-fact",
+    "selection-is-local",
+    "draft-is-local",
   ]),
   message: z.string(),
   currentGeneration: z.string(),
@@ -198,6 +224,14 @@ const results = {
       }),
     }),
   ]),
+  refresh_review: z.union([
+    z.strictObject({
+      ok: z.literal(false),
+      code: z.enum(["refresh-unavailable", "refresh-failed"]),
+      message: z.string(),
+    }),
+    z.strictObject({ ok: z.literal(true), generation: z.string(), stateRevision: nonnegative }),
+  ]),
   apply_review_action: z.union([
     failure,
     z.strictObject({
@@ -208,6 +242,7 @@ const results = {
   ]),
   highlight: hunkCommandResultSchemas.highlight,
   clear_highlights: hunkCommandResultSchemas.clear_highlights,
+  open_review: hunkCommandResultSchemas.open_review,
 } as const;
 
 /** Parse with one strict Hunk schema while keeping Zod diagnostics inside the app boundary. */

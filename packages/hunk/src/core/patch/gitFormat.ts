@@ -4,6 +4,7 @@
  * These helpers are not tied to Git repositories: Jujutsu and other VCS backends can emit
  * the same `diff --git` patch format, so the app loader and public OpenTUI API share them.
  */
+import type { FileDiffMetadata } from "@pierre/diffs";
 
 /**
  * Canonicalize Git-format patch headers into the `a/` and `b/` side prefixes Pierre expects.
@@ -13,11 +14,13 @@
  * intentionally limited to each file header block and stop after the `+++ ` file header so hunk
  * body lines that merely look like file headers are preserved verbatim.
  */
-type GitHeaderRewriteMode = "add" | "prepend-prefix" | "strip";
+type GitHeaderRewriteMode = "add" | "prepend-prefix" | "strip" | "swap";
 
 export interface SanitizedGitPatchFilePaths {
   path: string;
   previousPath?: string;
+  /** The rename kind of a block Pierre cannot classify because it has no similarity index. */
+  renameType?: "rename-pure" | "rename-changed";
 }
 
 export interface SanitizedGitPatch {
@@ -379,8 +382,31 @@ function rewriteGitPatchBlock(blockLines: string[]) {
 
   return {
     lines: rewrittenLines,
-    filePaths: resolveDecodedGitFilePaths(result.decodedPair, blockLines),
+    filePaths:
+      resolveUnscoredRename(blockLines) ??
+      resolveDecodedGitFilePaths(result.decodedPair, blockLines),
   };
+}
+
+/**
+ * Split a `diff --git` path pair when at least one side is quoted.
+ *
+ * Git quotes each side on its own, so a rename between an ASCII and a non-ASCII name has one
+ * quoted and one bare path. A bare path never contains `"`, which keeps the split unambiguous
+ * even when it has spaces.
+ */
+function splitQuotedGitHeaderPaths(rest: string) {
+  const match = rest.match(/^(?:"((?:\\.|[^"\\])*)"|([^"]+)) (?:"((?:\\.|[^"\\])*)"|([^"]+))$/);
+  if (!match || (match[1] === undefined && match[3] === undefined)) {
+    return null;
+  }
+
+  const side = (quoted: string | undefined, bare: string | undefined) =>
+    quoted === undefined
+      ? { text: bare ?? "", decoded: bare ?? "" }
+      : { text: decodeGitQuotedUtf8Path(quoted), decoded: decodeGitQuotedPath(quoted) };
+
+  return [side(match[1], match[2]), side(match[3], match[4])] as const;
 }
 
 /** Detect prefixed/noprefix `diff --git` lines and rewrite them into Pierre's `a/X b/Y` form. */
@@ -392,20 +418,16 @@ function rewriteGitDiffHeader(
   rewriteMode: GitHeaderRewriteMode | null;
   decodedPair?: { oldPath: string; newPath: string };
 } {
-  const rest = line.slice("diff --git ".length).trimEnd();
+  const rawRest = line.slice("diff --git ".length);
+  const rest = rawRest.trimEnd();
 
-  const quotedMatch = rest.match(/^"((?:\\.|[^"\\])*)" "((?:\\.|[^"\\])*)"$/);
-  if (quotedMatch) {
-    const quotedOldPath = quotedMatch[1] ?? "";
-    const quotedNewPath = quotedMatch[2] ?? "";
-    const oldPath = decodeGitQuotedUtf8Path(quotedOldPath);
-    const newPath = decodeGitQuotedUtf8Path(quotedNewPath);
-    const pair = canonicalizeGitPathPair(oldPath, newPath, blockLines);
-    const decodedOldPath = decodeGitQuotedPath(quotedOldPath);
-    const decodedNewPath = decodeGitQuotedPath(quotedNewPath);
+  const quotedPair = splitQuotedGitHeaderPaths(rest);
+  if (quotedPair) {
+    const [oldSide, newSide] = quotedPair;
+    const pair = canonicalizeGitPathPair(oldSide.text, newSide.text, blockLines);
     const decodedPair =
-      decodedOldPath !== null && decodedNewPath !== null
-        ? canonicalizeGitPathPair(decodedOldPath, decodedNewPath, blockLines)
+      oldSide.decoded !== null && newSide.decoded !== null
+        ? canonicalizeGitPathPair(oldSide.decoded, newSide.decoded, blockLines)
         : undefined;
     // Pierre's git header parser does not currently handle the quoted `"a/..." "b/..."`
     // form, so decode quoted UTF-8 paths and canonicalize them even when prefixes exist.
@@ -417,6 +439,15 @@ function rewriteGitDiffHeader(
   }
 
   const tokens = rest.split(" ");
+
+  // A path can contain ` w/` and make a wrong equal split look like a mnemonic pair.
+  // Use the raw header for the exact match so trailing filename spaces are preserved.
+  if (tokens.length > 2 || rawRest !== rest) {
+    const metadataPair = rewriteHeaderFromRenameMetadata(rawRest, blockLines);
+    if (metadataPair) {
+      return metadataPair;
+    }
+  }
 
   if (tokens.length >= 2 && tokens.length % 2 === 0) {
     const half = tokens.length / 2;
@@ -456,6 +487,100 @@ function rewriteGitDiffHeader(
   // Genuinely ambiguous (rename with spaces and no quoting). Leave untouched and let the
   // parser surface the existing failure rather than guess at the path split.
   return { line, rewriteMode: null };
+}
+
+const GIT_METADATA_LINE_PATTERN =
+  /^(?:diff --git |old mode |new mode |new file mode |deleted file mode |similarity index |dissimilarity index |rename (?:from|to) |copy (?:from|to) |index |Binary files )/;
+
+/**
+ * Return one block's leading Git metadata lines, so searches skip everything after them.
+ *
+ * A file without hunks is followed directly by whatever separates it from the next file, such as
+ * the next commit's message in `git format-patch` output, and that text is not about this file.
+ */
+function gitMetadataLines(blockLines: string[]) {
+  const metadataEnd = blockLines.findIndex((line) => !GIT_METADATA_LINE_PATTERN.test(line));
+  return metadataEnd < 0 ? blockLines : blockLines.slice(0, metadataEnd);
+}
+
+/**
+ * Read a rename or copy that carries no `similarity index` line.
+ *
+ * Git always writes that line and Pierre recognizes renames only by it. Jujutsu and Sapling write
+ * just the `rename from`/`rename to` pair, so those files would otherwise parse as plain
+ * modifications without a previous path. Like Git, a rename that changes no content is pure.
+ */
+function resolveUnscoredRename(blockLines: string[]): SanitizedGitPatchFilePaths | undefined {
+  const metadataLines = gitMetadataLines(blockLines);
+  const metadata = findRenameOrCopyMetadata(metadataLines);
+  if (!metadata || metadataLines.some((line) => line.startsWith("similarity index "))) {
+    return undefined;
+  }
+
+  const changesContent =
+    /^(?:--- |@@ |GIT binary patch)/.test(blockLines[metadataLines.length] ?? "") ||
+    metadataLines.some((line) => line.startsWith("index ") || line.startsWith("Binary files "));
+
+  return {
+    path: metadata.newPath,
+    previousPath: metadata.oldPath,
+    renameType: changesContent ? "rename-changed" : "rename-pure",
+  };
+}
+
+/** Restore what one sanitized block knows exactly onto the metadata Pierre parsed from it. */
+export function applySanitizedGitFilePaths(
+  metadata: FileDiffMetadata,
+  filePaths: SanitizedGitPatchFilePaths | undefined,
+): FileDiffMetadata {
+  return filePaths
+    ? {
+        ...metadata,
+        name: filePaths.path,
+        prevName: filePaths.previousPath,
+        type: filePaths.renameType ?? metadata.type,
+      }
+    : metadata;
+}
+
+/** Paths Git would have quoted; emitting them unquoted into a `diff --git` line would be wrong. */
+const gitQuotedPathSyntax = /[\x00-\x1f\x7f"\\]/;
+
+/**
+ * Split an unquoted rename/copy header whose paths contain spaces using the exact paths from
+ * the block's `rename`/`copy` metadata, for noprefix and mnemonic-prefix spellings alike.
+ */
+function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
+  const metadata = findRenameOrCopyMetadata(gitMetadataLines(blockLines));
+  if (
+    !metadata ||
+    gitQuotedPathSyntax.test(metadata.oldPath) ||
+    gitQuotedPathSyntax.test(metadata.newPath)
+  ) {
+    return null;
+  }
+
+  const { oldPath, newPath } = metadata;
+  // Pierre trims path whitespace, so carry exact metadata alongside the parser-safe header.
+  const decodedPair = { oldPath: `a/${oldPath}`, newPath: `b/${newPath}` };
+  const line = `diff --git ${decodedPair.oldPath} ${decodedPair.newPath}`;
+  if (rest === `${oldPath} ${newPath}`) {
+    return { line, rewriteMode: "prepend-prefix" as const, decodedPair };
+  }
+
+  for (const oldPrefix of GIT_MNEMONIC_PREFIXES) {
+    for (const newPrefix of GIT_MNEMONIC_PREFIXES) {
+      if (oldPrefix !== newPrefix && rest === `${oldPrefix}/${oldPath} ${newPrefix}/${newPath}`) {
+        return { line, rewriteMode: "strip" as const, decodedPair };
+      }
+    }
+  }
+
+  if (rest === `b/${oldPath} a/${newPath}`) {
+    return { line, rewriteMode: "swap" as const, decodedPair };
+  }
+
+  return null;
 }
 
 const GIT_MNEMONIC_PREFIXES = new Set(["c", "i", "o", "w", "1", "2"]);
@@ -562,7 +687,26 @@ function shouldStripMnemonicPair(oldPath: string, newPath: string, blockLines: s
   return true;
 }
 
-/** Convert already-prefixed or mnemonic-prefixed path pairs into Pierre's canonical shape. */
+/**
+ * Recognize the `b/X a/Y` pair `git diff -R` writes and return its unprefixed paths.
+ *
+ * With --no-prefix, a rename from a real `b/` directory into `a/` looks the same, so the paths must
+ * agree with the rename/copy metadata, or with each other when the block has none.
+ */
+function splitReversedGitPathPair(oldPath: string, newPath: string, blockLines: string[]) {
+  if (!oldPath.startsWith("b/") || !newPath.startsWith("a/")) {
+    return null;
+  }
+
+  const paths = { oldPath: oldPath.slice(2), newPath: newPath.slice(2) };
+  const metadata = findRenameOrCopyMetadata(blockLines);
+  const isReversed = metadata
+    ? metadata.oldPath === paths.oldPath && metadata.newPath === paths.newPath
+    : paths.oldPath === paths.newPath;
+  return isReversed ? paths : null;
+}
+
+/** Convert already-prefixed, reversed, or mnemonic-prefixed path pairs into Pierre's canonical shape. */
 function canonicalizeKnownGitPathPair(oldPath: string, newPath: string, blockLines: string[]) {
   const oldMnemonic = splitGitMnemonicPrefix(oldPath);
   const newMnemonic = splitGitMnemonicPrefix(newPath);
@@ -576,6 +720,17 @@ function canonicalizeKnownGitPathPair(oldPath: string, newPath: string, blockLin
       return null;
     }
     return { oldPath, newPath, rewriteMode: "add" as const, changed: false, isCanonical: true };
+  }
+
+  const reversed = splitReversedGitPathPair(oldPath, newPath, blockLines);
+  if (reversed) {
+    return {
+      oldPath: `a/${reversed.oldPath}`,
+      newPath: `b/${reversed.newPath}`,
+      rewriteMode: "swap" as const,
+      changed: true,
+      isCanonical: false,
+    };
   }
 
   if (oldMnemonic && newMnemonic && shouldStripMnemonicPair(oldPath, newPath, blockLines)) {
@@ -624,11 +779,11 @@ function rewriteUnifiedFileLine(
   const normalizedPath =
     mode === "strip"
       ? (splitGitMnemonicPrefix(decodedPathName)?.path ?? decodedPathName)
-      : decodedPathName;
+      : mode === "swap"
+        ? decodedPathName.replace(/^[ab]\//, "")
+        : decodedPathName;
 
   const prefixedPath =
-    mode === "prepend-prefix" || mode === "strip"
-      ? `${prefix}${normalizedPath}`
-      : withGitPrefix(normalizedPath, prefix);
+    mode === "add" ? withGitPrefix(normalizedPath, prefix) : `${prefix}${normalizedPath}`;
   return `${marker}${prefixedPath}${suffix}`;
 }

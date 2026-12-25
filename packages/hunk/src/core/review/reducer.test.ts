@@ -6,7 +6,7 @@ import {
   createTestStoredNote,
 } from "../../../../../test/helpers/review-store-helpers";
 import { reduceReviewState } from "./reducer";
-import type { ReviewState } from "./state";
+import { isRenderableStoredReviewNote, type ReviewState } from "./state";
 
 /** Apply several actions in order, as one dispatch batch would. */
 function reduceAll(state: ReviewState, ...actions: Parameters<typeof reduceReviewState>[1][]) {
@@ -237,6 +237,35 @@ describe("document reconciliation", () => {
     expect(next.expandedGaps).toEqual([]);
   });
 
+  test("keeps a note renderable and active when a reload drops the hunk it hangs from", () => {
+    const state = reduceReviewState(
+      createTestReviewState([{ key: "alpha", hunkCount: 3, contentIdentity: "content:1" }]),
+      {
+        type: "notes/add-live",
+        notes: [createTestStoredNote({ id: "late", fileKey: "alpha", hunkIndex: 2, line: 22 })],
+      },
+    );
+    const selected = reduceReviewState(state, {
+      type: "selection/select",
+      fileKey: "alpha",
+      hunkIndex: 0,
+      activeNoteId: "late",
+    });
+
+    const next = reduceReviewState(selected, {
+      type: "document/reconcile",
+      document: createTestReviewDocument([
+        { key: "alpha", hunkCount: 1, contentIdentity: "content:2" },
+      ]),
+    });
+
+    const [entry] = next.liveNotes;
+    expect(entry && isRenderableStoredReviewNote(entry)).toBe(true);
+    expect(entry?.resolution).not.toBe("orphaned");
+    expect(entry?.note.id).toBe("late");
+    expect(next.activeNoteId).toBe("late");
+  });
+
   test("preserves and re-resolves an unchanged expanded-gap line draft", () => {
     const next = reduceReviewState(createExpandedLineDraftState(), {
       type: "document/reconcile",
@@ -431,6 +460,114 @@ describe("notes", () => {
     const state = createTestReviewState();
 
     expect(reduceReviewState(state, { type: "notes/remove-live", noteId: "nope" })).toBe(state);
+  });
+
+  test("selects the parent note when deleting an active reply", () => {
+    const withThread = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({ id: "user:root", fileKey: "alpha", source: "user" }),
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "user:root",
+          source: "user",
+        }),
+      },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const afterReplyRemoved = reduceReviewState(withThread, {
+      type: "notes/remove-user",
+      noteId: "user:reply",
+    });
+    expect(afterReplyRemoved.activeNoteId).toBe("user:root");
+
+    const afterRootRemoved = reduceReviewState(afterReplyRemoved, {
+      type: "notes/remove-user",
+      noteId: "user:root",
+    });
+    expect(afterRootRemoved.activeNoteId).toBeNull();
+  });
+
+  test("does not select a hidden agent parent when deleting an active user reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-live",
+        notes: [createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" })],
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "agent:root",
+          source: "user",
+        }),
+      },
+      { type: "notes/set-visibility", visible: false },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-user", noteId: "user:reply" });
+    expect(removed.activeNoteId).toBeNull();
+  });
+
+  test("does not select an orphaned agent parent when deleting an active user reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      {
+        type: "notes/add-live",
+        notes: [
+          {
+            ...createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" }),
+            resolution: "orphaned",
+          },
+        ],
+      },
+      {
+        type: "notes/add-user",
+        note: createTestStoredNote({
+          id: "user:reply",
+          fileKey: "alpha",
+          parentId: "agent:root",
+          source: "user",
+        }),
+      },
+      { type: "notes/set-visibility", visible: true },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "user:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-user", noteId: "user:reply" });
+    expect(removed.activeNoteId).toBeNull();
+  });
+
+  test("selects the visible parent note when deleting an active live reply", () => {
+    const state = reduceAll(
+      createTestReviewState(),
+      { type: "notes/set-visibility", visible: true },
+      {
+        type: "notes/add-live",
+        notes: [
+          createTestStoredNote({ id: "agent:root", fileKey: "alpha", source: "agent" }),
+          createTestStoredNote({
+            id: "agent:reply",
+            fileKey: "alpha",
+            parentId: "agent:root",
+            source: "agent",
+          }),
+        ],
+      },
+      { type: "selection/select", fileKey: "alpha", hunkIndex: 0, activeNoteId: "agent:reply" },
+    );
+
+    const removed = reduceReviewState(state, { type: "notes/remove-live", noteId: "agent:reply" });
+    expect(removed.activeNoteId).toBe("agent:root");
   });
 
   test("clears one file's live notes while leaving user notes alone", () => {

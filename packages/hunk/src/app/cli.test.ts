@@ -65,6 +65,10 @@ describe("parseCli", () => {
     expect(parsed.text).toContain("hunk skill path");
     expect(parsed.text).toContain("Global options:");
     expect(parsed.text).toContain("Common review options:");
+    const commonOptions = parsed.text.slice(parsed.text.indexOf("Common review options:"));
+    expect(commonOptions).toContain("--web");
+    expect(commonOptions).toContain("--no-open");
+    expect(commonOptions).toContain("--no-watch");
     expect(parsed.text).toContain("layout mode: auto, split, unified");
     expect(parsed.text).not.toContain("layout mode: auto, split, stack");
     expect(parsed.text).toContain("--file-gap");
@@ -886,6 +890,30 @@ describe("parseCli", () => {
     });
   });
 
+  test("resolves --session-path through a symlink to the directory a session registers", async () => {
+    const sessionPath = realpathSync.native(createTempDir("hunk-cli-session-path-"));
+    const link = join(realpathSync.native(createTempDir("hunk-cli-session-path-link-")), "link");
+    try {
+      symlinkSync(sessionPath, link, "dir");
+    } catch {
+      // Skip where symlink creation is unsupported (e.g. Windows without privilege).
+      return;
+    }
+
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "reload",
+      "--session-path",
+      link,
+      "--",
+      "diff",
+    ]);
+
+    expect(parsed).toMatchObject({ action: "reload", selector: { sessionPath } });
+  });
+
   test("keeps session reload --repo provider-neutral for subdirectories", async () => {
     const repoRoot = realpathSync.native(createTempDir("hunk-cli-reload-"));
     mkdirSync(join(repoRoot, ".git"));
@@ -1495,6 +1523,80 @@ describe("parseCli", () => {
     });
   });
 
+  test("parses session open, which opens by default and prints the URL with --no-open", async () => {
+    expect(await parseCli(["bun", "hunk", "session", "open", "session-1"])).toEqual({
+      kind: "session",
+      action: "open",
+      selector: { sessionId: "session-1" },
+      output: "text",
+      open: true,
+    });
+    expect(
+      await parseCli([
+        "bun",
+        "hunk",
+        "session",
+        "open",
+        "--repo",
+        "/tmp/repo",
+        "--no-open",
+        "--json",
+      ]),
+    ).toEqual({
+      kind: "session",
+      action: "open",
+      selector: { repoRoot: resolve("/tmp/repo") },
+      output: "json",
+      open: false,
+    });
+    await expect(parseCli(["bun", "hunk", "session", "open"])).rejects.toThrow(
+      "Specify one live Hunk session with <session-id> or --repo <path>.",
+    );
+  });
+
+  test("lists session open in session help", async () => {
+    const help = await parseCli(["bun", "hunk", "session", "--help"]);
+
+    expect(help.kind).toBe("help");
+    expect((help as { text: string }).text).toContain("session open");
+  });
+
+  test("parses the web review flags: --web, --no-open, and --no-watch", async () => {
+    expect(await parseCli(["bun", "hunk", "diff", "--web"])).toMatchObject({
+      options: { web: true },
+    });
+    expect(await parseCli(["bun", "hunk", "diff", "--web", "--no-open"])).toMatchObject({
+      options: { web: true, open: false },
+    });
+    expect(await parseCli(["bun", "hunk", "show", "HEAD", "--web", "--no-watch"])).toMatchObject({
+      options: { web: true, watch: false },
+    });
+    // --no-watch also overrides config-enabled watch in a terminal review.
+    expect(await parseCli(["bun", "hunk", "diff", "--no-watch"])).toMatchObject({
+      options: { watch: false },
+    });
+  });
+
+  test("rejects --no-open without --web and --watch with --no-watch", async () => {
+    await expect(parseCli(["bun", "hunk", "diff", "--no-open"])).rejects.toThrow(
+      "`--no-open` only applies to `--web`.",
+    );
+    await expect(parseCli(["bun", "hunk", "diff", "--watch", "--no-watch"])).rejects.toThrow(
+      "`--watch` and `--no-watch` cannot be combined.",
+    );
+  });
+
+  test("lists the web review flags in review command help", async () => {
+    for (const command of ["diff", "show"]) {
+      const help = await parseCli(["bun", "hunk", command, "--help"]);
+      const text = (help as { text: string }).text;
+
+      expect(text).toContain("--web");
+      expect(text).toContain("--no-open");
+      expect(text).toContain("--no-watch");
+    }
+  });
+
   test("rejects unknown session highlight subcommands", async () => {
     await expect(parseCli(["bun", "hunk", "session", "highlight", "paint"])).rejects.toThrow(
       "Supported highlight subcommands are add and clear.",
@@ -1592,6 +1694,32 @@ describe("parseCli", () => {
           ...conflictingOption,
         ]),
       ).rejects.toThrow("Specify exactly one navigation selector");
+    }
+  });
+
+  test("rejects session navigate when a comment direction is combined with an absolute target", async () => {
+    const conflictingOptions = [
+      ["--file", "README.md"],
+      ["--hunk", "1"],
+      ["--old-line", "10"],
+      ["--new-line", "10"],
+      ["--file", "README.md", "--hunk", "2"],
+    ];
+
+    for (const direction of ["--next-comment", "--prev-comment"]) {
+      for (const conflictingOption of conflictingOptions) {
+        await expect(
+          parseCli([
+            "bun",
+            "hunk",
+            "session",
+            "navigate",
+            "session-1",
+            direction,
+            ...conflictingOption,
+          ]),
+        ).rejects.toThrow("Specify exactly one navigation selector");
+      }
     }
   });
 
@@ -2158,6 +2286,46 @@ describe("parseCli argument validation", () => {
         "comment-2",
       ]),
     ).rejects.toThrow("Specify exactly one comment id with --repo <path>.");
+  });
+});
+
+describe("parseCli resume command", () => {
+  const sessionId = "0b6f1c1e-52e4-4c7b-9d0a-6a4f5d3c2b1a";
+
+  test("parses the command a terminal runs to bring a review back", async () => {
+    expect(await parseCli(["bun", "hunk", "resume", sessionId])).toEqual({
+      kind: "resume",
+      sessionId,
+    });
+  });
+
+  test("takes exactly one session id and no review options", async () => {
+    await expect(parseCli(["bun", "hunk", "resume"])).rejects.toThrow();
+    await expect(parseCli(["bun", "hunk", "resume", sessionId, "extra"])).rejects.toThrow();
+    // The saved state decides every view option, so the command accepts none.
+    await expect(
+      parseCli(["bun", "hunk", "resume", sessionId, "--mode", "split"]),
+    ).rejects.toThrow();
+    await expect(parseCli(["bun", "hunk", "--no-extensions", "resume", sessionId])).rejects.toThrow(
+      "`--no-extensions` must be used with a Hunk review command",
+    );
+  });
+
+  test("documents itself in command and top-level help", async () => {
+    expect(await parseCli(["bun", "hunk", "resume", "--help"])).toMatchObject({
+      kind: "help",
+      text: expect.stringContaining("reopen the review a terminal saved for one session"),
+    });
+    expect(await parseCli(["bun", "hunk", "--help"])).toMatchObject({
+      kind: "help",
+      text: expect.stringContaining("hunk resume <session-id>"),
+    });
+  });
+
+  test("is a reserved built-in, and never a reload target", async () => {
+    await expect(
+      parseCli(["bun", "hunk", "session", "reload", "session-1", "--", "resume", sessionId]),
+    ).rejects.toThrow("Session reload requires a Hunk review command after --");
   });
 });
 

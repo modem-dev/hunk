@@ -56,24 +56,38 @@ view a complete file or browse a directory
 
 ```bash
 hunk open [path]
+hunk open <file> --web
 ```
 
 Defaults to the current directory. Reads are lazy and the browser refreshes automatically.
 
 Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.
 
+With --web, serves one complete file as a browser review, where notes work on any line.
+
+The watch and extension flags also need --web: the terminal browser always refreshes and loads no extensions.
+
 ### Command-specific options
 
-| Option                      | Description                         |
-| --------------------------- | ----------------------------------- |
-| `--theme <theme>`           | named theme override                |
-| `--line-numbers`            | show line numbers                   |
-| `--no-line-numbers`         | hide line numbers                   |
-| `--sidebar`                 | show the directory tree             |
-| `--no-sidebar`              | hide the directory tree             |
-| `--wrap`                    | wrap long document lines            |
-| `--no-wrap`                 | keep long document lines on one row |
-| `-x, --tab-width <columns>` | tab stop width: 1-16                |
+| Option                      | Description                                                       |
+| --------------------------- | ----------------------------------------------------------------- |
+| `--theme <theme>`           | named theme override                                              |
+| `--line-numbers`            | show line numbers                                                 |
+| `--no-line-numbers`         | hide line numbers                                                 |
+| `--sidebar`                 | show the directory tree                                           |
+| `--no-sidebar`              | hide the directory tree                                           |
+| `--wrap`                    | wrap long document lines                                          |
+| `--no-wrap`                 | keep long document lines on one row                               |
+| `-x, --tab-width <columns>` | tab stop width: 1-16                                              |
+| `--line <n>`                | with --web, show this 1-based line first                          |
+| `--web`                     | serve this review in the browser instead of the terminal          |
+| `--no-open`                 | with --web, print the review URL without opening a browser        |
+| `--no-watch`                | do not reload when the input changes (overrides --web and config) |
+| `--watch`                   | auto-reload when the current diff input changes                   |
+| `--extension <path>`        | load an extension entry file or directory (repeatable)            |
+| `--no-extensions`           | disable user extensions for this run                              |
+| `--disable-extension <id>`  | disable one bundled or user extension for this run (repeatable)   |
+| `--enable-extension <id>`   | re-enable one extension for this run (repeatable)                 |
 
 ## `hunk diff`
 
@@ -101,6 +115,9 @@ Use `--files <left> <right>` for concrete-file comparison; this replaces the for
 | `--cached`               | alias for --staged                                                                            |
 | `--exclude-untracked`    | exclude untracked files from working tree reviews                                             |
 | `--no-exclude-untracked` | include untracked files in working tree reviews Compatibility inverse; omitted from `--help`. |
+| `--web`                  | serve this review in the browser instead of the terminal                                      |
+| `--no-open`              | with --web, print the review URL without opening a browser                                    |
+| `--no-watch`             | do not reload when the input changes (overrides --web and config)                             |
 
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
@@ -115,6 +132,14 @@ review the last commit or a given ref
 ```bash
 hunk show [target] [-- <pathspec...>]
 ```
+
+### Command-specific options
+
+| Option       | Description                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| `--web`      | serve this review in the browser instead of the terminal          |
+| `--no-open`  | with --web, print the review URL without opening a browser        |
+| `--no-watch` | do not reload when the input changes (overrides --web and config) |
 
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
@@ -220,17 +245,20 @@ Review GitHub pull requests, commits, and comparisons. This command is provided 
 ### Usage
 
 ```bash
-hunk gh pr [pull-request] [--repo <[host/]owner/repo>] [-- <patch-options...>]
-hunk gh commit <commit> [--repo <[host/]owner/repo>] [-- <patch-options...>]
-hunk gh compare <base>...<head> [--repo <[host/]owner/repo>] [-- <patch-options...>]
+hunk gh pr [pull-request] [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
+hunk gh commit <commit> [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
+hunk gh compare <base>...<head> [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
 ```
 
 ### Command-specific options
 
-| Option                       | Description                                            |
-| ---------------------------- | ------------------------------------------------------ |
-| `--repo <[host/]owner/repo>` | use an explicit repository instead of the local origin |
-| `-- <patch-options...>`      | pass the remaining options to the `hunk patch` review  |
+| Option                       | Description                                                       |
+| ---------------------------- | ----------------------------------------------------------------- |
+| `--repo <[host/]owner/repo>` | use an explicit repository instead of the local origin            |
+| `--web`                      | serve the review in the browser instead of the terminal           |
+| `--no-open`                  | with --web, print the review URL without opening a browser        |
+| `--no-watch`                 | do not reload when the input changes (overrides --web and config) |
+| `-- <patch-options...>`      | pass the remaining options to the `hunk patch` review             |
 
 Patch options after `--` accept every [common review option](#common-review-options).
 
@@ -243,7 +271,7 @@ Patch options after `--` accept every [common review option](#common-review-opti
 Review a GitHub pull request without requiring the gh CLI.
 
 ```bash
-hunk gh pr [pull-request] [--repo <[host/]owner/repo>] [-- <patch-options...>]
+hunk gh pr [pull-request] [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
 ```
 
 **Pull request forms:**
@@ -253,6 +281,7 @@ hunk gh pr                            # find the open PR for the current branch
 hunk gh pr 123                        # infer owner/repo from the local origin
 hunk gh pr 123 --repo modem-dev/hunk  # use an explicit repository
 hunk gh pr 'modem-dev/hunk#123'       # name the repository and pull request
+hunk gh pr 123 --web                  # review in the browser instead of the terminal
 hunk gh pr https://github.com/modem-dev/hunk/pull/123
 hunk gh pr https://acme.ghe.com/acme/app/pull/123
 ```
@@ -262,7 +291,7 @@ hunk gh pr https://acme.ghe.com/acme/app/pull/123
 Review a GitHub commit without requiring the gh CLI.
 
 ```bash
-hunk gh commit <commit> [--repo <[host/]owner/repo>] [-- <patch-options...>]
+hunk gh commit <commit> [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
 ```
 
 **Commit forms:**
@@ -280,7 +309,7 @@ hunk gh commit https://acme.ghe.com/acme/app/commit/abcdef1
 Review the changes between two GitHub branches, tags, or commits.
 
 ```bash
-hunk gh compare <base>...<head> [--repo <[host/]owner/repo>] [-- <patch-options...>]
+hunk gh compare <base>...<head> [--repo <[host/]owner/repo>] [--web] [--no-open] [--no-watch] [-- <patch-options...>]
 ```
 
 **Compare forms:**
@@ -303,6 +332,14 @@ review a stash entry as a full Hunk changeset
 hunk stash show [ref]
 ```
 
+### Command-specific options
+
+| Option       | Description                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| `--web`      | serve this review in the browser instead of the terminal          |
+| `--no-open`  | with --web, print the review URL without opening a browser        |
+| `--no-watch` | do not reload when the input changes (overrides --web and config) |
+
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
 Also accepts every [common review option](#common-review-options).
@@ -316,6 +353,14 @@ review a patch file, or read a patch from stdin
 ```bash
 hunk patch [file]
 ```
+
+### Command-specific options
+
+| Option       | Description                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| `--web`      | serve this review in the browser instead of the terminal          |
+| `--no-open`  | with --web, print the review URL without opening a browser        |
+| `--no-watch` | do not reload when the input changes (overrides --web and config) |
 
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
@@ -343,9 +388,33 @@ review Git difftool file pairs
 hunk difftool <left> <right> [path]
 ```
 
+### Command-specific options
+
+| Option       | Description                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| `--web`      | serve this review in the browser instead of the terminal          |
+| `--no-open`  | with --web, print the review URL without opening a browser        |
+| `--no-watch` | do not reload when the input changes (overrides --web and config) |
+
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
 Also accepts every [common review option](#common-review-options).
+
+## `hunk resume`
+
+reopen the review a terminal saved for one session
+
+### Usage
+
+```bash
+hunk resume <session-id>
+```
+
+A terminal that supports the Program Resume Protocol (OSC 7577) runs this after it restarts, to bring a review back in its pane. Hunk reports the command for every reopenable terminal review started where `OSC7577_TOKEN` is set; nothing needs to be configured in Hunk.
+
+The review reloads from its original input in its original directory, with the same session id, view options, selection, and notes. A relative target such as `main...HEAD` or the working tree is evaluated again, so the review shows the current changes.
+
+The saved state is removed when you quit the review, and after 30 days without use.
 
 ## `hunk completion`
 
@@ -531,11 +600,14 @@ hunk daemon serve
 
 ### Environment
 
-| Variable                       | Purpose                                          |
-| ------------------------------ | ------------------------------------------------ |
-| `HUNK_MCP_HOST`                | Bind host; defaults to loopback `127.0.0.1`.     |
-| `HUNK_MCP_PORT`                | Bind port; defaults to `47657`.                  |
-| `HUNK_MCP_UNSAFE_ALLOW_REMOTE` | Set to `1` to allow unsafe non-loopback binding. |
+| Variable                       | Purpose                                                                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `HUNK_RUNTIME_DIR`             | Runtime base directory for daemon metadata, locks, and credentials; overrides `XDG_RUNTIME_DIR` and the platform fallback. |
+| `HUNK_MCP_HOST`                | Bind host; defaults to loopback `127.0.0.1`.                                                                               |
+| `HUNK_MCP_PORT`                | Bind port; defaults to `47657`.                                                                                            |
+| `HUNK_MCP_UNSAFE_ALLOW_REMOTE` | Set to `1` to allow unsafe non-loopback binding.                                                                           |
+
+Hunk, the daemon, and agents running `hunk session` commands must all see the same `HUNK_RUNTIME_DIR` value so they share credentials and launch metadata. As with `HUNK_MCP_PORT`, set it consistently in every shell or process that participates in the review.
 
 ## `hunk daemon status`
 
@@ -885,4 +957,27 @@ hunk session highlight clear (<session-id> | --repo <path>) [--file <path>] [--j
 
 ```bash
 hunk session highlight clear --repo .
+```
+
+### `hunk session open`
+
+open a live session's review in your browser
+
+```bash
+hunk session open (<session-id> | --repo <path>) [--no-open] [--json]
+```
+
+| Option          | Description                                               |
+| --------------- | --------------------------------------------------------- |
+| `--repo <path>` | target the live session whose repo root matches this path |
+| `--no-open`     | print the review URL instead of opening a browser         |
+| `--json`        | emit structured JSON                                      |
+
+**Positionals:** `[sessionId]`.
+
+**Examples:**
+
+```bash
+hunk session open --repo .
+hunk session open --repo . --no-open
 ```

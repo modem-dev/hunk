@@ -36,6 +36,8 @@ export type ExtensionCategory =
 export interface ExtensionListing {
   /** `owner/name`, the argument `hunk extension install` takes. */
   repo: string;
+  /** Full Git commit for both source inspection and installation, when pinned. */
+  commit?: string;
   /** Extension id Hunk derives from the repository name when installed. */
   name: string;
   /** One curated line. Repository descriptions drift and get noisy. */
@@ -115,6 +117,15 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     categories: ["Changeset transform"],
     version: "0.1.0",
     apiVersion: 6,
+  },
+  {
+    repo: "babhishek21/hunk-goodies",
+    name: "hunk-goodies",
+    summary:
+      "Marks files as viewed, folds them away, stages files and hunks, and syncs viewed marks with GitHub pull requests.",
+    categories: ["Pane", "File view", "Command"],
+    version: "0.1.1",
+    apiVersion: 32,
   },
   {
     repo: "bottercode/hunk-why",
@@ -214,6 +225,24 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 25,
   },
   {
+    repo: "mcuste/hunk-markdown-preview",
+    name: "hunk-markdown-preview",
+    summary:
+      "Opens working-tree Markdown in a browser preview and keeps it synchronized with Hunk refreshes.",
+    categories: ["Command"],
+    version: "1.0.0",
+    apiVersion: 33,
+  },
+  {
+    repo: "mcuste/hunk-stage",
+    name: "hunk-stage",
+    summary:
+      "Stages individual Git hunks, composes commits, and opens Lazygit without leaving the terminal.",
+    categories: ["Pane", "Command"],
+    version: "1.0.0",
+    apiVersion: 33,
+  },
+  {
     repo: "meldron/hunk-mark-read",
     name: "hunk-mark-read",
     summary:
@@ -221,6 +250,15 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     categories: ["Pane", "Command", "Line highlighter"],
     version: "0.1.0",
     apiVersion: 28,
+  },
+  {
+    repo: "mikeclarke/hunk-reviewed",
+    commit: "622743cd970f521126979ff03738f8f30cf6987874aef5d666a165d8198beb7c",
+    name: "hunk-reviewed",
+    summary: "Tracks reviewed files and hunks across sessions and rebases.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 27,
   },
   {
     repo: "mikeclarke/hunk-tutor",
@@ -293,6 +331,15 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 31,
   },
   {
+    repo: "rupakhetibinit/hunk-review-comments-extension",
+    name: "hunk-review-comments-extension",
+    summary:
+      "Tracks review notes as open, resolved, or disputed comments an agent works through from the CLI, with a status pane and line marks.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.2",
+    apiVersion: 33,
+  },
+  {
     repo: "sadick254/hunk-commit-log",
     name: "hunk-commit-log",
     summary:
@@ -300,6 +347,15 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     categories: ["Pane", "Command", "Changeset transform"],
     version: "0.1.0",
     apiVersion: 6,
+  },
+  {
+    repo: "siargenius/hunk-review-sidebar",
+    name: "hunk-review-sidebar",
+    summary:
+      "Combines file review progress and compact note threads in one pane, with latest-reply authors and colored change metadata. Fork of evantravers/hunk-mark-as-reviewed.",
+    categories: ["Pane", "Command", "Line highlighter", "Changeset transform"],
+    version: "0.3.0",
+    apiVersion: 32,
   },
   {
     repo: "TreeHappy/hunkydory",
@@ -346,7 +402,8 @@ export function ownerOf(listing: ExtensionListing) {
 
 /** Repository page for one listing. */
 export function repositoryUrl(listing: ExtensionListing) {
-  return `https://github.com/${listing.repo}`;
+  const url = `https://github.com/${listing.repo}`;
+  return listing.commit ? `${url}/tree/${listing.commit}` : url;
 }
 
 /** Owner avatar, sized for a card and served by GitHub itself. */
@@ -356,7 +413,8 @@ export function avatarUrl(listing: ExtensionListing, size: number) {
 
 /** The command a reader copies to install one listing. */
 export function installCommand(listing: ExtensionListing) {
-  return `hunk extension install ${listing.repo}`;
+  const ref = listing.commit ? `@${listing.commit}` : "";
+  return `hunk extension install ${listing.repo}${ref}`;
 }
 
 /**

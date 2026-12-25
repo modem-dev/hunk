@@ -135,6 +135,8 @@ export interface BuildAppCommandsOptions {
   openAgentSkill: () => void;
   /** Open the feedback form; absent when config turns feedback off. */
   openFeedback?: () => void;
+  /** Open this session's review in a browser; absent without a daemon registration. */
+  openInBrowser?: () => void;
   openThemeSelector: () => void;
   requestQuit: () => void;
   /** Chords resolved against the user's `[keybindings]`; defaults apply where absent. */
@@ -147,6 +149,9 @@ export interface BuildAppCommandsOptions {
   hasVisualSelection?: () => boolean;
   startVisualSelection?: () => void;
   copySelection?: () => void;
+  /** True when the selected hunk has raw patch text to copy. */
+  canCopySelectedHunk?: boolean;
+  copySelectedHunk?: () => void;
   clearSelection?: () => void;
   saveDraftNote: () => void;
   startUserNote: () => void;
@@ -203,12 +208,20 @@ function builtinCommandHandlers(
       run: () => options.openFeedback?.(),
       isEnabled: () => options.openFeedback !== undefined,
     },
+    "hunk.app.openInBrowser": {
+      run: () => options.openInBrowser?.(),
+      isEnabled: () => options.openInBrowser !== undefined,
+    },
     "hunk.app.toggleFocusArea": { run: () => options.toggleFocusArea() },
     "hunk.review.focusFilter": { run: () => options.focusFilter() },
     "hunk.review.startVisualSelection": { run: () => options.startVisualSelection?.() },
     "hunk.review.copySelection": {
       isEnabled: () => options.hasVisualSelection?.() ?? false,
       run: () => options.copySelection?.(),
+    },
+    "hunk.review.copySelectedHunk": {
+      isEnabled: () => Boolean(options.canCopySelectedHunk),
+      run: () => options.copySelectedHunk?.(),
     },
     "hunk.review.clearSelection": {
       isEnabled: () => options.hasVisualSelection?.() ?? false,
@@ -354,11 +367,15 @@ function toAppCommand(
  * Order follows the catalog, which is what makes first-match-wins dispatch and the
  * conflict probes below agree with what a browser palette would show.
  */
-export function buildAppCommands(options: BuildAppCommandsOptions): AppCommand[] {
+export function buildAppCommands(
+  options: BuildAppCommandsOptions,
+  catalog: readonly AppCommandCatalogEntry[] = APP_COMMAND_CATALOG,
+): AppCommand[] {
   const handlers = builtinCommandHandlers(options);
   // Sound because the handler map is keyed by `AppCommandId` and therefore covers every
-  // catalogued id; a missing one is a type error where the map is written, not here.
-  return APP_COMMAND_CATALOG.map((entry) =>
+  // catalogued id; a missing one is a type error where the map is written, not here. Tests
+  // pass a catalog that includes unreleased entries to exercise their handlers.
+  return catalog.map((entry) =>
     toAppCommand(entry, handlers[entry.id as AppCommandId], options.resolvedKeys),
   );
 }
@@ -386,6 +403,8 @@ const NOOP_COMMAND_OPTIONS: BuildAppCommandsOptions = (() => {
     hasVisualSelection: () => false,
     startVisualSelection: noop,
     copySelection: noop,
+    canCopySelectedHunk: false,
+    copySelectedHunk: noop,
     clearSelection: noop,
     saveDraftNote: noop,
     startUserNote: noop,

@@ -16,6 +16,9 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitReviewRootAsync,
+  resolveGitStashRevision,
+  resolveGitSubmoduleLogAsync,
   runGitTextAsync,
   shouldSkipLargeTrackedDiff,
   type GitBackedInput,
@@ -378,7 +381,11 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
+          const { repoRoot, hasWorktree } = await resolveGitReviewRootAsync(input, {
+            cwd,
+            gitExecutable,
+            signal,
+          });
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
           const comparison = await createGitComparisonReview(
@@ -412,11 +419,10 @@ export function createGitVcsAdapter({
             gitExecutable,
             signal,
           });
-          const colorMoved = await resolveGitColorMovedOptionsAsync(input, {
-            cwd,
-            gitExecutable,
-            signal,
-          });
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
           const sourceCapability = comparison
             ? await createGitSourceCapabilityAsync(
                 input,
@@ -436,7 +442,7 @@ export function createGitVcsAdapter({
             signal,
           });
           const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
+            shouldSkipLargeTrackedDiff(file, hasWorktree ? repoRoot : undefined),
           );
 
           return {
@@ -449,6 +455,7 @@ export function createGitVcsAdapter({
                 patchInput,
                 largeTrackedFiles.map((file) => file.path),
                 colorMoved,
+                submoduleLog,
               ),
               cwd,
               gitExecutable,
@@ -526,6 +533,10 @@ export function createGitVcsAdapter({
             )
           )[0];
           const patchInput: ExtensionVcsShowInput = { ...input, ref: revisionId };
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -533,10 +544,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} show ${input.ref}` : `${repoName} show HEAD`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitShowArgs(
-                patchInput,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitShowArgs(patchInput, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,
@@ -566,11 +574,15 @@ export function createGitVcsAdapter({
           const { revisionId: _revisionId, ...sourceCapability } =
             await createGitRevisionSourceCapabilityAsync(
               input,
-              input.ref ?? "stash@{0}",
+              resolveGitStashRevision(input.ref),
               repoRoot,
               gitExecutable,
               signal,
             );
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -578,10 +590,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} stash ${input.ref}` : `${repoName} stash`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitStashShowArgs(
-                input,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitStashShowArgs(input, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,

@@ -229,6 +229,32 @@ function createLineScrollBootstrap(pager = false, initialMode: LayoutMode = "spl
   });
 }
 
+/** Build files whose every line was replaced, so split and unified differ by hundreds of rows. */
+function createReplacedFilesBootstrap(
+  initialMode: LayoutMode,
+  fileCount: number,
+  wrapLines: boolean,
+): AppBootstrap {
+  const suffix = wrapLines ? ` // ${"long ".repeat(30)}` : "";
+  const contents = (word: string) =>
+    lines(...Array.from({ length: 400 }, (_, index) => `${word}${index + 1}();${suffix}`));
+  return {
+    ...createTestVcsAppBootstrap({
+      changesetId: "changeset:replaced-files",
+      files: Array.from({ length: fileCount }, (_, index) =>
+        createTestDiffFile(
+          `file${index + 1}`,
+          `file${index + 1}.ts`,
+          contents("before"),
+          contents("after"),
+        ),
+      ),
+      initialMode,
+    }),
+    initialWrapLines: wrapLines,
+  };
+}
+
 /** Build a two-hunk fixture with a deep inline note for CLI comment-navigation scroll tests. */
 function createDeepNoteBootstrap(): AppBootstrap {
   const beforeLines = Array.from(
@@ -1891,6 +1917,96 @@ describe("App interactions", () => {
     }
   });
 
+  // PR #1292 review: a terminal save into a full review threw `too-many-notes` out of the key
+  // handler. The composer now keeps the draft open with its text and explains the refusal in
+  // the shared catalog's words.
+  test("a refused draft save keeps the draft open and shows the catalog wording", async () => {
+    const dir = mkdtempSync(join(process.cwd(), ".hunk-session-full-review-"));
+    const left = join(dir, "before.ts");
+    const right = join(dir, "after.ts");
+    writeFileSync(left, "export const answer = 41;\n");
+    writeFileSync(right, "export const answer = 42;\n");
+
+    const bootstrap = await loadAppBootstrap({
+      kind: "diff",
+      left,
+      right,
+      options: { mode: "unified" },
+    });
+    const { dispatchCommand, hostClient } = createMockHostClient();
+    const setup = await testRender(<AppHost bootstrap={bootstrap} hostClient={hostClient} />, {
+      width: 160,
+      height: 30,
+      useKittyKeyboard: null,
+    });
+
+    try {
+      await flush(setup);
+
+      // Fill the stored-note byte budget from the agent side: large comments until one is
+      // refused, then halve, until even a one-byte comment no longer fits.
+      let size = 250 * 1024;
+      let index = 0;
+      while (size > 0) {
+        index += 1;
+        let refused = false;
+        await act(async () => {
+          try {
+            await dispatchCommand({
+              type: "command",
+              requestId: `fill-${index}`,
+              command: "comment",
+              input: {
+                sessionId: "session-1",
+                filePath: "after.ts",
+                side: "new",
+                line: 1,
+                summary: "f".repeat(size),
+                reveal: false,
+              },
+            });
+          } catch (error) {
+            expect(error).toMatchObject({ code: "too-many-notes" });
+            refused = true;
+          }
+        });
+        if (refused) size = Math.floor(size / 2);
+      }
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("c");
+      });
+      await flush(setup);
+      const draftText = `Kept after refusal ${"k".repeat(400)}`;
+      await act(async () => {
+        await setup.mockInput.typeText(draftText);
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.pressKeys(["\u001b[115;5u"]);
+      });
+      const frame = await waitForFrame(setup, (current) =>
+        current.includes("as many notes as Hunk can store"),
+      );
+      expect(frame).toContain("This review already holds as many notes as Hunk can store");
+      expect(frame).toContain("Draft note");
+      expect(frame).toContain("Kept after refusal");
+
+      // The draft still owns the keyboard and accepts more input.
+      await act(async () => {
+        await setup.mockInput.typeText("MORE");
+      });
+      await waitForFrame(setup, (current) => current.includes("MORE"));
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
   test("session reload cannot opt a normal launch into experimental STML", async () => {
     const dir = mkdtempSync(join(process.cwd(), ".hunk-session-experimental-reload-"));
     const left = join(dir, "before.ts");
@@ -3331,6 +3447,203 @@ describe("App interactions", () => {
     }
   });
 
+  for (const { name, mode, width } of [
+    { name: "the width changes within one layout", mode: "split", width: 200 },
+    { name: "auto layout flips from split to unified", mode: "auto", width: 120 },
+  ] as const) {
+    test(`draft note keeps its text, cursor, and focus when ${name}`, async () => {
+      const setup = await testRender(<AppHost bootstrap={createBootstrap(mode)} />, {
+        width: 240,
+        height: 40,
+      });
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        // Leave the cursor mid-body, so an editor rebuilt from the saved text cannot pass.
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        await act(async () => setup.resize(width, 40));
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+
+        const frame = setup.captureCharFrame();
+        expect(frame).toContain("Draft note");
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
+  // Each resize moves the draft hundreds of rows, far past the rows mounted around the viewport.
+  for (const { name, mode, files, wrap, from, to, kind } of [
+    {
+      name: "up in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "up in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "down as wrapped lines grow",
+      mode: "split",
+      files: 1,
+      wrap: true,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "through a burst of widths",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [150, 240, 130, 200, 240],
+      kind: "new",
+    },
+    {
+      name: "up while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "edit",
+    },
+    {
+      name: "down while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "edit",
+    },
+    {
+      name: "up while replying",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "reply",
+    },
+  ] as const) {
+    test(`draft note keeps its cursor and focus when a resize moves it ${name}`, async () => {
+      const setup = await testRender(
+        <AppHost bootstrap={createReplacedFilesBootstrap(mode, files, wrap)} />,
+        { width: from, height: 30 },
+      );
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("G");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        if (kind !== "new") {
+          await act(async () => {
+            await setup.mockInput.typeText("saved");
+          });
+          await flush(setup);
+          await act(async () => {
+            setup.mockInput.pressKey("s", { ctrl: true });
+          });
+          await flush(setup);
+          await act(async () => {
+            await setup.mockInput.typeText(kind === "edit" ? "E" : "R");
+          });
+          await flush(setup);
+          expect(setup.captureCharFrame()).toContain(kind === "edit" ? "Edit note" : "Reply -");
+        }
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("before after");
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        for (const width of to) {
+          await act(async () => setup.resize(width, 30));
+        }
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+        // Saving shows the text wherever the resize left the viewport.
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+
+        const frame = await waitForFrame(setup, (text) => text.includes("Your note"));
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
   test("draft note saves Ctrl-S when tmux sends CSI-u input", async () => {
     const setup = await testRender(<AppHost bootstrap={createBootstrap()} />, {
       width: 240,
@@ -4244,6 +4557,52 @@ describe("App interactions", () => {
 
       expect(quit).toHaveBeenCalledTimes(1);
       expect(setup.captureCharFrame()).not.toContain("Save view preferences?");
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  // Intent: a `[keybindings]` entry for a browser-page command is another surface's business
+  // in the terminal. It raises no notice, binds nothing, and leaves the terminal command that
+  // holds the same key by default answering to it.
+  test("a keybinding for a browser page command changes nothing in the terminal", async () => {
+    const quit = mock(() => undefined);
+    const bootstrap = createSingleFileBootstrap();
+    bootstrap.keybindings = { "hunk.web.toggleViewed": "q" };
+    const setup = await testRender(<AppHost bootstrap={bootstrap} onQuit={quit} />, {
+      width: 240,
+      height: 24,
+    });
+
+    try {
+      await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("Keybinding");
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      await flush(setup);
+
+      expect(quit).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("the page's fixed Ctrl/Cmd shortcuts are reported as not remappable", async () => {
+    const bootstrap = createSingleFileBootstrap();
+    bootstrap.keybindings = { "hunk.web.commandPalette": "ctrl+j" };
+    const setup = await testRender(<AppHost bootstrap={bootstrap} />, { width: 240, height: 24 });
+
+    try {
+      await flush(setup);
+      expect(setup.captureCharFrame()).toContain(
+        'Keybinding for "hunk.web.commandPalette" ignored • its shortcut is fixed',
+      );
     } finally {
       await act(async () => {
         setup.renderer.destroy();

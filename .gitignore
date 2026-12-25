@@ -8,8 +8,9 @@ out
 dist
 *.tgz
 
-# code coverage
-coverage
+# code coverage (anchored: scripts/test/coverage/ is source)
+/coverage
+/packages/*/coverage
 *.lcov
 
 # logs

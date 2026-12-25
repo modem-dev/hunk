@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 
 import { formatCliError } from "./core/run/errors";
+import { formatDiffLineMetadataHandshake } from "./core/process/diffLineMetadata";
+import { explainNativeLibraryError } from "./core/process/nativeLibraryError";
 import { pagePlainText } from "./core/process/pager";
+import { takeProgramResumeToken } from "./core/process/programResume";
+import { startBunChildrenFromProcessEnv } from "./core/process/spawnEnvironment";
 import { writeStdout } from "./core/process/stdout";
 import { prepareStartupPlan } from "./app/startup";
 import { sanitizeTerminalLine, sanitizeTerminalText } from "./lib/terminalText";
-import { serveSessionBrokerDaemon } from "./session/broker/brokerServer";
-import { runSessionCommand } from "./session/agent/commands";
-import { DaemonBuildMismatchError } from "./session/agent/errors";
-import { stringifyJson } from "./session/agent/cliClient";
 
 /**
  * Build a yes/no prompt for commands that must confirm destructive work. A confirmation needs a
@@ -80,6 +80,10 @@ async function createFeedbackConfirm() {
 }
 
 async function main() {
+  // Taken before anything can start a process, so no child of any command inherits the token.
+  const programResumeToken = takeProgramResumeToken();
+  // Bun's own spawn calls ignore `process.env` edits (oven-sh/bun#40846); make them follow.
+  if (programResumeToken) startBunChildrenFromProcessEnv();
   const startupPlan = await prepareStartupPlan();
 
   if (startupPlan.kind === "help") {
@@ -93,6 +97,7 @@ async function main() {
   }
 
   if (startupPlan.kind === "daemon-serve") {
+    const { serveSessionBrokerDaemon } = await import("./session/broker/brokerServer");
     const server = await serveSessionBrokerDaemon();
     await server.stopped;
     return;
@@ -110,6 +115,14 @@ async function main() {
   }
 
   if (startupPlan.kind === "session-command") {
+    // The session wire schemas are built when these modules load, so every other command leaves
+    // them unloaded.
+    const [{ runSessionCommand }, { DaemonBuildMismatchError }, { stringifyJson }] =
+      await Promise.all([
+        import("./session/agent/commands"),
+        import("./session/agent/errors"),
+        import("./session/agent/cliClient"),
+      ]);
     try {
       writeStdout(await runSessionCommand(startupPlan.input));
     } catch (error) {
@@ -219,8 +232,11 @@ async function main() {
   }
 
   if (startupPlan.kind === "passthrough") {
+    // The handshake goes first even when no row can be tagged, so a probing host learns support.
+    const handshake = startupPlan.diffLineMetadata ? formatDiffLineMetadataHandshake() : "";
     writeStdout(
-      sanitizeTerminalText(startupPlan.text, { preserveAnsiStyle: startupPlan.preserveColor }),
+      handshake +
+        sanitizeTerminalText(startupPlan.text, { preserveAnsiStyle: startupPlan.preserveColor }),
     );
     process.exit(0);
   }
@@ -231,6 +247,7 @@ async function main() {
       await renderStaticDiffPager(startupPlan.text, startupPlan.options, {
         customThemes: startupPlan.customThemes,
         stderr: process.stderr,
+        diffLineMetadata: startupPlan.diffLineMetadata === true,
       }),
     );
     process.exit(0);
@@ -262,6 +279,14 @@ async function main() {
     process.exit(0);
   }
 
+  if (startupPlan.kind === "web") {
+    // No OpenTUI and no highlight worker: a headless review renders nothing in this process.
+    const { runHeadlessReview } = await import("./app/session/headlessReviewRunner");
+    process.exit(
+      await runHeadlessReview(startupPlan.bootstrap as Parameters<typeof runHeadlessReview>[0]),
+    );
+  }
+
   if (startupPlan.kind !== "app") {
     throw new Error("Unreachable startup plan.");
   }
@@ -277,10 +302,10 @@ async function main() {
   // native library. The shared interactive runner owns the highlighting worker and terminal until
   // the mounted surface acknowledges graceful shutdown.
   const { runInteractiveApp } = await import("./ui/runInteractiveApp");
-  await runInteractiveApp(startupPlan);
+  await runInteractiveApp({ ...startupPlan, programResumeToken });
 }
 
 await main().catch((error) => {
-  process.stderr.write(formatCliError(error));
+  process.stderr.write(formatCliError(explainNativeLibraryError(error)));
   process.exitCode = 1;
 });

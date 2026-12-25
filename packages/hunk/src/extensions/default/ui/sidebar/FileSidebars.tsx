@@ -279,17 +279,15 @@ export function FlexFileSidebar({
       }
       scheduled = true;
       queueMicrotask(() => {
+        // Reopen the gate first: the reveal below may scroll, and that scroll has to schedule its
+        // own read or the render window stays behind at the old position with nothing to draw.
+        scheduled = false;
         if (cancelled) {
-          scheduled = false;
           return;
         }
 
-        try {
-          readViewport();
-          revealPendingRowRef.current();
-        } finally {
-          scheduled = false;
-        }
+        readViewport();
+        revealPendingRowRef.current();
       });
     };
 

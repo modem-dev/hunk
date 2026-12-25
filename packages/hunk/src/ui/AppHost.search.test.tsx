@@ -327,6 +327,124 @@ describe("bundled content search", () => {
     });
   });
 
+  test("closing help over an open prompt gives the prompt its keyboard back", async () => {
+    const bootstrap = await launchWithoutExtensions(createTestRepo("hunk-search-help-"));
+    await withAppHost(bootstrap, async (setup) => {
+      await openEmptyPrompt(setup);
+      await type(setup, "read");
+      await act(async () => {
+        await setup.mockInput.pressKey("F10");
+      });
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Toggle files/filter focus"),
+        "the File menu to open",
+      );
+      await type(setup, "?");
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Controls help"),
+        "help to open",
+      );
+      await pressEscape(setup);
+      await flushUntil(
+        setup,
+        () => !setup.captureCharFrame().includes("Controls help"),
+        "help to close",
+      );
+
+      await type(setup, "Config");
+      await flushUntil(
+        setup,
+        () => statusRow(setup).includes("/ readConfig"),
+        "typing to reach the prompt again",
+      );
+      await pressEscape(setup);
+      await flushUntil(setup, () => promptIsEmpty(setup), "escape to clear the prompt");
+    });
+  });
+
+  test("a paste over the discard-feedback question stays out of the prompt beneath", async () => {
+    const bootstrap = await launchWithoutExtensions(createTestRepo("hunk-search-feedback-"));
+    await withAppHost(bootstrap, async (setup) => {
+      await openEmptyPrompt(setup);
+      await type(setup, "qq");
+      await act(async () => {
+        await setup.mockInput.pressKey("F10");
+      });
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Toggle files/filter focus"),
+        "the File menu to open",
+      );
+      await act(async () => {
+        await setup.mockInput.pressArrow("left");
+      });
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Send feedback…"),
+        "the Help menu to open",
+      );
+      const menuRows = setup.captureCharFrame().split("\n");
+      const itemRow = menuRows.findIndex((row) => row.includes("Send feedback…"));
+      await act(async () => {
+        await setup.mockMouse.click(menuRows[itemRow]!.indexOf("Send feedback…") + 1, itemRow);
+      });
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Send feedback to the Hunk team"),
+        "the feedback dialog to open",
+      );
+      await type(setup, "hi");
+      await pressEscape(setup);
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("Discard this feedback?"),
+        "the discard question",
+      );
+
+      await act(async () => {
+        await setup.mockInput.pasteBracketedText("LATE");
+      });
+      await flush(setup);
+
+      expect(statusRow(setup)).toContain("/ qq");
+      expect(statusRow(setup)).not.toContain("LATE");
+    });
+  });
+
+  test("clicking empty space in the files pane leaves the filter prompt typing", async () => {
+    const bootstrap = await launchWithoutExtensions(createTestRepo("hunk-filter-pane-click-"));
+    await withAppHost(bootstrap, async (setup) => {
+      /** Read the bottom of the files pane, which its two files never reach. */
+      const emptyPaneCells = () => setup.captureCharFrame().split("\n")[10]?.slice(0, 16) ?? "";
+      await type(setup, "s");
+      await flushUntil(setup, () => emptyPaneCells().trim() === "", "the files pane to open");
+
+      await act(async () => {
+        await setup.mockInput.pressTab();
+      });
+      await type(setup, "al");
+      await flushUntil(
+        setup,
+        () => statusRow(setup).includes("filter: al"),
+        "the filter prompt to take the first characters",
+      );
+
+      await act(async () => {
+        await setup.mockMouse.click(6, 10);
+      });
+      await flush(setup);
+
+      await type(setup, "pha");
+      await flushUntil(
+        setup,
+        () => statusRow(setup).includes("filter: alpha"),
+        "typing to keep reaching the filter prompt",
+      );
+    });
+  });
+
   test("a miss, a repeat before searching, and an emptied prompt each report themselves", async () => {
     const bootstrap = await launchWithoutExtensions(createTestRepo("hunk-search-miss-"));
     await withAppHost(bootstrap, async (setup) => {

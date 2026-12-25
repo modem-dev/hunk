@@ -7,11 +7,7 @@
  */
 import { cleanLastNewline, renderDiffWithHighlighter, type FileDiffMetadata } from "@pierre/diffs";
 import { formatHunkHeader } from "../../core/changeset/hunkHeader";
-import {
-  reviewLeadingGap,
-  reviewTrailingGap,
-  type ReviewGapAddress,
-} from "../../core/review/expansion";
+import type { ReviewGapAddress } from "../../core/review/expansion";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile, DiffLineMoveKind } from "../../core/changeset/model";
 import { blendHex, hexColorDistance } from "../lib/color";
@@ -19,6 +15,7 @@ import { measureTextWidth } from "../lib/text";
 import { sanitizeTerminalLine } from "../../lib/terminalText";
 import { MIN_EMPHASIS_SEPARATION, TRANSPARENT_BACKGROUND, type AppTheme } from "../themes";
 import { expandDiffTabs } from "./codeColumns";
+import { diffRowBlocks } from "./diffRowBlocks";
 import type { DiffRow, RenderSpan, SplitLineCell, UnifiedLineCell } from "./diffRowModel";
 import {
   aliasContextHighlightLines,
@@ -49,7 +46,7 @@ import {
   loadDocumentHighlight,
   type DocumentHighlightResult,
 } from "../syntax/documentHighlightService";
-import { pierreHighlightRenderOptions } from "./highlightRenderOptions";
+import { pierreHighlightRenderOptions } from "../../core/documents/highlightRenderOptions";
 
 export interface LoadHighlightedDiffOptions {
   /** Move eligible highlighting into the syntax worker; static rendering stays inline. */
@@ -282,7 +279,7 @@ function compactRunsForHighlightedLine(
 }
 
 /** Normalize one raw diff line before rendering. */
-function cleanDiffLine(line: string | undefined, tabWidth: number) {
+export function cleanDiffLine(line: string | undefined, tabWidth: number) {
   return tabify(cleanLastNewline(line ?? ""), tabWidth);
 }
 
@@ -687,118 +684,75 @@ export function buildSplitRows(
   visibleHunkIndexes?: ReadonlySet<number>,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
-  const deletionLines = highlighted?.deletionLines ?? [];
-  const additionLines = highlighted?.additionLines ?? [];
-  const splitVisibleHunkIndexes = visibleHunkIndexes;
 
-  for (const [hunkIndex, hunk] of file.metadata.hunks.entries()) {
-    if (splitVisibleHunkIndexes && !splitVisibleHunkIndexes.has(hunkIndex)) continue;
-    const leadingGap = splitVisibleHunkIndexes
-      ? undefined
-      : reviewLeadingGap(file.metadata, hunkIndex);
-    if (leadingGap) {
-      rows.push(collapsedGapRow(file, leadingGap, "collapsed:"));
+  /** Build one side's cell for a source line the patch carries. */
+  const cell = (
+    kind: "context" | "deletion" | "addition",
+    side: "deletion" | "addition",
+    lineNumber: number,
+    lineIndex: number,
+  ) =>
+    makeSplitCell(
+      kind,
+      lineNumber,
+      file.metadata[`${side}Lines`][lineIndex],
+      highlighted?.[`${side}Lines`][lineIndex],
+      theme,
+      tabWidth,
+      kind === "context" ? undefined : file.lineMoveKinds?.[`${side}Lines`][lineIndex],
+      compactRunsForHighlightedLine(highlighted, side, lineIndex),
+    );
+
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+    if (block.kind === "gap") {
+      rows.push(collapsedGapRow(file, block.gap, "collapsed:"));
+      continue;
     }
 
-    rows.push({
-      type: "hunk-header",
-      key: `${file.id}:header:${hunkIndex}`,
-      fileId: file.id,
-      hunkIndex,
-      text: formatHunkHeader(hunk),
-    });
+    const { hunkIndex } = block;
+    if (block.kind === "hunk-header") {
+      rows.push({
+        type: "hunk-header",
+        key: `${file.id}:header:${hunkIndex}`,
+        fileId: file.id,
+        hunkIndex,
+        text: formatHunkHeader(block.hunk),
+      });
+      continue;
+    }
 
-    let deletionLineIndex = hunk.deletionLineIndex;
-    let additionLineIndex = hunk.additionLineIndex;
-    let deletionLineNumber = hunk.deletionStart;
-    let additionLineNumber = hunk.additionStart;
+    // Split mode keeps deletions and additions visually paired, padding the shorter side with empty cells.
+    const isContext = block.kind === "context";
+    const pairedLines = Math.max(block.deletions, block.additions);
+    for (let offset = 0; offset < pairedLines; offset += 1) {
+      const deletionLineIndex = block.deletionLineIndex + offset;
+      const additionLineIndex = block.additionLineIndex + offset;
 
-    for (const content of hunk.hunkContent) {
-      if (content.type === "context") {
-        for (let offset = 0; offset < content.lines; offset += 1) {
-          rows.push({
-            type: "split-line",
-            key: `${file.id}:split:${hunkIndex}:context:${deletionLineIndex + offset}:${additionLineIndex + offset}`,
-            fileId: file.id,
-            hunkIndex,
-            left: makeSplitCell(
-              "context",
-              deletionLineNumber + offset,
-              file.metadata.deletionLines[deletionLineIndex + offset],
-              deletionLines[deletionLineIndex + offset],
-              theme,
-              tabWidth,
-              undefined,
-              compactRunsForHighlightedLine(highlighted, "deletion", deletionLineIndex + offset),
-            ),
-            right: makeSplitCell(
-              "context",
-              additionLineNumber + offset,
-              file.metadata.additionLines[additionLineIndex + offset],
-              additionLines[additionLineIndex + offset],
-              theme,
-              tabWidth,
-              undefined,
-              compactRunsForHighlightedLine(highlighted, "addition", additionLineIndex + offset),
-            ),
-          });
-        }
-
-        deletionLineIndex += content.lines;
-        additionLineIndex += content.lines;
-        deletionLineNumber += content.lines;
-        additionLineNumber += content.lines;
-        continue;
-      }
-
-      // Split mode keeps deletions and additions visually paired, padding the shorter side with empty cells.
-      const pairedLines = Math.max(content.deletions, content.additions);
-      for (let offset = 0; offset < pairedLines; offset += 1) {
-        const hasDeletion = offset < content.deletions;
-        const hasAddition = offset < content.additions;
-
-        rows.push({
-          type: "split-line",
-          key: `${file.id}:split:${hunkIndex}:change:${deletionLineIndex + offset}:${additionLineIndex + offset}`,
-          fileId: file.id,
-          hunkIndex,
-          left: hasDeletion
-            ? makeSplitCell(
+      rows.push({
+        type: "split-line",
+        key: `${file.id}:split:${hunkIndex}:${block.kind}:${deletionLineIndex}:${additionLineIndex}`,
+        fileId: file.id,
+        hunkIndex,
+        left:
+          offset < block.deletions
+            ? cell(
+                isContext ? "context" : "deletion",
                 "deletion",
-                deletionLineNumber + offset,
-                file.metadata.deletionLines[deletionLineIndex + offset],
-                deletionLines[deletionLineIndex + offset],
-                theme,
-                tabWidth,
-                file.lineMoveKinds?.deletionLines[deletionLineIndex + offset],
-                compactRunsForHighlightedLine(highlighted, "deletion", deletionLineIndex + offset),
+                block.deletionLineNumber + offset,
+                deletionLineIndex,
               )
             : makeSplitCell("empty", undefined, undefined, undefined, theme, tabWidth),
-          right: hasAddition
-            ? makeSplitCell(
+        right:
+          offset < block.additions
+            ? cell(
+                isContext ? "context" : "addition",
                 "addition",
-                additionLineNumber + offset,
-                file.metadata.additionLines[additionLineIndex + offset],
-                additionLines[additionLineIndex + offset],
-                theme,
-                tabWidth,
-                file.lineMoveKinds?.additionLines[additionLineIndex + offset],
-                compactRunsForHighlightedLine(highlighted, "addition", additionLineIndex + offset),
+                block.additionLineNumber + offset,
+                additionLineIndex,
               )
             : makeSplitCell("empty", undefined, undefined, undefined, theme, tabWidth),
-        });
-      }
-
-      deletionLineIndex += content.deletions;
-      additionLineIndex += content.additions;
-      deletionLineNumber += content.deletions;
-      additionLineNumber += content.additions;
+      });
     }
-  }
-
-  const trailingGap = splitVisibleHunkIndexes ? undefined : reviewTrailingGap(file.metadata);
-  if (trailingGap) {
-    rows.push(collapsedGapRow(file, trailingGap, "collapsed:"));
   }
 
   return rows;
@@ -813,111 +767,93 @@ export function buildUnifiedRows(
   visibleHunkIndexes?: ReadonlySet<number>,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
-  const deletionLines = highlighted?.deletionLines ?? [];
-  const additionLines = highlighted?.additionLines ?? [];
-  const unifiedVisibleHunkIndexes = visibleHunkIndexes;
 
-  for (const [hunkIndex, hunk] of file.metadata.hunks.entries()) {
-    if (unifiedVisibleHunkIndexes && !unifiedVisibleHunkIndexes.has(hunkIndex)) continue;
-    const leadingGap = unifiedVisibleHunkIndexes
-      ? undefined
-      : reviewLeadingGap(file.metadata, hunkIndex);
-    if (leadingGap) {
-      rows.push(collapsedGapRow(file, leadingGap, "unified:collapsed:"));
-    }
-
+  /** Append one code row whose text comes from the named side of the patch. */
+  const pushLine = (
+    kind: "context" | "deletion" | "addition",
+    side: "deletion" | "addition",
+    hunkIndex: number,
+    keySuffix: string,
+    oldLineNumber: number | undefined,
+    newLineNumber: number | undefined,
+    lineIndex: number,
+  ) => {
     rows.push({
-      type: "hunk-header",
-      key: `${file.id}:unified:header:${hunkIndex}`,
+      type: "unified-line",
+      key: `${file.id}:unified:${hunkIndex}:${kind}:${keySuffix}`,
       fileId: file.id,
       hunkIndex,
-      text: formatHunkHeader(hunk),
+      cell: makeUnifiedCell(
+        kind,
+        oldLineNumber,
+        newLineNumber,
+        file.metadata[`${side}Lines`][lineIndex],
+        highlighted?.[`${side}Lines`][lineIndex],
+        theme,
+        tabWidth,
+        kind === "context" ? undefined : file.lineMoveKinds?.[`${side}Lines`][lineIndex],
+        compactRunsForHighlightedLine(highlighted, side, lineIndex),
+      ),
     });
+  };
 
-    let deletionLineIndex = hunk.deletionLineIndex;
-    let additionLineIndex = hunk.additionLineIndex;
-    let deletionLineNumber = hunk.deletionStart;
-    let additionLineNumber = hunk.additionStart;
-
-    for (const content of hunk.hunkContent) {
-      if (content.type === "context") {
-        for (let offset = 0; offset < content.lines; offset += 1) {
-          rows.push({
-            type: "unified-line",
-            key: `${file.id}:unified:${hunkIndex}:context:${deletionLineIndex + offset}:${additionLineIndex + offset}`,
-            fileId: file.id,
-            hunkIndex,
-            cell: makeUnifiedCell(
-              "context",
-              deletionLineNumber + offset,
-              additionLineNumber + offset,
-              file.metadata.additionLines[additionLineIndex + offset],
-              additionLines[additionLineIndex + offset],
-              theme,
-              tabWidth,
-              undefined,
-              compactRunsForHighlightedLine(highlighted, "addition", additionLineIndex + offset),
-            ),
-          });
-        }
-
-        deletionLineIndex += content.lines;
-        additionLineIndex += content.lines;
-        deletionLineNumber += content.lines;
-        additionLineNumber += content.lines;
-        continue;
-      }
-
-      for (let offset = 0; offset < content.deletions; offset += 1) {
-        rows.push({
-          type: "unified-line",
-          key: `${file.id}:unified:${hunkIndex}:deletion:${deletionLineIndex + offset}`,
-          fileId: file.id,
-          hunkIndex,
-          cell: makeUnifiedCell(
-            "deletion",
-            deletionLineNumber + offset,
-            undefined,
-            file.metadata.deletionLines[deletionLineIndex + offset],
-            deletionLines[deletionLineIndex + offset],
-            theme,
-            tabWidth,
-            file.lineMoveKinds?.deletionLines[deletionLineIndex + offset],
-            compactRunsForHighlightedLine(highlighted, "deletion", deletionLineIndex + offset),
-          ),
-        });
-      }
-
-      for (let offset = 0; offset < content.additions; offset += 1) {
-        rows.push({
-          type: "unified-line",
-          key: `${file.id}:unified:${hunkIndex}:addition:${additionLineIndex + offset}`,
-          fileId: file.id,
-          hunkIndex,
-          cell: makeUnifiedCell(
-            "addition",
-            undefined,
-            additionLineNumber + offset,
-            file.metadata.additionLines[additionLineIndex + offset],
-            additionLines[additionLineIndex + offset],
-            theme,
-            tabWidth,
-            file.lineMoveKinds?.additionLines[additionLineIndex + offset],
-            compactRunsForHighlightedLine(highlighted, "addition", additionLineIndex + offset),
-          ),
-        });
-      }
-
-      deletionLineIndex += content.deletions;
-      additionLineIndex += content.additions;
-      deletionLineNumber += content.deletions;
-      additionLineNumber += content.additions;
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+    if (block.kind === "gap") {
+      rows.push(collapsedGapRow(file, block.gap, "unified:collapsed:"));
+      continue;
     }
-  }
 
-  const trailingGap = unifiedVisibleHunkIndexes ? undefined : reviewTrailingGap(file.metadata);
-  if (trailingGap) {
-    rows.push(collapsedGapRow(file, trailingGap, "unified:collapsed:"));
+    const { hunkIndex } = block;
+    if (block.kind === "hunk-header") {
+      rows.push({
+        type: "hunk-header",
+        key: `${file.id}:unified:header:${hunkIndex}`,
+        fileId: file.id,
+        hunkIndex,
+        text: formatHunkHeader(block.hunk),
+      });
+      continue;
+    }
+
+    const { deletionLineIndex, additionLineIndex, deletionLineNumber, additionLineNumber } = block;
+    if (block.kind === "context") {
+      for (let offset = 0; offset < block.additions; offset += 1) {
+        pushLine(
+          "context",
+          "addition",
+          hunkIndex,
+          `${deletionLineIndex + offset}:${additionLineIndex + offset}`,
+          deletionLineNumber + offset,
+          additionLineNumber + offset,
+          additionLineIndex + offset,
+        );
+      }
+      continue;
+    }
+
+    for (let offset = 0; offset < block.deletions; offset += 1) {
+      pushLine(
+        "deletion",
+        "deletion",
+        hunkIndex,
+        `${deletionLineIndex + offset}`,
+        deletionLineNumber + offset,
+        undefined,
+        deletionLineIndex + offset,
+      );
+    }
+
+    for (let offset = 0; offset < block.additions; offset += 1) {
+      pushLine(
+        "addition",
+        "addition",
+        hunkIndex,
+        `${additionLineIndex + offset}`,
+        undefined,
+        additionLineNumber + offset,
+        additionLineIndex + offset,
+      );
+    }
   }
 
   return rows;

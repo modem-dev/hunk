@@ -22,19 +22,21 @@ import {
   REVIEW_CANONICAL_FILE_CONTENT_TYPE,
   REVIEW_PATCH_CONTENT_TYPE,
   REVIEW_SOURCE_CONTENT_TYPE,
+  REVIEW_BYTES_CONTENT_TYPE,
   reviewResourceId,
-  type ReviewResourceDescriptorV1,
+  type ReviewResourceDescriptor,
 } from "../../core/review/resources";
-import type { ReviewDocumentV1, ReviewFileV1 } from "../../core/review/types";
+import type { ReviewDocument, ReviewFile, ReviewSide } from "../../core/review/types";
+import type { FileByteFetcher } from "../../core/changeset/fileSource";
 import type { DiffFile } from "../../core/changeset/model";
 
 export interface ReviewPublication {
   /** Serialized generation identity; every descriptor below repeats it. */
   generation: string;
-  document: ReviewDocumentV1;
+  document: ReviewDocument;
   /** Deterministic snapshot of the document, and the field list resources verify against. */
   manifest: ReviewContentManifest;
-  resources: readonly ReviewResourceDescriptorV1[];
+  resources: readonly ReviewResourceDescriptor[];
   /**
    * The renderer-model files this generation was projected from, in document order.
    *
@@ -43,6 +45,8 @@ export interface ReviewPublication {
    * resource read never walks the changeset to find its file.
    */
   readonly diffFilesByKey: ReadonlyMap<string, DiffFile>;
+  /** Exact inputs `document` was projected from, for `reviewPublicationDocumentFor`. */
+  readonly projectedFrom: { files: readonly DiffFile[]; sourceLabel: string };
 }
 
 /**
@@ -53,9 +57,20 @@ export interface ReviewPublication {
  * only when the file has expandable source behind it, and only for the side that fills its
  * gaps: offering the other side would advertise a read no gap in this file can use.
  */
-function fileResources(file: ReviewFileV1, generation: string): ReviewResourceDescriptorV1[] {
+/** The sides a file has bytes for: those its change kind has, less any its fetcher rules out. */
+function bytesSides(file: ReviewFile, fetcher: FileByteFetcher): ReviewSide[] {
+  const sides: ReviewSide[] =
+    file.changeKind === "new" ? ["new"] : file.changeKind === "deleted" ? ["old"] : ["old", "new"];
+  return sides.filter((side) => fetcher.sides?.includes(side) ?? true);
+}
+
+function fileResources(
+  file: ReviewFile,
+  generation: string,
+  byteFetcher: FileByteFetcher | undefined,
+): ReviewResourceDescriptor[] {
   const base = { generation, fileKey: file.key };
-  const resources: ReviewResourceDescriptorV1[] = [
+  const resources: ReviewResourceDescriptor[] = [
     {
       ...base,
       id: reviewResourceId({ kind: "canonical-file", fileKey: file.key }),
@@ -81,6 +96,17 @@ function fileResources(file: ReviewFileV1, generation: string): ReviewResourceDe
       sourceIdentity: file.sourceIdentity,
     });
   }
+  if (byteFetcher) {
+    for (const side of bytesSides(file, byteFetcher)) {
+      resources.push({
+        ...base,
+        id: reviewResourceId({ kind: "bytes", fileKey: file.key, side }),
+        kind: "bytes",
+        contentType: REVIEW_BYTES_CONTENT_TYPE,
+        side,
+      });
+    }
+  }
   return resources;
 }
 
@@ -102,14 +128,34 @@ export function buildReviewPublication({
     generation,
     document,
     manifest: buildReviewContentManifest(document),
-    resources: document.files.flatMap((file) => fileResources(file, generation)),
+    resources: document.files.flatMap((file, index) =>
+      fileResources(file, generation, files[index]?.byteFetcher),
+    ),
     diffFilesByKey: new Map(
       document.files.flatMap((file, index) => {
         const diffFile = files[index];
         return diffFile ? [[file.key, diffFile] as const] : [];
       }),
     ),
+    projectedFrom: { files, sourceLabel: sourceLabel ?? "" },
   };
+}
+
+/**
+ * Return this generation's document when it is the projection of exactly these files.
+ *
+ * Projecting copies and hashes every line of the changeset, so a surface about to render the files
+ * that were just published takes that document instead of building an equal one.
+ */
+export function reviewPublicationDocumentFor(
+  publication: ReviewPublication,
+  files: readonly DiffFile[],
+  sourceLabel: string,
+): ReviewDocument | undefined {
+  const { projectedFrom } = publication;
+  return projectedFrom.files === files && projectedFrom.sourceLabel === sourceLabel
+    ? publication.document
+    : undefined;
 }
 
 /** Look one file up by the key it is addressed by in this generation. */

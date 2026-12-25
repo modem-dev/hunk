@@ -1,8 +1,11 @@
+import { realpath } from "node:fs/promises";
 import {
   DEFAULT_SOURCE_BYTES_MAX_BYTES,
   DEFAULT_SOURCE_TEXT_MAX_BYTES,
   readFileBytesWithLimit,
   readFileTextWithLimit,
+  readWorktreeEntryBytesWithLimit,
+  readWorktreeEntryTextWithLimit,
 } from "@hunk/vcs/source";
 
 export { DEFAULT_SOURCE_BYTES_MAX_BYTES, DEFAULT_SOURCE_TEXT_MAX_BYTES } from "@hunk/vcs/source";
@@ -16,7 +19,26 @@ export { DEFAULT_SOURCE_BYTES_MAX_BYTES, DEFAULT_SOURCE_TEXT_MAX_BYTES } from "@
  * provider-neutral fetcher contracts and filesystem reads.
  */
 
-export type FileSourceSpec = { kind: "none" } | { kind: "fs"; absolutePath: string };
+/**
+ * Where one side's full source lives.
+ *
+ * `fs` reads a path the user named directly and follows symlinks, as the file-pair diff did.
+ * `worktree` reads an entry inside a VCS checkout with blob semantics: a symlink yields its link
+ * target text and is never dereferenced, so a link cannot expose a file outside the checkout.
+ */
+export type FileSourceSpec =
+  | { kind: "none" }
+  | { kind: "fs"; absolutePath: string }
+  | {
+      kind: "worktree";
+      repoRoot: string;
+      path: string;
+      /**
+       * `repoRoot` is already resolved and must stay so: the read yields nothing once a link
+       * replaced any part of it. A checkout's root leaves this out, since it may sit under one.
+       */
+      fixedRoot?: boolean;
+    };
 
 export type FileSourceSide = "old" | "new";
 
@@ -40,6 +62,8 @@ export interface FileSourceFetcher {
  * highlighting) treat images as readable documents.
  */
 export interface FileByteFetcher {
+  /** The sides that have bytes at all; absent leaves that to the file's change kind. */
+  readonly sides?: readonly FileSourceSide[];
   /**
    * Returns the side's exact bytes, or `null` when the side is unreachable or over the byte
    * ceiling. Built-in fetchers resolve `null` instead of rejecting.
@@ -64,11 +88,28 @@ interface ResolvedSpecs {
   new: FileSourceSpec;
 }
 
+/** Return whether a spec's fixed root still leads where it did; true for a spec without one. */
+async function rootStayed(spec: FileSourceSpec) {
+  if (spec.kind !== "worktree" || !spec.fixedRoot) return true;
+  return (await realpath(spec.repoRoot).catch(() => undefined)) === spec.repoRoot;
+}
+
+/** Read one spec between two checks of its root, or resolve null when the root moved. */
+async function readUnderFixedRoot<T>(spec: FileSourceSpec, read: () => Promise<T>) {
+  if (!(await rootStayed(spec))) return null;
+  const result = await read();
+  return (await rootStayed(spec)) ? result : null;
+}
+
+/** Read one present side as text, raising when it exceeds the expanded-context ceiling. */
 async function readFsSpec(
-  spec: Extract<FileSourceSpec, { kind: "fs" }>,
+  spec: Exclude<FileSourceSpec, { kind: "none" }>,
   maxSourceBytes: number,
 ): Promise<string | null> {
-  const result = await readFileTextWithLimit(spec.absolutePath, maxSourceBytes);
+  const result =
+    spec.kind === "worktree"
+      ? await readWorktreeEntryTextWithLimit(spec.repoRoot, spec.path, maxSourceBytes)
+      : await readFileTextWithLimit(spec.absolutePath, maxSourceBytes);
   if (typeof result === "object" && result !== null) {
     throw new SourceTextTooLargeError(result.maxBytes);
   }
@@ -84,7 +125,7 @@ export async function readFileSourceSpec(
     return null;
   }
 
-  return readFsSpec(spec, maxSourceBytes);
+  return readUnderFixedRoot(spec, () => readFsSpec(spec, maxSourceBytes));
 }
 
 /** Build a per-file source fetcher that caches each side's resolved text. */
@@ -113,7 +154,11 @@ async function readFileSourceSpecBytes(spec: FileSourceSpec, maxBytes: number) {
     return null;
   }
 
-  const result = await readFileBytesWithLimit(spec.absolutePath, maxBytes);
+  const result = await readUnderFixedRoot(spec, () =>
+    spec.kind === "worktree"
+      ? readWorktreeEntryBytesWithLimit(spec.repoRoot, spec.path, maxBytes)
+      : readFileBytesWithLimit(spec.absolutePath, maxBytes),
+  );
   return result instanceof Uint8Array ? result : null;
 }
 
@@ -125,6 +170,7 @@ export function createFileByteFetcher(
   const cache = new Map<FileSourceSide, Promise<Uint8Array | null>>();
 
   return {
+    sides: (["old", "new"] as const).filter((side) => specs[side].kind !== "none"),
     getBytes(side) {
       let read = cache.get(side);
       if (!read) {

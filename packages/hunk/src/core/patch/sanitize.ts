@@ -11,11 +11,16 @@
  */
 import { sanitizeGitPatch, type SanitizedGitPatch } from "./gitFormat";
 import { stripGitLogMetadata } from "./gitLog";
+import { restoreBlankContextLines } from "./hunk";
 
 export { escapeUntrackedPatchPath } from "../../lib/patchPath";
 
 /** Remove terminal escape sequences so Git-colored pager input still parses as plain patch text. */
 export function stripTerminalControl(text: string) {
+  if (!text.includes("\x1b")) {
+    return text;
+  }
+
   return (
     text
       // DCS and OSC sequences terminate on the same line: letting them span
@@ -30,9 +35,12 @@ export function stripTerminalControl(text: string) {
 
 /** Sanitize patch text and retain exact decoded Git paths beside parser-safe headers. */
 export function sanitizePatch(patchText: string): SanitizedGitPatch {
-  return sanitizeGitPatch(
+  const sanitized = sanitizeGitPatch(
     stripGitLogMetadata(stripTerminalControl(patchText.replaceAll("\r\n", "\n"))),
   );
+
+  // Runs last because combined diffs only have countable `@@` hunks once they are rewritten.
+  return { ...sanitized, text: restoreBlankContextLines(sanitized.text) };
 }
 
 /** Sanitize patch text into the parser-friendly form used by text-only callers. */

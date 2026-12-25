@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_REVIEW_NOTE_BYTES, reviewNoteByteLength, reviewNoteWithinSizeLimit } from "./noteSize";
-import type { ReviewNoteV1 } from "./types";
+import {
+  MAX_REVIEW_NOTE_BYTES,
+  reviewNoteByteLength,
+  reviewNoteCapacityIssue,
+  reviewNoteWithinSizeLimit,
+} from "./noteSize";
+import type { ReviewNote } from "./types";
 
-const base: ReviewNoteV1 = {
+const base: ReviewNote = {
   id: "note:1",
   source: "user",
   fileKey: "file:abc",
@@ -19,10 +24,8 @@ describe("review note size", () => {
   });
 
   test("does not depend on the order the note's fields were assembled in", () => {
-    const forward: ReviewNoteV1 = { ...base, summary: "s", rationale: "r" };
-    const reversed = Object.fromEntries(
-      Object.entries(forward).reverse(),
-    ) as unknown as ReviewNoteV1;
+    const forward: ReviewNote = { ...base, summary: "s", rationale: "r" };
+    const reversed = Object.fromEntries(Object.entries(forward).reverse()) as unknown as ReviewNote;
     expect(reviewNoteByteLength(reversed)).toBe(reviewNoteByteLength(forward));
   });
 
@@ -40,5 +43,30 @@ describe("review note size", () => {
     const summary = "🧪".repeat(MAX_REVIEW_NOTE_BYTES / 4);
     expect(summary.length).toBeLessThan(MAX_REVIEW_NOTE_BYTES);
     expect(reviewNoteWithinSizeLimit({ ...base, summary })).toBe(false);
+  });
+
+  // Intent: a review checks its capacity on every added note. Measuring all the stored notes
+  // again each time made filling a review quadratic.
+  test("measures a stored note once however many notes follow it", () => {
+    let measured = 0;
+    const stored = {
+      note: {
+        ...base,
+        toJSON() {
+          measured += 1;
+          return base;
+        },
+      },
+    };
+    const added = { ...base, id: "added" };
+
+    for (let count = 0; count < 5; count += 1) {
+      const liveNotes = [stored, ...Array.from({ length: count }, () => ({ note: added }))];
+      expect(
+        reviewNoteCapacityIssue({ liveNotes, userNotes: [] }, { add: [added] }),
+      ).toBeUndefined();
+    }
+
+    expect(measured).toBe(1);
   });
 });

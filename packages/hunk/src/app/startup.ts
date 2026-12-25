@@ -4,6 +4,7 @@ import type { loadStartupExtensions } from "../extensions/startup";
 import { resolveConfiguredCliInput } from "../core/run/config";
 import { HunkUserError } from "../core/run/errors";
 import type { loadAppBootstrap } from "../core/changeset/loaders";
+import { negotiateDiffLineMetadataVersion } from "../core/process/diffLineMetadata";
 import { looksLikePatchInput } from "../core/process/pager";
 import { sanitizeTerminalText } from "../lib/terminalText";
 import { detectTerminalColors, themeModeForTerminalColors } from "../core/theme/detection";
@@ -85,12 +86,16 @@ export type StartupPlan =
       kind: "passthrough";
       text: string;
       preserveColor: boolean;
+      /** Write the OSC 1717 handshake first; the host negotiated diff line metadata. */
+      diffLineMetadata?: boolean;
     }
   | {
       kind: "static-diff-pager";
       text: string;
       options: CliInput["options"];
       customThemes?: AppBootstrap["customThemes"];
+      /** Tag rendered rows with OSC 1717 records; the host negotiated diff line metadata. */
+      diffLineMetadata?: boolean;
     }
   | {
       kind: "static-diff";
@@ -120,12 +125,28 @@ export type StartupPlan =
       exitCode: number;
     }
   | {
+      /** A review with no terminal UI, served to a browser (`--web`). */
+      kind: "web";
+      bootstrap: AppBootstrap;
+      cliInput: CliInput;
+    }
+  | {
       kind: "app";
       bootstrap: AppBootstrap;
       cliInput: CliInput;
       controllingTerminal: ControllingTerminal | null;
       initialization: InteractiveSessionInitialization;
+      /** Present when `hunk resume` reopened a saved session instead of a typed review command. */
+      resumed?: ResumedSessionLaunch;
     };
+
+/** What `hunk resume <session-id>` loaded for the review it reopens. */
+export interface ResumedSessionLaunch {
+  sessionId: string;
+  /** Who last saved the session; while that process lives, it still owns the session id. */
+  owner: import("./session/resumeState").ResumeOwner;
+  review?: import("./review/reviewResumeState").ReviewResumeState;
+}
 
 function isCapturedPagerHost(env: NodeJS.ProcessEnv) {
   return (
@@ -144,6 +165,7 @@ export interface StartupDeps {
   resolveConfiguredCliInputImpl?: typeof resolveConfiguredCliInput;
   loadAppBootstrapImpl?: typeof loadAppBootstrap;
   loadStartupExtensionsImpl?: typeof loadStartupExtensions;
+  readResumeStateImpl?: typeof import("./session/resumeState").readResumeState;
   usesPipedPatchInputImpl?: typeof usesPipedPatchInput;
   openControllingTerminalImpl?: typeof openControllingTerminal;
   detectTerminalColorsImpl?: typeof detectTerminalColors;
@@ -227,10 +249,50 @@ export async function prepareStartupPlan(
   const env = deps.env ?? process.env;
   const bunVersion = deps.bunVersion ?? Bun.version;
   const loadBaseVcsCatalog = createBundledVcsCatalogLoader();
-  const startupCwd = deps.cwd ?? process.cwd();
+  let startupCwd = deps.cwd ?? process.cwd();
   deps.signal?.throwIfAborted();
 
   let parsedCliInput = await parseCliImpl(argv);
+  let resumed: ResumedSessionLaunch | undefined;
+
+  // A terminal restarting Hunk runs `hunk resume <session-id>`. The rest of startup sees the
+  // review input that session saved, launched from the directory it was first launched in, so
+  // config discovery, VCS detection, and relative paths resolve as they did then.
+  if (parsedCliInput.kind === "resume") {
+    const { sessionId } = parsedCliInput;
+    const { isResumeSessionId, readResumeState } = await import("./session/resumeState");
+    if (!isResumeSessionId(sessionId)) {
+      throw new HunkUserError("`hunk resume` expects the session id of a saved review.", [
+        "A terminal runs this command to bring a review back after it restarts.",
+      ]);
+    }
+
+    const saved = (deps.readResumeStateImpl ?? readResumeState)(sessionId, env);
+    if (!saved) {
+      throw new HunkUserError(`No saved review matches session ${sessionId}.`, [
+        "Its state is removed when the review is quit, and after 30 days without use.",
+        "Start a new review with `hunk diff` or `hunk show`.",
+      ]);
+    }
+
+    if (!deps.cwd) {
+      try {
+        process.chdir(saved.cwd);
+      } catch {
+        throw new HunkUserError(
+          `The directory of saved review ${sessionId} is no longer available.`,
+          [sanitizeTerminalText(saved.cwd)],
+        );
+      }
+    }
+    startupCwd = saved.cwd;
+    parsedCliInput = saved.input;
+    resumed = {
+      sessionId,
+      owner: { pid: saved.pid, savedAt: saved.savedAt },
+      ...(saved.review ? { review: saved.review } : {}),
+    };
+  }
   let controllingTerminal: ControllingTerminal | null = null;
   let preloadedExtensions: import("../extensions/types").ExtensionLoadResult | undefined =
     deps.borrowedExtensionLoad;
@@ -376,6 +438,11 @@ export async function prepareStartupPlan(
           "Extension CLI commands may delegate only to built-in Hunk commands.",
         );
       }
+      // A saved session is reopened only by the terminal that holds its record, never by an
+      // extension naming an id.
+      if (delegated.kind === "resume") {
+        throw new HunkUserError("Extension CLI commands cannot delegate to `hunk resume`.");
+      }
       if (execution.result.review && delegated.kind !== "patch") {
         throw new HunkUserError(
           "Extension review metadata may be attached only to a delegated patch command.",
@@ -390,8 +457,16 @@ export async function prepareStartupPlan(
     }
   }
 
-  if (parsedCliInput.kind === "extension-cli") {
+  if (parsedCliInput.kind === "extension-cli" || parsedCliInput.kind === "resume") {
     throw new Error("Unreachable extension CLI delegation state.");
+  }
+
+  if (parsedCliInput.kind === "open" && parsedCliInput.options.web) {
+    const openInput = parsedCliInput;
+    parsedCliInput = await whileStartupOwnsExtensions(async () => {
+      const { resolveOpenWebInput } = await import("./openWebInput");
+      return await resolveOpenWebInput(openInput, startupCwd);
+    });
   }
 
   if (parsedCliInput.kind === "open") {
@@ -541,6 +616,10 @@ export async function prepareStartupPlan(
     const stdinText = await whileStartupOwnsExtensions(readStdinText);
     const pagerOptions = parsedCliInput.options;
     const capturedPagerHost = isCapturedPagerHost(env);
+    // A host that negotiates diff line metadata renders Hunk's output in its own panel, so it
+    // always gets static output, and the handshake even for input with nothing to tag: LazyGit
+    // probes support by running the pager on empty stdin with its stdout captured.
+    const diffLineMetadata = negotiateDiffLineMetadataVersion(env) !== null;
     const staticPagerPlan = async () => {
       const staticPatchInput: CliInput = {
         kind: "patch",
@@ -561,6 +640,7 @@ export async function prepareStartupPlan(
         kind: "static-diff-pager" as const,
         text: stdinText,
         options: configuredStatic.input.options,
+        ...(diffLineMetadata ? { diffLineMetadata } : {}),
       };
 
       // Extensions never load on the static pager path, so config themes are the whole set here.
@@ -574,12 +654,13 @@ export async function prepareStartupPlan(
     const passthroughPlan = {
       kind: "passthrough" as const,
       text: stdinText,
-      preserveColor: capturedPagerHost,
+      preserveColor: capturedPagerHost || diffLineMetadata,
+      ...(diffLineMetadata ? { diffLineMetadata } : {}),
     };
 
     if (!looksLikePatchInputImpl(stdinText)) {
       // Dumb-terminal and captured pager hosts cannot safely own an interactive text pager.
-      if (env.TERM === "dumb") {
+      if (env.TERM === "dumb" || diffLineMetadata) {
         return await finishHeadlessPlan(passthroughPlan);
       }
 
@@ -587,6 +668,10 @@ export async function prepareStartupPlan(
         kind: "plain-text-pager",
         text: stdinText,
       });
+    }
+
+    if (diffLineMetadata) {
+      return await finishHeadlessPlan(await staticPagerPlan());
     }
 
     if (!stdoutIsTTY) {
@@ -634,10 +719,16 @@ export async function prepareStartupPlan(
   );
   // Reassigned once below if an extension VCS backend claims this checkout.
   let cliInput = configured.input;
+  // A web review owns no terminal: it needs no TTY, opens no controlling terminal, and never
+  // probes terminal colors.
+  const headlessWeb = cliInput.options.web === true;
+  // `--web` implies `--watch` for a reopenable input inside config resolution, so an explicit
+  // `--no-watch` or config `watch = false` still wins; only an explicit `--watch` on an input that
+  // cannot be reopened is an error, below.
 
   if (cliInput.options.watch) {
     await whileStartupOwnsExtensions(() => {
-      if (!stdoutIsTTY) {
+      if (!stdoutIsTTY && !headlessWeb) {
         throw new HunkUserError("`--watch` requires an interactive output terminal.", [
           "Remove `--watch` when redirecting or piping Hunk's output.",
         ]);
@@ -657,14 +748,19 @@ export async function prepareStartupPlan(
   // Any app session launched with piped stdin still needs a real terminal input stream for
   // keyboard, mouse, and terminal query responses. Auto-theme happened to open this path during
   // probing; make it unconditional so concrete themes behave the same way.
-  if (!controllingTerminal && !stdinIsTTY && stdoutIsTTY) {
+  if (!headlessWeb && !controllingTerminal && !stdinIsTTY && stdoutIsTTY) {
     controllingTerminal = openControllingTerminalImpl();
   }
 
   // Embedded reviews inherit their owner's detected mode so bootstrap never queries a terminal
   // whose input and renderer are already exclusively owned.
   let initialThemeMode: AppBootstrap["initialThemeMode"] = deps.terminalThemeMode;
-  if (!initialThemeMode && themeFollowsTerminal(cliInput.options.theme) && stdoutIsTTY) {
+  if (
+    !headlessWeb &&
+    !initialThemeMode &&
+    themeFollowsTerminal(cliInput.options.theme) &&
+    stdoutIsTTY
+  ) {
     const themeInput = controllingTerminal?.stdin ?? (stdinIsTTY ? process.stdin : null);
     if (themeInput) {
       const terminalColors = await whileStartupOwnsExtensions(() =>
@@ -779,6 +875,12 @@ export async function prepareStartupPlan(
       : configured.startupNotices,
     extensionResult,
   );
+  if (headlessWeb) {
+    // The headless runner now owns the registry and performs its one eventual shutdown.
+    preloadedExtensions = undefined;
+    return { kind: "web", bootstrap, cliInput };
+  }
+
   controllingTerminal ??=
     stdoutIsTTY && usesPipedPatchInputImpl(cliInput) ? openControllingTerminalImpl() : null;
 
@@ -797,5 +899,6 @@ export async function prepareStartupPlan(
     cliInput,
     controllingTerminal,
     initialization,
+    ...(resumed ? { resumed } : {}),
   };
 }

@@ -445,7 +445,7 @@ then copies and freezes the accepted value. `provider` and change-request `id` a
 `patch` cannot carry review metadata. An ordinary `hunk patch` has no descriptor.
 
 The descriptor describes the review source rather than its diff contents: it stays on the app
-bootstrap and does not enter changeset transforms or `ReviewDocumentV1`. Refreshing the same
+bootstrap and does not enter changeset transforms or `ReviewDocument`. Refreshing the same
 file-backed patch preserves it, including watch and manual refresh; an explicit reload to a
 different patch path or input kind clears it. Opening a commit from interactive `hunk log` attaches
 a commit descriptor from the selected provider history row and preserves it while refreshing that
@@ -461,6 +461,12 @@ reject after the handler settles. SIGINT and SIGTERM abort
 `ctx.signal`; handlers should stop promptly. Extensions are not sandboxed, so
 direct process stream access cannot be enforced by these capabilities and must
 be avoided.
+
+A delegated command parses its argv exactly as if the user had typed it, so the
+handler decides which of its own arguments reach the review. Forward `--web`,
+`--no-open`, and `--no-watch` to let a delegated review run in the browser the
+way `hunk gh pr 123 --web` does; Hunk applies their usual rules, including the
+`--no-open` without `--web` refusal, to the delegated argv.
 
 Bare `hunk --help` remains static and does not load extensions. The extension
 owns `hunk <name> --help` and receives `--help` unchanged.
@@ -2107,7 +2113,9 @@ owned scopes automatically. It contains the opaque producer `generation`, the st
 file in authoritative review/sidebar order, and every saved live or reviewer
 note. Files carry their stable `fileKey`, transient `runtimeId`, content identity,
 paths, stats, and flags; notes carry their complete resolved old/new anchor,
-optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status.
+optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status. A reload
+moves the anchor of a note whose lines only shifted; a note it cannot follow becomes `stale`
+at its last anchor.
 
 This is the command-time source for exporters, publishers, and audit tools. Drafts
 are excluded because they are not saved. Static sidecar annotations that never
@@ -2495,8 +2503,10 @@ export default function (hunk: HunkExtensionAPI) {
 }
 ```
 
-Bus payloads are shallow-frozen copies when they are objects. Keep nested data
-immutable if multiple extensions will read it.
+Bus payloads are shallow-frozen copies when they are arrays or plain objects.
+Other objects, such as a `Map`, a `Date`, or a class instance, reach listeners as
+the value you emitted. Keep those and nested data immutable if multiple
+extensions will read them.
 
 ### `ctx.review.requestReload()` in event handlers
 

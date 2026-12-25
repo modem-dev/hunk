@@ -28,6 +28,144 @@ const poisonFile = [
 ].join("\n");
 
 describe("changesetFromPatch", () => {
+  test("reads unquoted noprefix and mnemonic renames with spaces from rename metadata", () => {
+    for (const [srcPrefix, dstPrefix, to] of [
+      ["", "", "new name.txt"],
+      ["c/", "w/", "new name.txt"],
+      ["", "", "new name.txt "],
+      ["c/", "i/", "new name.txt "],
+    ]) {
+      const changeset = changesetFromPatch(
+        [
+          `diff --git ${srcPrefix}old.txt ${dstPrefix}${to}`,
+          "similarity index 100%",
+          "rename from old.txt",
+          `rename to ${to}`,
+          "",
+        ].join("\n"),
+        "title",
+        "label",
+        null,
+      );
+      expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+        [to, "old.txt"],
+      ]);
+      expect(changeset.files[0]?.metadata.type).toBe("rename-pure");
+    }
+  });
+
+  test.each([
+    [
+      "rename",
+      "rename-changed",
+      ["--- a/old name.ts", "+++ b/new name.ts", "@@ -1 +1 @@", "-a", "+b"],
+    ],
+    ["rename", "rename-pure", []],
+    ["copy", "rename-pure", []],
+    ["rename", "rename-changed", ["Binary files a/old name.ts and b/new name.ts differ"]],
+  ] as const)("reads a %s without a similarity index as %s", (verb, type, body) => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/old name.ts b/new name.ts",
+        `${verb} from old name.ts`,
+        `${verb} to new name.ts`,
+        ...(body.length > 0 ? ["index 1111111..2222222 100644"] : []),
+        ...body,
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    expect(changeset.files).toHaveLength(1);
+    expect(changeset.files[0]).toMatchObject({
+      path: "new name.ts",
+      previousPath: "old name.ts",
+      metadata: { type },
+    });
+  });
+
+  test("reads blank context lines written without their leading space", () => {
+    // Git writes these under diff.suppressBlankEmpty, and whitespace-trimming tools do too.
+    const suppressed = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,6 +1,6 @@",
+      " one",
+      "",
+      "-two",
+      "+TWO",
+      "",
+      " three",
+      "",
+      "diff --git a/b.txt b/b.txt",
+      "--- a/b.txt",
+      "+++ b/b.txt",
+      "@@ -1,2 +1,2 @@",
+      "-x",
+      "+y",
+      "",
+      "",
+    ].join("\n");
+    const files = changesetFromPatch(suppressed, "title", "label", null).files;
+
+    expect(files.map((file) => [file.path, file.stats])).toEqual([
+      ["a.txt", { additions: 1, deletions: 1 }],
+      ["b.txt", { additions: 1, deletions: 1 }],
+    ]);
+    expect(files[0]?.metadata.additionLines).toEqual([
+      "one\n",
+      "\n",
+      "TWO\n",
+      "\n",
+      "three\n",
+      "\n",
+    ]);
+  });
+
+  test("keeps moved lines aligned after a suppressed blank context line", () => {
+    const patch = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,2 +1,3 @@",
+      " one",
+      "",
+      "\x1b[1;36m+moved\x1b[m",
+      "",
+    ].join("\n");
+    const file = changesetFromPatch(patch, "title", "label", null).files[0];
+
+    expect(file?.metadata.additionLines[2]).toBe("moved\n");
+    expect(file?.lineMoveKinds?.additionLines[2]).toBe("moved");
+  });
+
+  test("leaves the blank lines between plain patches and commits out of hunks", () => {
+    const commit = (name: string) =>
+      [
+        "commit abcdef1234567890",
+        "Author: A <a@example.com>",
+        "",
+        "    Message",
+        "",
+        goodFile.replaceAll("notes.txt", name),
+        "",
+      ].join("\n");
+    const files = changesetFromPatch(
+      commit("one.txt") + commit("two.txt"),
+      "title",
+      "label",
+      null,
+    ).files;
+
+    expect(files.map((file) => [file.path, file.metadata.additionLines])).toEqual([
+      ["one.txt", ["hello\n", "world\n"]],
+      ["two.txt", ["hello\n", "world\n"]],
+    ]);
+  });
+
   test("parses a clean multi-file patch unchanged", () => {
     const changeset = changesetFromPatch(
       `${goodFile}${goodFile.replaceAll("notes.txt", "other.txt")}`,
@@ -38,6 +176,99 @@ describe("changesetFromPatch", () => {
     expect(changeset.files.length).toBe(2);
     expect(changeset.files[0]?.path).toBe("notes.txt");
     expect(changeset.files[1]?.path).toBe("other.txt");
+  });
+
+  test("gives each plain unified file its own patch when hunk lines look like headers", () => {
+    // A removed `-- x` line beside an added `++ y` line renders as `--- x` / `+++ y`.
+    const changeset = changesetFromPatch(
+      [
+        "--- a/schema.sql",
+        "+++ b/schema.sql",
+        "@@ -1,3 +1,3 @@",
+        " select 1;",
+        "--- old comment",
+        "+++ new comment",
+        " select 2;",
+        "--- a/notes.txt",
+        "+++ b/notes.txt",
+        "@@ -1 +1 @@",
+        "-hello",
+        "+world",
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    expect(changeset.files).toHaveLength(2);
+    expect(changeset.files[0]?.patch).toContain("+++ new comment\n select 2;\n");
+    expect(changeset.files[1]?.patch).toBe(
+      "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-hello\n+world\n",
+    );
+  });
+
+  test("does not rename a file from the next commit message in a format-patch series", () => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/evil.sh b/evil.sh",
+        "old mode 100644",
+        "new mode 100755",
+        "-- ",
+        "2.43.0",
+        "",
+        "From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001",
+        "Subject: [PATCH 2/2] Update docs",
+        "",
+        "rename from evil.sh",
+        "rename to README.md",
+        "---",
+        "diff --git a/docs.md b/docs.md",
+        "index 1111111..2222222 100644",
+        "--- a/docs.md",
+        "+++ b/docs.md",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+      ["evil.sh", undefined],
+      ["docs.md", undefined],
+    ]);
+  });
+
+  test("keeps the next plain unified file when a hunk header over-promises its counts", () => {
+    const changeset = changesetFromPatch(
+      [
+        "--- a/alpha.txt",
+        "+++ b/alpha.txt",
+        "@@ -1,5 +1,5 @@",
+        "-left",
+        "+right",
+        "--- a/beta.txt",
+        "+++ b/beta.txt",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    // The over-promising alpha.txt hunk stays unparseable; beta.txt keeps its own patch.
+    expect(changeset.files).toHaveLength(2);
+    const beta = changeset.files[1];
+    expect(beta?.path).toEndWith("beta.txt");
+    expect(beta?.patch).toBe("--- a/beta.txt\n+++ b/beta.txt\n@@ -1 +1 @@\n-old\n+new\n");
+    expect(beta?.stats).toEqual({ additions: 1, deletions: 1 });
   });
 
   test("keeps good files when one file chunk is unparseable", () => {

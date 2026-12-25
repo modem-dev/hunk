@@ -54,6 +54,27 @@ function buildBaseRows(
     : buildUnifiedRows(file, highlightedDiff ?? null, theme, tabWidth, visibleHunkIndexes);
 }
 
+/**
+ * Resolve which hunks actually restrict one file's rows, or undefined for the whole file.
+ *
+ * A scope that keeps every hunk of the file must render it exactly as an unscoped review would
+ * (#1235): restricting the row build is what suppresses the unchanged-lines gap rows, because
+ * gap emission is tied to scoping. Dropping such a scope preserves `z`, gap clicks and
+ * expanded-lines addressing when it shows a whole file.
+ */
+export function bindingHunkScope(
+  file: DiffFile,
+  visibleHunkIndexes: ReadonlySet<number> | undefined,
+) {
+  const scopeBindsEveryHunk =
+    visibleHunkIndexes !== undefined &&
+    visibleHunkIndexes.size > 0 &&
+    file.metadata.hunks.length > 0 &&
+    file.metadata.hunks.every((_, hunkIndex) => visibleHunkIndexes.has(hunkIndex));
+
+  return scopeBindsEveryHunk ? undefined : visibleHunkIndexes;
+}
+
 /** Build the shared file-level diff plan consumed by rendering and geometry measurement. */
 export function buildDiffSectionRowPlan({
   expandedKeys = EMPTY_EXPANDED_GAP_KEYS,
@@ -76,18 +97,7 @@ export function buildDiffSectionRowPlan({
     };
   }
 
-  // A scope that keeps every hunk of the file must render it exactly as an
-  // unscoped review would (#1235): restricting the row build is what suppresses
-  // the unchanged-lines gap rows, because buildSplitRows/buildUnifiedRows tie
-  // gap emission to scoping. Keeping the gap rows here preserves `z`, gap
-  // clicks and expanded-lines addressing when a scope shows a whole file.
-  const scopeBindsEveryHunk =
-    visibleHunkIndexes !== undefined &&
-    visibleHunkIndexes.size > 0 &&
-    file.metadata.hunks.length > 0 &&
-    file.metadata.hunks.every((_, hunkIndex) => visibleHunkIndexes.has(hunkIndex));
-  const scopedHunkIndexes = scopeBindsEveryHunk ? undefined : visibleHunkIndexes;
-
+  const scopedHunkIndexes = bindingHunkScope(file, visibleHunkIndexes);
   const baseRows = buildBaseRows(file, layout, highlightedDiff, theme, tabWidth, scopedHunkIndexes);
   const rows = expandCollapsedRows(baseRows, {
     layout,

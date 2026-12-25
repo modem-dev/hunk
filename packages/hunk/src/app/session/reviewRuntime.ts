@@ -1,8 +1,9 @@
 import { createNativeSessionBrokerLifecycleClock } from "@hunk/session-broker";
 import type { AppBootstrap } from "../../core/bootstrap";
+import { resolveCanonicalPath } from "../../core/run/paths";
 import { SessionBrokerClient } from "../../session/broker/brokerClient";
 import { reportHunkSessionBrokerLifecycleDefect } from "../../session/broker/lifecycleDefect";
-import { ReviewProducer } from "../review/producer";
+import { ReviewProducer, type ReviewProducerSurface } from "../review/producer";
 import { createInitialSessionSnapshot, createSessionRegistration } from "./registration";
 
 export interface ReviewSessionRuntime {
@@ -15,15 +16,21 @@ export interface ReviewSessionRuntime {
 export function createReviewSessionRuntime(
   bootstrap: AppBootstrap,
   cwd = process.cwd(),
+  options: {
+    surface?: ReviewProducerSurface;
+    /** Register under this session id instead of a new one, for a session a terminal resumed. */
+    sessionId?: string;
+  } = {},
 ): ReviewSessionRuntime {
-  const reviewProducer = new ReviewProducer({
-    files: bootstrap.changeset.files,
-    sourceLabel: bootstrap.changeset.sourceLabel,
-  });
+  const reviewProducer = new ReviewProducer(
+    { files: bootstrap.changeset.files, sourceLabel: bootstrap.changeset.sourceLabel },
+    { surface: options.surface ?? "terminal" },
+  );
   const publication = reviewProducer.getPublication();
   const lifecycleClock = createNativeSessionBrokerLifecycleClock();
   const hostClient = new SessionBrokerClient(
-    createSessionRegistration(bootstrap, publication, cwd),
+    // `--session-path` selectors are canonical too, so both ends name one directory one way.
+    createSessionRegistration(bootstrap, publication, resolveCanonicalPath(cwd), options.sessionId),
     createInitialSessionSnapshot(bootstrap, publication),
     { lifecycleClock, onDefect: reportHunkSessionBrokerLifecycleDefect },
   );

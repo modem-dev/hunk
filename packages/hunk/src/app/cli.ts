@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
+import { HunkUserError } from "../core/run/errors";
 import {
   CURSOR_LINE_VALUES,
   isLayoutModeInput,
@@ -113,6 +114,26 @@ export interface CliReferenceCommand {
   readonly watch?: boolean;
 }
 
+/** The extension flags of every command that loads user extensions for a review. */
+const EXTENSION_OPTIONS = [
+  {
+    flag: "--extension <path>",
+    description: "load an extension entry file or directory (repeatable)",
+    parse: "collect",
+  },
+  { flag: "--no-extensions", description: "disable user extensions for this run" },
+  {
+    flag: "--disable-extension <id>",
+    description: "disable one bundled or user extension for this run (repeatable)",
+    parse: "collect",
+  },
+  {
+    flag: "--enable-extension <id>",
+    description: "re-enable one extension for this run (repeatable)",
+    parse: "collect",
+  },
+] as const satisfies readonly CliReferenceOption[];
+
 /** Review flags registered on every full-screen review command. */
 export const COMMON_REVIEW_OPTIONS = [
   {
@@ -179,22 +200,7 @@ export const COMMON_REVIEW_OPTIONS = [
   { flag: "--no-agent-notes", description: "hide agent notes by default" },
   { flag: "--transparent-bg", description: "let terminal background show through Hunk surfaces" },
   { flag: "--no-transparent-bg", description: "paint Hunk surfaces with the active theme" },
-  {
-    flag: "--extension <path>",
-    description: "load an extension entry file or directory (repeatable)",
-    parse: "collect",
-  },
-  { flag: "--no-extensions", description: "disable user extensions for this run" },
-  {
-    flag: "--disable-extension <id>",
-    description: "disable one bundled or user extension for this run (repeatable)",
-    parse: "collect",
-  },
-  {
-    flag: "--enable-extension <id>",
-    description: "re-enable one extension for this run (repeatable)",
-    parse: "collect",
-  },
+  ...EXTENSION_OPTIONS,
 ] as const satisfies readonly CliReferenceOption[];
 
 /** Auto-refresh flag shared by review commands whose inputs can be reopened. */
@@ -202,6 +208,30 @@ export const WATCH_OPTION = {
   flag: "--watch",
   description: "auto-reload when the current diff input changes",
 } as const satisfies CliReferenceOption;
+
+/**
+ * The browser review flags on every review command whose input can be reopened.
+ *
+ * `--web` serves the review headless and opens it in the default browser; it implies
+ * `--watch` whenever the input can be reopened, unless config sets `watch = false`. `--no-watch`
+ * turns watching off — with `--web`, and without it as an override of a config file that enables
+ * watch. `--no-open` prints the
+ * review URL without launching a browser and only applies with `--web`.
+ */
+export const WEB_REVIEW_OPTIONS = [
+  {
+    flag: "--web",
+    description: "serve this review in the browser instead of the terminal",
+  },
+  {
+    flag: "--no-open",
+    description: "with --web, print the review URL without opening a browser",
+  },
+  {
+    flag: "--no-watch",
+    description: "do not reload when the input changes (overrides --web and config)",
+  },
+] as const satisfies readonly CliReferenceOption[];
 
 const DIFF_OPTIONS = [
   {
@@ -217,6 +247,7 @@ const DIFF_OPTIONS = [
     hidden: true,
     hiddenNote: "Compatibility inverse; omitted from `--help`.",
   },
+  ...WEB_REVIEW_OPTIONS,
 ] as const satisfies readonly CliReferenceOption[];
 
 /** Non-session command tree consumed by the parser and generated reference. */
@@ -224,7 +255,7 @@ export const CLI_REFERENCE_COMMANDS = {
   open: {
     path: "open",
     summary: "view a complete file or browse a directory",
-    synopsis: ["hunk open [path]"],
+    synopsis: ["hunk open [path]", "hunk open <file> --web"],
     options: [
       { flag: "--theme <theme>", description: "named theme override" },
       { flag: "--line-numbers", description: "show line numbers" },
@@ -234,10 +265,20 @@ export const CLI_REFERENCE_COMMANDS = {
       { flag: "--wrap", description: "wrap long document lines" },
       { flag: "--no-wrap", description: "keep long document lines on one row" },
       { flag: "-x, --tab-width <columns>", description: "tab stop width: 1-16", parse: "tabWidth" },
+      {
+        flag: "--line <n>",
+        description: "with --web, show this 1-based line first",
+        parse: "positiveInt",
+      },
+      ...WEB_REVIEW_OPTIONS,
+      WATCH_OPTION,
+      ...EXTENSION_OPTIONS,
     ],
     details: [
       "Defaults to the current directory. Reads are lazy and the browser refreshes automatically.",
       "Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.",
+      "With --web, serves one complete file as a browser review, where notes work on any line.",
+      "The watch and extension flags also need --web: the terminal browser always refreshes and loads no extensions.",
     ],
   },
   diff: {
@@ -261,6 +302,7 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "show",
     summary: "review the last commit or a given ref",
     synopsis: ["hunk show [target] [-- <pathspec...>]"],
+    options: WEB_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
   },
@@ -350,6 +392,7 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "stash show",
     summary: "review a stash entry as a full Hunk changeset",
     synopsis: ["hunk stash show [ref]"],
+    options: WEB_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
   },
@@ -357,6 +400,7 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "patch",
     summary: "review a patch file, or read a patch from stdin",
     synopsis: ["hunk patch [file]"],
+    options: WEB_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
   },
@@ -370,8 +414,19 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "difftool",
     summary: "review Git difftool file pairs",
     synopsis: ["hunk difftool <left> <right> [path]"],
+    options: WEB_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
+  },
+  resume: {
+    path: "resume",
+    summary: "reopen the review a terminal saved for one session",
+    synopsis: ["hunk resume <session-id>"],
+    details: [
+      "A terminal that supports the Program Resume Protocol (OSC 7577) runs this after it restarts, to bring a review back in its pane. Hunk reports the command for every reopenable terminal review started where `OSC7577_TOKEN` is set; nothing needs to be configured in Hunk.",
+      "The review reloads from its original input in its original directory, with the same session id, view options, selection, and notes. A relative target such as `main...HEAD` or the working tree is evaluated again, so the review shows the current changes.",
+      "The saved state is removed when you quit the review, and after 30 days without use.",
+    ],
   },
   completion: {
     path: "completion",
@@ -599,6 +654,29 @@ function resolveBooleanFlag(argv: string[], enabledFlag: string, disabledFlag: s
   return resolved;
 }
 
+/** Read `--watch` / `--no-watch`, refusing both at once rather than letting the last one win. */
+function resolveWatchFlag(argv: string[]) {
+  const reviewArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
+  if (reviewArgs.includes("--watch") && reviewArgs.includes("--no-watch")) {
+    throw new HunkUserError("`--watch` and `--no-watch` cannot be combined.", [
+      "Pass one of them; `--web` already watches unless `--no-watch` is given.",
+    ]);
+  }
+  return resolveBooleanFlag(argv, "--watch", "--no-watch");
+}
+
+/** Read `--no-open`, which only means something for a browser review. */
+function resolveOpenFlag(argv: string[], web: boolean) {
+  const reviewArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
+  if (!reviewArgs.includes("--no-open")) return undefined;
+  if (!web) {
+    throw new HunkUserError("`--no-open` only applies to `--web`.", [
+      "Add `--web` to serve the review in a browser, or drop `--no-open`.",
+    ]);
+  }
+  return false;
+}
+
 /** Collect one repeatable CLI value into an array. */
 function collectRepeatedValue(value: string, previous: string[] = []) {
   return [...previous, value];
@@ -614,6 +692,8 @@ function buildCommonOptions(
     agentContext?: string;
     pager?: boolean;
     watch?: boolean;
+    web?: boolean;
+    open?: boolean;
     experimental?: boolean;
     transparentBackground?: boolean;
     tabWidth?: number;
@@ -633,7 +713,9 @@ function buildCommonOptions(
     vcs: options.vcs,
     agentContext: options.agentContext,
     pager: options.pager ? true : undefined,
-    watch: options.watch ? true : undefined,
+    watch: resolveWatchFlag(argv),
+    web: options.web ? true : undefined,
+    open: resolveOpenFlag(argv, options.web === true),
     experimental:
       options.experimental || hasPrefixedReviewFlag(argv, AUXILIARY_AGENT_OPTIONS.experimental.flag)
         ? true
@@ -773,6 +855,7 @@ function renderCliHelp() {
     "  hunk gh <pr|commit|compare>             review changes hosted on GitHub",
     "  hunk stash show [ref]                   review a stash entry (git only)",
     "  hunk patch [file]                       review a patch file or stdin",
+    "  hunk resume <session-id>                reopen a review saved for a terminal restart",
     "  hunk pager                              general Git pager wrapper with diff detection",
     "  hunk difftool <left> <right> [path]     review Git difftool file pairs",
     "  hunk session <subcommand>               inspect or control a live Hunk session",
@@ -796,6 +879,9 @@ function renderCliHelp() {
     "Common review options:",
     "  --mode <mode>                           layout mode: auto, split, unified",
     "  --watch                                 auto-reload when the current diff input changes",
+    "  --no-watch                              do not reload when the input changes (overrides --web and config)",
+    "  --web                                   serve this review in the browser instead of the terminal",
+    "  --no-open                               with --web, print the review URL without opening a browser",
     "  --agent-context <path>                  JSON sidecar with agent rationale",
     "  --pager                                 use pager-style chrome",
     "  --line-numbers / --no-line-numbers      show or hide line numbers",
@@ -979,9 +1065,9 @@ function parseSessionCommentApplyPayload(raw: string): SessionCommentApplyItemIn
   });
 }
 
-/** Canonicalize a `--repo` path without assuming which VCS owns it. */
-function resolveRepoSelectorRoot(repoPath: string): string {
-  const resolved = resolve(repoPath);
+/** Canonicalize a `--repo` or `--session-path` path without assuming which VCS owns it. */
+function resolveSelectorDirectory(path: string): string {
+  const resolved = resolve(path);
   return existsSync(resolved) ? realpathSync.native(resolved) : resolved;
 }
 
@@ -998,7 +1084,7 @@ function resolveExplicitSessionSelector(
     throw new Error("Specify one live Hunk session with <session-id> or --repo <path>.");
   }
 
-  return sessionId ? { sessionId } : { repoRoot: resolveRepoSelectorRoot(repoRoot!) };
+  return sessionId ? { sessionId } : { repoRoot: resolveSelectorDirectory(repoRoot!) };
 }
 
 function resolveReloadSelector(
@@ -1031,14 +1117,14 @@ function resolveReloadSelector(
 
   if (sessionPath) {
     return {
-      selector: { sessionPath: resolve(sessionPath) },
+      selector: { sessionPath: resolveSelectorDirectory(sessionPath) },
       sourcePath: resolvedSource,
     };
   }
 
   if (repoRoot) {
     return {
-      selector: { repoRoot: resolveRepoSelectorRoot(repoRoot) },
+      selector: { repoRoot: resolveSelectorDirectory(repoRoot) },
       sourcePath: resolvedSource,
     };
   }
@@ -1338,6 +1424,23 @@ async function parsePatchCommand(tokens: string[], argv: string[]): Promise<Pars
   };
 }
 
+/** Parse `hunk resume <session-id>`, the command a terminal runs to bring a review back. */
+async function parseResumeCommand(tokens: string[]): Promise<ParsedCliInput> {
+  const command = createCliReferenceCommand("resume").argument("<session-id>");
+
+  if (tokens.includes("--help") || tokens.includes("-h")) {
+    return { kind: "help", text: `${command.helpInformation().trimEnd()}\n` };
+  }
+
+  let sessionId = "";
+  command.action((value: string) => {
+    sessionId = value;
+  });
+  await parseStandaloneCommand(command, tokens);
+
+  return { kind: "resume", sessionId };
+}
+
 /** Parse the general pager wrapper command used from Git `core.pager`. */
 async function parsePagerCommand(
   tokens: string[],
@@ -1413,7 +1516,8 @@ function requireReloadableCliInput(input: ParsedCliInput): CliInput {
     input.kind === "open" ||
     input.kind === "status" ||
     input.kind === "update" ||
-    input.kind === "feedback"
+    input.kind === "feedback" ||
+    input.kind === "resume"
   ) {
     throw new Error(
       "Session reload requires a Hunk review command after --, such as `diff` or `show`.",
@@ -1609,16 +1713,18 @@ async function parseSessionNavigateCommand(tokens: string[]): Promise<ParsedCliI
 
   await parseStandaloneCommand(command, tokens);
 
-  // A comment id is resolved by the daemon and must not silently discard another selector.
+  // A comment id or a direction is resolved by the daemon and must not silently discard another
+  // selector, so every selector combination is rejected rather than ranked.
+  const hasAbsoluteTarget =
+    parsedOptions.file !== undefined ||
+    parsedOptions.hunk !== undefined ||
+    parsedOptions.oldLine !== undefined ||
+    parsedOptions.newLine !== undefined;
+  const hasCommentDirection =
+    parsedOptions.nextComment === true || parsedOptions.prevComment === true;
   const commentHasConflictingSelector =
-    parsedOptions.comment !== undefined &&
-    (parsedOptions.file !== undefined ||
-      parsedOptions.hunk !== undefined ||
-      parsedOptions.oldLine !== undefined ||
-      parsedOptions.newLine !== undefined ||
-      parsedOptions.nextComment === true ||
-      parsedOptions.prevComment === true);
-  if (commentHasConflictingSelector) {
+    parsedOptions.comment !== undefined && (hasAbsoluteTarget || hasCommentDirection);
+  if (commentHasConflictingSelector || (hasCommentDirection && hasAbsoluteTarget)) {
     throw new Error(
       "Specify exactly one navigation selector: --comment, --next-comment / --prev-comment, or --file with a navigation target.",
     );
@@ -2018,6 +2124,33 @@ async function parseSessionHighlightClearCommand(tokens: string[]): Promise<Pars
   };
 }
 
+/** Parse `hunk session open`, which opens or prints a live session's review URL. */
+async function parseSessionOpenCommand(tokens: string[]): Promise<ParsedCliInput> {
+  const spec = SESSION_AGENT_COMMANDS.open;
+  const command = buildSessionCommand(spec);
+  let parsedSessionId: string | undefined;
+  // Commander stores `--no-open` as `open: false`, not under the camelized flag body.
+  let parsedOptions: { repo?: string; json?: boolean; open?: boolean } = {};
+
+  command.action((sessionId: string | undefined, options: typeof parsedOptions) => {
+    parsedSessionId = sessionId;
+    parsedOptions = options;
+  });
+
+  if (hasSessionHelpFlag(tokens)) {
+    return sessionCommandHelpText(command, spec);
+  }
+
+  await parseStandaloneCommand(command, tokens);
+  return {
+    kind: "session",
+    action: "open",
+    output: resolveJsonOutput(parsedOptions),
+    selector: resolveExplicitSessionSelector(parsedSessionId, parsedOptions.repo),
+    open: parsedOptions.open !== false,
+  };
+}
+
 /** Dispatch one command under the session highlight namespace. */
 function parseSessionHighlightCommand(tokens: string[]): Promise<ParsedCliInput> | ParsedCliInput {
   const [subcommand, ...rest] = tokens;
@@ -2061,6 +2194,8 @@ function parseSessionCommand(tokens: string[]): Promise<ParsedCliInput> | Parsed
       return parseSessionCommentCommand(rest);
     case "highlight":
       return parseSessionHighlightCommand(rest);
+    case "open":
+      return parseSessionOpenCommand(rest);
     default:
       throw new Error(`Unknown session command: ${subcommand}`);
   }
@@ -2570,6 +2705,17 @@ async function parseStashCommand(
   };
 }
 
+/** Return whether one `hunk open` token is a flag that only its browser review understands. */
+function isWebOnlyOpenFlag(token: string) {
+  return (
+    token === "--line" ||
+    token.startsWith("--line=") ||
+    token === "--watch" ||
+    token === "--no-watch" ||
+    (isLeadingHostFlag(token) && token !== AUXILIARY_AGENT_OPTIONS.experimental.flag)
+  );
+}
+
 const REVIEW_COMMAND_NAMES = new Set(["diff", "show", "patch", "pager", "difftool", "stash"]);
 const EXTENSION_AWARE_COMMAND_NAMES = new Set([...REVIEW_COMMAND_NAMES, "log", "status"]);
 
@@ -2745,7 +2891,9 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
   if (
     extensionFlagTokens.length > 0 &&
     isBuiltInCliCommandName(commandName) &&
-    !EXTENSION_AWARE_COMMAND_NAMES.has(commandName)
+    !EXTENSION_AWARE_COMMAND_NAMES.has(commandName) &&
+    // `open` parses them itself: only its browser review loads extensions.
+    commandName !== "open"
   ) {
     throw new Error(
       `\`${extensionFlagTokens[0]}\` must be used with a Hunk review command or an ` +
@@ -2762,7 +2910,10 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
         "file or directory",
         ".",
       );
-      if (rest.includes("--help") || rest.includes("-h")) {
+      // Past `--`, a token names the file even when it looks like a flag.
+      const separator = reviewRest.indexOf("--");
+      const flagTokens = separator < 0 ? reviewRest : reviewRest.slice(0, separator);
+      if (flagTokens.includes("--help") || flagTokens.includes("-h")) {
         return { kind: "help", text: `${command.helpInformation().trimEnd()}\n` };
       }
       let path = ".";
@@ -2771,8 +2922,20 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
         path = value;
         options = flags;
       });
-      await parseStandaloneCommand(command, rest);
-      return { kind: "open", path, options: buildCommonOptions(options, argv) };
+      await parseStandaloneCommand(command, reviewRest);
+      const line = options.line as number | undefined;
+      const webOnlyFlag = options.web ? undefined : flagTokens.find(isWebOnlyOpenFlag);
+      if (webOnlyFlag) {
+        throw new HunkUserError(
+          `\`${webOnlyFlag.split("=")[0]}\` only applies to \`hunk open --web\`.`,
+        );
+      }
+      return {
+        kind: "open",
+        path,
+        ...(line === undefined ? {} : { line }),
+        options: buildCommonOptions(options, argv),
+      };
     }
     case "diff":
       return parseDiffCommand(reviewRest, argv);
@@ -2791,6 +2954,8 @@ export async function parseCli(argv: string[]): Promise<ParsedCliInput> {
     case "stash":
       // `show` is Hunk's stash subcommand, so keep it ahead of reconstructed host options.
       return parseStashCommand(rest, argv, extensionFlagTokens);
+    case "resume":
+      return parseResumeCommand(rest);
     case "session":
       return parseSessionCommand(rest);
     case "markup":

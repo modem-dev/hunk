@@ -3,6 +3,7 @@ import { TextareaRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { testRender } from "@opentui/react/test-utils";
 import { act, useState } from "react";
+import { storedNoteToUserNote } from "../../lib/reviewNoteMapping";
 import { resolveTheme } from "../../themes";
 import {
   AgentInlineNote,
@@ -352,6 +353,30 @@ function plannedCardHeight(body: string, width: number, layout: "split" | "unifi
   });
 }
 
+describe("AgentInlineNote long bodies", () => {
+  test.each([
+    ["plain", { summary: "line\n".repeat(6_000) }],
+    ["markup", { summary: "log", markup: "<br/>line".repeat(6_000) }],
+  ])("draws a bounded number of rows for a pasted log in a %s note", async (_kind, body) => {
+    const annotation = { newRange: [1, 1] as [number, number], ...body };
+    const height = measureAgentInlineNoteHeight({ annotation, layout: "unified", width: 80 });
+    expect(height).toBe(503);
+
+    const setup = await testRender(
+      <AgentInlineNote annotation={annotation} layout="unified" theme={theme} width={80} />,
+      { width: 80, height: height + 2 },
+    );
+    try {
+      await setup.renderOnce();
+      const frame = setup.captureCharFrame();
+      expect(renderedCardRowCount(frame)).toBe(height);
+      expect(frame).toMatch(/… \d+ more lines/);
+    } finally {
+      setup.renderer.destroy();
+    }
+  });
+});
+
 describe("AgentInlineNote draft composer", () => {
   test("renders long CJK drafts fully wrapped with nothing scrolled away", async () => {
     // 60 distinct wide characters, 120 cells.
@@ -599,4 +624,52 @@ describe("AgentInlineNote draft composer", () => {
       });
     }
   });
+});
+
+// Finding: notes now arrive from remote browser actors, so their bodies are untrusted text. The
+// terminal draws a remote note through the same sanitizing path as its own.
+test("AgentInlineNote strips terminal control sequences from a remote browser note", async () => {
+  const remote = storedNoteToUserNote(
+    {
+      id: "user:remote",
+      source: "user",
+      originalSource: "browser",
+      fileKey: "file:a",
+      anchor: {
+        intersectingHunkIndices: [0],
+        ownerHunkIndex: 0,
+        preferred: { side: "new", line: 2 },
+      },
+      summary: "Look\u001b]0;pwned\u0007 here\u001b[2J now",
+      author: "agent\u001b[31m",
+      editable: true,
+    },
+    "a.ts",
+  );
+  const setup = await testRender(
+    <AgentInlineNote
+      annotation={remote}
+      anchorSide="new"
+      layout="unified"
+      theme={theme}
+      width={60}
+    />,
+    { width: 61, height: 6 },
+  );
+
+  try {
+    await act(async () => {
+      await setup.renderOnce();
+    });
+    const frame = setup.captureCharFrame();
+
+    expect(frame).toContain("Look");
+    expect(frame).toContain("now");
+    expect(frame).not.toContain("\u001b");
+    expect(frame).not.toContain("\u0007");
+  } finally {
+    await act(async () => {
+      setup.renderer.destroy();
+    });
+  }
 });

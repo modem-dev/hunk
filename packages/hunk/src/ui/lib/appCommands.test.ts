@@ -12,8 +12,12 @@ import {
   type BuildAppCommandsOptions,
   type ResolvedCommandKeys,
 } from "./appCommands";
-import { APP_COMMAND_CATALOG } from "../../core/run/commandCatalog";
+import { APP_COMMAND_CATALOG, builtinAppCommand } from "../../core/run/commandCatalog";
 import { HISTORY_COMMAND_CATALOG } from "../../core/run/historyCommandCatalog";
+import {
+  WEB_LOCAL_COMMAND_KEY_DEFAULTS,
+  WEB_LOCAL_COMMAND_NAMES,
+} from "../../core/run/webLocalCommandCatalog";
 import { getBundledUIRegistry } from "../../extensions/default/ui";
 import { buildAppMenus } from "./appMenus";
 import { buildHelpSections, HELP_COMMAND_IDS } from "./helpContent";
@@ -40,6 +44,7 @@ function keyEvent(fields: Partial<ParsedKey>): KeyEvent {
 function createTestCommands(
   resolvedKeys?: ResolvedCommandKeys,
   overrides: Partial<BuildAppCommandsOptions> = {},
+  catalog = APP_COMMAND_CATALOG,
 ) {
   const ran: string[] = [];
   const record =
@@ -82,7 +87,7 @@ function createTestCommands(
     ...overrides,
   };
 
-  return { commands: buildAppCommands(options), ran };
+  return { commands: buildAppCommands(options, catalog), ran };
 }
 
 describe("built-in command chords", () => {
@@ -255,17 +260,40 @@ describe("builtinCommandKeyDefaults", () => {
       (match) => match[1],
     );
     // Bundled UI commands are remappable under the same `hunk.` owner, so the
-    // documented table lists them beside the catalogs.
+    // documented table lists them beside the catalogs. The browser page's remappable
+    // commands are documented in their own table; its two fixed shortcuts are not rows.
     const catalogIds = new Set([
       ...APP_COMMAND_CATALOG.map((command) => command.id),
       ...HISTORY_COMMAND_CATALOG.map((command) => command.id),
       ...getBundledUIRegistry().commands.map(
         (registered) => `${registered.extensionId}.${registered.command.id}`,
       ),
+      ...WEB_LOCAL_COMMAND_NAMES,
     ]);
 
     expect(new Set(documentedIds).size).toBe(documentedIds.length);
     expect(documentedIds.toSorted()).toEqual([...catalogIds].toSorted());
+  });
+
+  test("documents each browser page command with the keys it ships with", () => {
+    const markdown = readFileSync(
+      resolve(import.meta.dir, "../../../../../docs/keybindings.md"),
+      "utf8",
+    );
+    const documentedKeys = new Map(
+      Array.from(
+        markdown.matchAll(/^\| `(hunk\.web\.[^`]+)`\s+\|[^|]+\|\s*([^|]+?)\s*\|$/gm),
+        (match) => [match[1]!, match[2]!] as const,
+      ),
+    );
+
+    for (const command of WEB_LOCAL_COMMAND_KEY_DEFAULTS) {
+      const expected =
+        command.defaultKeys.length > 0
+          ? command.defaultKeys.map((chord) => `\`${chord}\``).join(", ")
+          : "_(none)_";
+      expect([command.id, documentedKeys.get(command.id)]).toEqual([command.id, expected]);
+    }
   });
 
   test("reports every built-in command with the chords it ships with", () => {
@@ -306,6 +334,7 @@ describe("builtinCommandKeyDefaults", () => {
     ).toEqual([
       "hunk.app.openAgentSkill",
       "hunk.app.openFeedback",
+      "hunk.app.openInBrowser",
       "hunk.review.alignCurrentLineBottom",
       "hunk.review.alignCurrentLineCenter",
       "hunk.review.alignCurrentLineTop",
@@ -537,5 +566,61 @@ describe("command catalog parity", () => {
         .filter((row) => row.keys.length === 0),
     ).toEqual([]);
     expect(HELP_COMMAND_IDS.filter((id) => !catalogued.has(id))).toEqual([]);
+  });
+});
+
+// "Open in browser" is catalogued, listed in the File menu, and bindable from `[keybindings]`.
+// It ships unbound, and the curated help dialog lists only commands with default keys.
+describe("open in browser", () => {
+  test("is catalogued, built into the command table, and listed in the File menu", () => {
+    const { commands } = createTestCommands(undefined, { openInBrowser: () => {} });
+    const menus = buildAppMenus({
+      commands,
+      copyDecorations: false,
+      cursorLine: "row",
+      layoutMode: "auto",
+      filesPaneVisible: true,
+      showAgentNotes: false,
+      showHelp: false,
+      showHunkHeaders: true,
+      showLineNumbers: true,
+      showMenuBar: true,
+      wrapLines: false,
+    });
+    const fileMenuItem = menus.file?.find(
+      (entry) => entry.kind === "item" && entry.commandId === "hunk.app.openInBrowser",
+    );
+
+    expect(APP_COMMAND_CATALOG.map((entry) => entry.id)).toContain("hunk.app.openInBrowser");
+    expect(commands.map((command) => command.id)).toContain("hunk.app.openInBrowser");
+    expect(fileMenuItem).toMatchObject({ kind: "item", label: "Open in browser" });
+    expect(HELP_COMMAND_IDS).not.toContain("hunk.app.openInBrowser");
+  });
+
+  test("takes a key bound from user keybindings", () => {
+    const { commands } = createTestCommands(new Map([["hunk.app.openInBrowser", ["ctrl+o"]]]), {
+      openInBrowser: () => {},
+    });
+    const command = commands.find((candidate) => candidate.id === "hunk.app.openInBrowser");
+
+    expect(command?.keys).toEqual(["ctrl+o"]);
+  });
+
+  test("is an unbound host-only command that runs the terminal's opener", () => {
+    let opened = 0;
+    const { commands } = createTestCommands(undefined, { openInBrowser: () => (opened += 1) });
+
+    expect(builtinAppCommand("hunk.app.openInBrowser")).toMatchObject({
+      locus: "host-only",
+      defaultKeys: [],
+    });
+    expect(executeAppCommand(commands, "hunk.app.openInBrowser")).toBe(true);
+    expect(opened).toBe(1);
+  });
+
+  test("is disabled without a daemon registration to open", () => {
+    const { commands } = createTestCommands();
+
+    expect(executeAppCommand(commands, "hunk.app.openInBrowser")).toBe(false);
   });
 });

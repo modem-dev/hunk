@@ -87,7 +87,7 @@ then copies and freezes it. `provider` and change-request `id` allow 256 bytes; 
 `author`, `base`, `head`, and `revision` allow 512; `authoredAt` allows 128; `title` and `url`
 allow 2 KiB. Change requests may also carry `state` (`open`, `closed`, or `merged`) and boolean
 `draft`; commits may carry a parseable `authoredAt` date-time. The descriptor remains app-bootstrap metadata rather than entering
-changeset transforms or `ReviewDocumentV1`; same-file refreshes preserve it, while unrelated
+changeset transforms or `ReviewDocument`; same-file refreshes preserve it, while unrelated
 reloads clear it. Commits opened from interactive `hunk log` receive the same metadata shape and
 retain it while refreshing the exact provider review request. Live-session list, context, and review
 JSON snapshots project the same optional bounded descriptor without granting provider or
@@ -97,6 +97,10 @@ non-`patch` delegation cannot carry one.
 Delegation cannot follow stdout output or any stdin read, target another extension command, or
 change extension bootstrap flags. Built-ins and aliases cannot be shadowed; the first extension
 claim in discovery order wins.
+
+The delegated argv is parsed as if the user had typed it, so forward `--web`, `--no-open`, and
+`--no-watch` from your own arguments to let a delegated review run in the browser, as
+`hunk gh pr 123 --web` does.
 
 Use a leading explicit path while developing:
 
@@ -316,7 +320,7 @@ hunk.registerCommand(
 
 ### Authoritative review snapshots
 
-`ctx.review.snapshot()` returns a deeply immutable value, or `null` after the command's review generation expires. It contains the opaque producer `generation`, the shared store's `stateRevision`, every file in authoritative review/sidebar order, and every saved live or reviewer note. File records expose stable `fileKey`, transient navigation `runtimeId`, content identity, status, and paths. Note records preserve their complete old/new anchor and `active`, `stale`, or `orphaned` reconciliation status.
+`ctx.review.snapshot()` returns a deeply immutable value, or `null` after the command's review generation expires. It contains the opaque producer `generation`, the shared store's `stateRevision`, every file in authoritative review/sidebar order, and every saved live or reviewer note. File records expose stable `fileKey`, transient navigation `runtimeId`, content identity, status, and paths. Note records preserve their complete old/new anchor and `active`, `stale`, or `orphaned` reconciliation status. A reload moves the anchor of a note whose lines only shifted; a note it cannot follow becomes `stale` at its last anchor.
 
 Drafts are not saved and are excluded. Static sidecar annotations that never entered ReviewStore remain on changeset file views rather than in the snapshot. Saved notes are ordered by live arrival and then reviewer creation, including orphaned notes an exporter may need to move into a summary.
 
@@ -460,7 +464,7 @@ export default function (hunk: HunkExtensionAPI) {
 }
 ```
 
-Bus payloads are shallow-frozen copies when they are objects. Keep nested data immutable if multiple extensions will read it.
+Bus payloads are shallow-frozen copies when they are arrays or plain objects. Other objects, such as a `Map`, a `Date`, or a class instance, reach listeners as the value you emitted. Keep those and nested data immutable if multiple extensions will read them.
 
 ## `ctx.review.requestReload()` in event handlers
 

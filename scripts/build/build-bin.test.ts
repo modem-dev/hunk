@@ -29,11 +29,26 @@ describe("compileCommand", () => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
+      "--bytecode",
+      "--format=esm",
+      "--bytecode-depth=0",
+      "--define",
+      'process.env.NODE_ENV="production"',
       path.join("/src", "main.tsx"),
       path.join("/src", "highlightWorkerEntry.ts"),
       "--outfile",
       "/dist/hunk",
     ]);
+  });
+
+  test("embeds bytecode as ESM so the entrypoint keeps its top-level await", () => {
+    const command = compileCommand({ ...base, target: "bun-linux-x64-baseline" });
+
+    // `--bytecode` alone switches the bundle to CommonJS, which rejects top-level await.
+    expect(command).toContain("--bytecode");
+    expect(command).toContain("--format=esm");
+    // Deeper levels grow the binary by about a tenth; the top level alone costs about 1%.
+    expect(command).toContain("--bytecode-depth=0");
   });
 
   test("passes the compile target ahead of the entrypoints", () => {
@@ -43,6 +58,28 @@ describe("compileCommand", () => {
     expect(command.indexOf("--target=bun-linux-x64-baseline")).toBeLessThan(
       command.indexOf(path.join("/src", "main.tsx")),
     );
+  });
+
+  test("embeds the browser archive without treating it as a code entrypoint", () => {
+    const archive = path.join("build assets", "hunk-web-assets.bin");
+    const command = compileCommand({ ...base, target: null, embeddedFiles: [archive] });
+
+    expect(command).toEqual([
+      "/opt/bun",
+      "build",
+      "--compile",
+      "--no-compile-autoload-bunfig",
+      "--bytecode",
+      "--format=esm",
+      "--bytecode-depth=0",
+      "--define",
+      'process.env.NODE_ENV="production"',
+      `--asset=${archive}`,
+      path.join("/src", "main.tsx"),
+      path.join("/src", "highlightWorkerEntry.ts"),
+      "--outfile",
+      "/dist/hunk",
+    ]);
   });
 
   test("embeds a caller-supplied runtime instead of downloading the target", () => {

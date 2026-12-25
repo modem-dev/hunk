@@ -10,9 +10,11 @@ const repoRoot = process.cwd();
 const sourceEntrypoint = join(repoRoot, "packages/hunk/src/main.tsx");
 // Spawned hunk processes must assert built-in defaults, not the developer's ambient user config.
 const testConfigHome = createTestConfigHome();
-const { path: testRuntimeDir, cleanup: cleanupTestRuntimeDir } = createTestRuntimeDir(
-  "hunk-session-cli-runtime-",
-);
+const {
+  path: testRuntimeDir,
+  env: testRuntimeEnv,
+  cleanup: cleanupTestRuntimeDir,
+} = createTestRuntimeDir("hunk-session-cli-runtime-");
 
 afterAll(cleanupTestConfigHomes);
 afterAll(cleanupTestRuntimeDir);
@@ -122,7 +124,7 @@ function spawnHunkSession(fixture: ReturnType<typeof createFixtureFiles>, port: 
     env: {
       ...process.env,
       XDG_CONFIG_HOME: testConfigHome,
-      XDG_RUNTIME_DIR: testRuntimeDir,
+      ...testRuntimeEnv,
       TERM: "xterm-256color",
       COLUMNS: "120",
       LINES: "24",
@@ -140,6 +142,20 @@ function stripTerminalControl(text: string) {
     .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/\x1b[@-_]/g, "");
+}
+
+/**
+ * Press q in a test session that an earlier q may already be closing. Its input can close just
+ * before its exit is visible, so a broken pipe means it is quitting; the caller still checks how
+ * it exited.
+ */
+async function pressTestQuitAgain(proc: HunkSessionProcess) {
+  try {
+    proc.stdin.write("q");
+    await proc.stdin.flush();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
+  }
 }
 
 /** Ask a live test session to quit, discarding changed view preferences when prompted. */
@@ -170,8 +186,7 @@ async function requestHunkSessionQuit(
       // A command-triggered repaint can consume input sent during its handoff. Retry only while the
       // app remains live and no prompt is visible, keeping teardown condition-driven and bounded.
       if (quitAttempts < 3 && Date.now() - lastQuitAttemptAt >= 100) {
-        proc.stdin.write("q");
-        await proc.stdin.flush();
+        await pressTestQuitAgain(proc);
         quitAttempts += 1;
         lastQuitAttemptAt = Date.now();
       }
@@ -317,7 +332,7 @@ function runSessionCli(args: string[], port: number, stdinText?: string) {
     env: {
       ...process.env,
       XDG_CONFIG_HOME: testConfigHome,
-      XDG_RUNTIME_DIR: testRuntimeDir,
+      ...testRuntimeEnv,
       HUNK_MCP_PORT: `${port}`,
     },
   });
