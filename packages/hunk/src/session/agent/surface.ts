@@ -397,10 +397,12 @@ export const SESSION_AGENT_COMMANDS = {
       repoOption,
       { flag: "--file <path>", description: "filter comments to one diff file" },
       { flag: "--type <type>", description: "filter to live, all, ai, agent, or user comments" },
+      { flag: "--author <name>", description: "only listed comments with this author label" },
+      { flag: "--no-author", description: "only listed comments with no author label" },
       jsonOption,
     ],
     synopsis: [
-      `hunk session comment list ${SESSION_SELECTOR_SYNOPSIS} [--file <path>] [--type <live|all|ai|agent|user>] [--json]`,
+      `hunk session comment list ${SESSION_SELECTOR_SYNOPSIS} [--file <path>] [--type <live|all|ai|agent|user>] [--author <name> | --no-author] [--json]`,
     ],
   },
   "comment-rm": {
