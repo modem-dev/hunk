@@ -1,11 +1,11 @@
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupTestConfigHomes, createTestConfigHome } from "../helpers/config-home";
 
 const repoRoot = process.cwd();
-const sourceEntrypoint = join(repoRoot, "src/main.tsx");
+const sourceEntrypoint = join(repoRoot, "packages/hunk/src/main.tsx");
 // Spawned hunk processes must assert built-in defaults, not the developer's ambient user config.
 const testConfigHome = createTestConfigHome();
 
@@ -263,7 +263,6 @@ async function writeTtyInputUntil(
   label: string,
   predicate: (output: string) => boolean,
 ) {
-  let attempts = 0;
   let lastAttemptAt = 0;
 
   try {
@@ -279,14 +278,13 @@ async function writeTtyInputUntil(
           throw new Error(`TTY process exited with ${proc.exitCode} before ${label}.`);
         }
 
-        if (attempts < 4 && (attempts === 0 || Date.now() - lastAttemptAt >= 150)) {
+        if (lastAttemptAt === 0 || Date.now() - lastAttemptAt >= 500) {
           await writeTtyInput(proc, input);
-          attempts += 1;
           lastAttemptAt = Date.now();
         }
         return null;
       },
-      2_000,
+      5_000,
       25,
     );
   } catch (error) {
@@ -421,7 +419,7 @@ async function driveTtySmoke(options: {
 }
 
 async function runTtySmoke(options: {
-  mode?: "split" | "stack";
+  mode?: "split" | "unified" | "stack";
   pager?: boolean;
   agentContext?: boolean;
   interaction?: TtyInteraction;
@@ -429,7 +427,7 @@ async function runTtySmoke(options: {
 }) {
   const fixture = options.longWrapFixture ? createLongWrapFixtureFiles() : createFixtureFiles();
   const transcript = join(fixture.dir, "transcript.txt");
-  const args = ["diff", fixture.before, fixture.after];
+  const args = ["diff", "--files", fixture.before, fixture.after];
 
   if (options.mode) {
     args.push("--mode", options.mode);
@@ -519,9 +517,9 @@ describe("TTY render smoke", () => {
   });
 
   ttyTest(
-    "stack mode keeps the terminal-native stacked rows without split separators",
+    "unified mode keeps the terminal-native unified rows without split separators",
     async () => {
-      const output = await runTtySmoke({ mode: "stack" });
+      const output = await runTtySmoke({ mode: "unified" });
 
       expect(output).toContain("View  Navigate  Agent  Help");
       expect(output).toContain("▌1   -  export const answer = 41;");
@@ -529,6 +527,14 @@ describe("TTY render smoke", () => {
       expect(output).not.toContain("│1 + export const answer = 42;");
     },
   );
+
+  ttyTest("deprecated stack input renders canonical unified rows", async () => {
+    const output = await runTtySmoke({ mode: "stack" });
+
+    expect(output).toContain("▌1   -  export const answer = 41;");
+    expect(output).toContain("▌  1 +  export const answer = 42;");
+    expect(output).not.toContain("│1 + export const answer = 42;");
+  });
 
   ttyTest("pager mode hides chrome while still rendering the diff transcript", async () => {
     const output = await runTtySmoke({ pager: true });
@@ -579,4 +585,70 @@ describe("TTY render smoke", () => {
     expect(output).toContain("@@ -1 +1,2 @@");
     expect(output).toContain("export const answer = 42;");
   });
+
+  ttyTest(
+    "status enters a real multi-file diff and returns before restoring the terminal",
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), "hunk-status-tty-"));
+      tempDirs.push(root);
+      const cwd = join(root, "repo");
+      mkdirSync(cwd);
+      const git = (args: string[]) => {
+        const result = Bun.spawnSync(["git", ...args], {
+          cwd,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: "Status",
+            GIT_AUTHOR_EMAIL: "status@example.com",
+            GIT_COMMITTER_NAME: "Status",
+            GIT_COMMITTER_EMAIL: "status@example.com",
+          },
+        });
+        if (result.exitCode) throw new Error(result.stderr.toString());
+      };
+      git(["init", "-qb", "main"]);
+      writeFileSync(join(cwd, "one.ts"), "export const statusOne = 1;\n");
+      writeFileSync(join(cwd, "two.ts"), "export const statusTwo = 1;\n");
+      git(["add", "."]);
+      git(["commit", "-qm", "Status smoke"]);
+      writeFileSync(join(cwd, "one.ts"), "export const statusOne = 2;\n");
+      writeFileSync(join(cwd, "two.ts"), "export const statusTwo = 2;\n");
+      const transcript = join(root, "status.typescript");
+      const proc = spawnTtySmokeProcess(
+        `${shellQuote(process.execPath)} run ${shellQuote(sourceEntrypoint)} status --vcs git --no-extensions`,
+        cwd,
+        transcript,
+      );
+      try {
+        const status = await waitForTranscript(proc, transcript, "status ready", (output) =>
+          output.includes("Other worktrees"),
+        );
+        const review = await writeTtyInputUntil(
+          proc,
+          transcript,
+          status.length,
+          "u",
+          "full comparison",
+          (output) => output.includes("statusTwo = 2"),
+        );
+        expect(stripTerminalControl(review)).toContain("statusOne = 2");
+        await writeTtyInput(proc, "q");
+        await waitForTranscriptUpdate(
+          proc,
+          transcript,
+          review.length,
+          "return to status",
+          (output) => output.includes("Other worktrees"),
+        );
+        await writeTtyInput(proc, "q");
+        await waitForTtyExit(proc);
+        expect(await readTranscript(transcript)).toContain("\x1b[?1049l");
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    },
+  );
 });

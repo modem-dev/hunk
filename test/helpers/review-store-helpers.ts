@@ -4,13 +4,17 @@
  * Builders stay minimal on purpose: a test states only the facts it cares about, so a
  * later phase widening the document shape does not rewrite every expectation.
  */
-import { reviewLineAnchor } from "../../src/core/review/anchors";
+import { reviewLineAnchor } from "../../packages/hunk/src/core/review/anchors";
 import {
   createInitialReviewState,
   type ReviewState,
   type ReviewStoredNote,
-} from "../../src/core/review/state";
-import type { ReviewDocumentV1, ReviewFileV1, ReviewHunkV1 } from "../../src/core/review/types";
+} from "../../packages/hunk/src/core/review/state";
+import type {
+  ReviewDocument,
+  ReviewFile,
+  ReviewHunk,
+} from "../../packages/hunk/src/core/review/types";
 
 export interface TestReviewFileInput {
   key: string;
@@ -28,7 +32,7 @@ export interface TestReviewFileInput {
  * Ten lines apart so a test that anchors a note by line number lands in exactly one hunk
  * without having to state the whole layout.
  */
-export function createTestReviewHunk(index: number): ReviewHunkV1 {
+export function createTestReviewHunk(index: number): ReviewHunk {
   const start = index * 10 + 1;
   return {
     index,
@@ -67,7 +71,7 @@ export function createTestReviewHunk(index: number): ReviewHunkV1 {
 }
 
 /** Build one review file with defaults for everything the test does not name. */
-export function createTestReviewFile(input: TestReviewFileInput): ReviewFileV1 {
+export function createTestReviewFile(input: TestReviewFileInput): ReviewFile {
   const hunks = Array.from({ length: input.hunkCount ?? 2 }, (_unused, index) =>
     createTestReviewHunk(index),
   );
@@ -93,7 +97,7 @@ export function createTestReviewFile(input: TestReviewFileInput): ReviewFileV1 {
 /** Build one review document from file keys or partial file inputs. */
 export function createTestReviewDocument(
   files: ReadonlyArray<string | TestReviewFileInput>,
-): ReviewDocumentV1 {
+): ReviewDocument {
   return {
     files: files.map((file) =>
       createTestReviewFile(typeof file === "string" ? { key: file } : file),
@@ -116,8 +120,11 @@ export function createTestStoredNote(input: {
   hunkIndex?: number;
   line?: number;
   source?: ReviewStoredNote["note"]["source"];
+  parentId?: string;
   resolution?: ReviewStoredNote["resolution"];
   summary?: string;
+  editable?: boolean;
+  createdAt?: string;
 }): ReviewStoredNote {
   const hunkIndex = input.hunkIndex ?? 0;
   const line = input.line ?? 1;
@@ -127,11 +134,13 @@ export function createTestStoredNote(input: {
   return {
     note: {
       id: input.id,
+      ...(input.parentId ? { parentId: input.parentId } : {}),
       source: input.source ?? "agent",
       fileKey: input.fileKey,
       anchor: reviewLineAnchor(hunks, { hunkIndex, side: "new", line }),
       summary: input.summary ?? `note ${input.id}`,
-      editable: false,
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+      editable: input.editable ?? false,
     },
     resolution: input.resolution ?? "active",
   };

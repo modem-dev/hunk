@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Key, Session } from "tuistory";
+import { createTestPng } from "../helpers/image-fixtures";
 
 const integrationDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(integrationDir, "../..");
-const sourceEntrypoint = join(repoRoot, "src/main.tsx");
+const sourceEntrypoint = join(repoRoot, "packages/hunk/src/main.tsx");
+// Hunk renders atomically and tests wait on concrete UI predicates, so the safer 200ms default is unnecessary.
+const tuistoryIdleDelayMs = 60;
 
 function resolveBunExecutable() {
   const envCandidate = process.env.BUN_BIN ?? process.env.BUN;
@@ -54,12 +57,17 @@ async function loadTuistory() {
 
 interface ChangedFileSpec {
   path: string;
-  before: string;
-  after: string;
+  before: string | Uint8Array;
+  after: string | Uint8Array;
 }
 
 export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Send a bounded burst that models repeated delivery from one held key. */
+export function pressKeyRepeat(session: Pick<Session, "press">, key: Key, count: number) {
+  return session.press(Array.from({ length: count }, () => key));
 }
 
 /**
@@ -90,16 +98,50 @@ export async function measureKeyScroll(session: Session, key: Key, anchorRow: nu
   return anchorRow - movedTo;
 }
 
+/** Count how many rows one mouse-wheel event moves the review stream. */
+export async function measureMouseWheelScroll(
+  session: Session,
+  direction: "down" | "up",
+  anchorRow: number,
+) {
+  const before = (await session.text({ immediate: true })).split("\n");
+  const anchor = before[anchorRow]?.trim() ?? "";
+  if (anchor.length === 0) {
+    throw new Error(`measureMouseWheelScroll: anchor row ${anchorRow} is empty.`);
+  }
+
+  if (direction === "down") {
+    await session.scrollDown(1);
+  } else {
+    await session.scrollUp(1);
+  }
+
+  const after = (await session.text({ immediate: true })).split("\n");
+  const movedTo = after.findIndex((line) => line.trim() === anchor);
+  if (movedTo < 0) {
+    throw new Error(
+      `measureMouseWheelScroll: anchor ${JSON.stringify(anchor)} left the screen after scrolling ${direction}.`,
+    );
+  }
+
+  return anchorRow - movedTo;
+}
+
+/** Send an SGR mouse motion event without imposing a readiness policy on its caller. */
+function sendMouseMove(session: Session, x: number, y: number) {
+  session.writeRaw(`\x1b[<35;${x + 1};${y + 1}M`);
+}
+
 /** Send an SGR mouse motion event at zero-based terminal coordinates. */
 export async function moveMouse(session: Session, x: number, y: number) {
-  session.writeRaw(`\x1b[<35;${x + 1};${y + 1}M`);
+  sendMouseMove(session, x, y);
   await session.waitIdle();
 }
 
 /** Reveal the hover-only add-note badge across fixture-specific row offsets. */
 export async function revealAddNoteAffordance(session: Session, x: number, yCandidates: number[]) {
   for (const y of yCandidates) {
-    await moveMouse(session, x, y);
+    sendMouseMove(session, x, y);
     try {
       return await session.waitForText(/\[\+\]/, { timeout: 1_000 });
     } catch {
@@ -162,6 +204,17 @@ export function lineIndexOf(text: string, needle: string) {
   return text.split("\n").findIndex((line) => line.includes(needle));
 }
 
+/** Match text rendered on the terminal row targeted by a raw mouse event. */
+function terminalRowIncludes(session: Session, row: number, needle: string) {
+  const line = session.getTerminalData().lines[row];
+  return (
+    line?.spans
+      .map((span) => span.text)
+      .join("")
+      .includes(needle) === true
+  );
+}
+
 /** Move near a rendered row until the hover-only add-note control appears. */
 export async function revealAddNoteNear(session: Session, row: number) {
   for (const y of [row, row - 1, row + 1]) {
@@ -170,10 +223,14 @@ export async function revealAddNoteNear(session: Session, row: number) {
     }
 
     for (const x of [8, 20, 60]) {
-      await moveMouse(session, x, y);
+      const rendered = session.waitForData({ timeout: 200 });
+      sendMouseMove(session, x, y);
       try {
-        await session.waitForText(/\[\+\]/, { timeout: 200 });
-        return;
+        await rendered;
+        await session.waitIdle({ timeout: 200 });
+        if (terminalRowIncludes(session, y, "[+]")) {
+          return;
+        }
       } catch {
         // Try nearby cells; PTY snapshots and wrapped rows can differ by a column or row.
       }
@@ -186,10 +243,14 @@ export async function revealAddNoteNear(session: Session, row: number) {
 /** Reveal the add-note control without falling back to adjacent rows. */
 export async function revealAddNoteOnRow(session: Session, row: number) {
   for (const x of [8, 20, 60]) {
-    await moveMouse(session, x, row);
+    const rendered = session.waitForData({ timeout: 200 });
+    sendMouseMove(session, x, row);
     try {
-      await session.waitForText(/\[\+\]/, { timeout: 200 });
-      return;
+      await rendered;
+      await session.waitIdle({ timeout: 200 });
+      if (terminalRowIncludes(session, row, "[+]")) {
+        return;
+      }
     } catch {
       // Try nearby columns on the same rendered row, but do not mask row-target regressions.
     }
@@ -198,7 +259,7 @@ export async function revealAddNoteOnRow(session: Session, row: number) {
   throw new Error("Could not reveal add-note affordance on target row.");
 }
 
-function writeText(path: string, content: string) {
+function writeText(path: string, content: string | Uint8Array) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
@@ -231,6 +292,26 @@ function runGit(args: string[], cwd: string, allowExitCodeOne = false) {
   return proc.stdout;
 }
 
+/**
+ * Start one PTY session. With a responder, subscribe before the child writes anything so startup
+ * terminal queries are answered, then wait for the first frame; otherwise use tuistory's launcher.
+ */
+async function startTestTerminalSession(
+  tuistory: Awaited<ReturnType<typeof loadTuistory>>,
+  launchOptions: ConstructorParameters<Awaited<ReturnType<typeof loadTuistory>>["Session"]>[0],
+  testTerminalResponder?: (data: string, session: Session) => void,
+) {
+  if (!testTerminalResponder) {
+    return tuistory.launchTerminal(launchOptions);
+  }
+
+  const session = new tuistory.Session(launchOptions);
+  session.subscribe((data) => testTerminalResponder(data, session));
+  await session.waitForData({ timeout: 5_000 });
+  await session.waitIdle();
+  return session;
+}
+
 /** Build a fresh PTY test helper that tracks its own temp directories for one integration test file. */
 export function createPtyHarness() {
   const tempDirs: string[] = [];
@@ -242,11 +323,26 @@ export function createPtyHarness() {
   }
 
   // Isolate every launch from the developer's ambient user config/state so PTY snapshots assert
-  // against built-in defaults instead of whatever ~/.config/hunk/config.toml happens to set.
+  // against built-in defaults instead of whatever the user's Hunk files happen to set.
   let isolatedConfigHome: string | undefined;
   function configHome() {
     isolatedConfigHome ??= makeTempDir("hunk-tuistory-config-");
     return isolatedConfigHome;
+  }
+
+  /** Isolate config and state while preserving explicit per-launch overrides. */
+  function launchEnvironment(optionsEnv?: Record<string, string | undefined>) {
+    const isolatedConfig = optionsEnv?.XDG_CONFIG_HOME ?? configHome();
+    const isolatedState = optionsEnv?.XDG_STATE_HOME ?? isolatedConfig;
+
+    return {
+      ...process.env,
+      XDG_CONFIG_HOME: isolatedConfig,
+      XDG_STATE_HOME: isolatedState,
+      HUNK_MCP_DISABLE: "1",
+      HUNK_DISABLE_UPDATE_NOTICE: "1",
+      ...optionsEnv,
+    };
   }
 
   function cleanup() {
@@ -381,6 +477,27 @@ export function createPtyHarness() {
     return { dir, before, after, agentContext };
   }
 
+  /** Build one hunk whose first change sits several lines above a later change. */
+  function createSpreadHunkFilePair() {
+    const dir = makeTempDir("hunk-tuistory-spread-hunk-");
+    const before = join(dir, "before.ts");
+    const after = join(dir, "after.ts");
+
+    const beforeLines = Array.from(
+      { length: 40 },
+      (_, index) => `export const line${index + 1} = ${index + 1};`,
+    );
+    const afterLines = [...beforeLines];
+    for (const line of [20, 21, 27]) {
+      afterLines[line - 1] = `export const line${line} = ${line * 100};`;
+    }
+
+    writeText(before, `${beforeLines.join("\n")}\n`);
+    writeText(after, `${afterLines.join("\n")}\n`);
+
+    return { dir, before, after };
+  }
+
   function createAgentNavigationRepoFixture() {
     const alphaBeforeLines = createNumberedExportLines(1, 80).split("\n");
     const alphaAfterLines = [...alphaBeforeLines];
@@ -513,13 +630,12 @@ export function createPtyHarness() {
     return { dir, before, after };
   }
 
-  /** Build direct files whose watched side can be replaced atomically during a PTY test. */
+  /** Build direct files outside a repository for atomic-save watch coverage. */
   function createWatchFilePair() {
     const dir = makeTempDir("hunk-tuistory-watch-files-");
     const before = join(dir, "before.ts");
     const after = join(dir, "after.ts");
 
-    runGit(["init"], dir);
     writeText(before, "export const watchedValue = 'before';\n");
     writeText(after, "export const watchedValue = 'initial change';\n");
 
@@ -617,6 +733,44 @@ export function createPtyHarness() {
     return { dir };
   }
 
+  /**
+   * Build a block that moves between two files, with Git's move detection enabled.
+   *
+   * `plainAddition` is an ordinary added line in the same diff, so tests can tell a moved tint
+   * from the added tint instead of only asserting that some tint was painted.
+   */
+  function createMovedLinesRepoFixture() {
+    const movedBlock = [
+      "MOVED BLOCK ALPHA",
+      "MOVED BLOCK BRAVO",
+      "MOVED BLOCK CHARLIE",
+      "MOVED BLOCK DELTA",
+    ];
+    const plainAddition = "brand new destination line";
+    const fixture = createGitRepoFixture([
+      {
+        path: "source.txt",
+        before: ["source header one", "source header two", ...movedBlock, "source footer"].join(
+          "\n",
+        ),
+        after: ["source header one", "source header two", "source footer"].join("\n"),
+      },
+      {
+        path: "destination.txt",
+        before: ["destination header one", "destination header two"].join("\n"),
+        after: [
+          "destination header one",
+          "destination header two",
+          ...movedBlock,
+          plainAddition,
+        ].join("\n"),
+      },
+    ]);
+
+    runGit(["config", "diff.colorMoved", "zebra"], fixture.dir);
+    return { ...fixture, movedBlock, plainAddition };
+  }
+
   /** Build the long-path fixture used to verify narrow file-header layout. */
   function createNarrowHeaderTestRepoFixture() {
     return createGitRepoFixture([
@@ -673,6 +827,75 @@ end
     ]);
   }
 
+  /**
+   * Build a small review spanning three grammars whose second TypeScript hunk sits below the
+   * first screen, so a hunk-navigation key has a visible effect to time.
+   */
+  function createSmallMultiLanguageRepoFixture() {
+    const tsLines = Array.from({ length: 400 }, (_, index) => {
+      const line = index + 1;
+      return `export function service${line}(input: number): number {\n  return input + ${line};\n}`;
+    });
+    const tsAfter = [...tsLines];
+    tsAfter[4] = tsAfter[4]!.replace("input +", "input * 2 +");
+    tsAfter[140] = tsAfter[140]!.replace("input +", "input - ");
+    const mdLines = Array.from({ length: 40 }, (_, index) => `- Release note item ${index + 1}`);
+    const mdAfter = [...mdLines];
+    mdAfter[3] = "- Release note item 4 (revised)";
+    const tsxLines = Array.from(
+      { length: 300 },
+      (_, index) => `export const Row${index + 1} = () => <div className="row">${index + 1}</div>;`,
+    );
+    const tsxAfter = [...tsxLines];
+    tsxAfter[9] = 'export const Row10 = () => <div className="row wide">10</div>;';
+
+    return {
+      ...createGitRepoFixture([
+        { path: "notes.md", before: `${mdLines.join("\n")}\n`, after: `${mdAfter.join("\n")}\n` },
+        { path: "service.ts", before: `${tsLines.join("\n")}\n`, after: `${tsAfter.join("\n")}\n` },
+        { path: "View.tsx", before: `${tsxLines.join("\n")}\n`, after: `${tsxAfter.join("\n")}\n` },
+      ]),
+      firstPaintText: 'className="row wide"',
+      belowFoldText: "return input + 140;",
+    };
+  }
+
+  /**
+   * Build a binary file between two long text files.
+   *
+   * Each text file has more changed lines than a short terminal shows, so the binary file's
+   * "Binary file skipped" row is only on screen when the selection actually lands there.
+   */
+  function createBinaryNavigationRepoFixture() {
+    const textLines = (name: string, value: number) =>
+      Array.from(
+        { length: 30 },
+        (_unused, index) => `export const ${name}${index} = ${value};\n`,
+      ).join("");
+    return createGitRepoFixture([
+      { path: "alpha.ts", before: textLines("alpha", 1), after: textLines("alpha", 2) },
+      // NUL bytes make Git and Hunk treat the file as binary, so it has no hunks.
+      { path: "logo.png", before: "\u0000PNG before\u0001", after: "\u0000PNG after\u0002" },
+      { path: "zeta.ts", before: textLines("zeta", 1), after: textLines("zeta", 2) },
+    ]);
+  }
+
+  /**
+   * Build a working-tree change to one real PNG, from 24×12 blue to 32×20 green.
+   *
+   * Decodable images let a test assert the image preview's captions, which read dimensions from
+   * the exact bytes on each side.
+   */
+  function createImageRepoFixture() {
+    return createGitRepoFixture([
+      {
+        path: "assets/logo.png",
+        before: createTestPng(24, 12, [40, 90, 220]),
+        after: createTestPng(32, 20, [40, 200, 90]),
+      },
+    ]);
+  }
+
   function createTwoFileRepoFixture() {
     return createGitRepoFixture([
       {
@@ -688,6 +911,47 @@ end
     ]);
   }
 
+  /** Build nested changed files whose sidebar labels distinguish flat and tree projections. */
+  function createNestedSidebarRepoFixture() {
+    return createGitRepoFixture([
+      {
+        path: "src/ui/alpha.ts",
+        before: "export const alpha = 1;\n",
+        after: "export const alpha = 2;\nexport const add = true;\n",
+      },
+      {
+        path: "src/ui/beta.ts",
+        before: "export const beta = 1;\n",
+        after: "export const betaValue = 1;\n",
+      },
+    ]);
+  }
+
+  /** Build many short files so a tall first paint must mount past the first-file overscan neighbor. */
+  function createManyShortFileRepoFixture(count = 8) {
+    return createGitRepoFixture(
+      Array.from({ length: count }, (_, index) => ({
+        path: `short-${index}.ts`,
+        before: `export const short${index} = ${index};\n`,
+        after: `export const short${index} = ${index + 10};\n`,
+      })),
+    );
+  }
+
+  /** Build a repo with enough one-line files that the sidebar list overflows a short terminal. */
+  function createManyFileSidebarRepoFixture(count = 40) {
+    return createGitRepoFixture(
+      Array.from({ length: count }, (_, index) => {
+        const name = `file-${String(index).padStart(2, "0")}`;
+        return {
+          path: `src/${name}.ts`,
+          before: `export const ${name.replace("-", "")} = ${index};\n`,
+          after: `export const ${name.replace("-", "")} = ${index + 100};\n`,
+        };
+      }),
+    );
+  }
+
   function createPinnedHeaderRepoFixture() {
     return createGitRepoFixture([
       {
@@ -701,6 +965,17 @@ end
         after: `${createNumberedExportLines(17, 16, 100)}\n`,
       },
     ]);
+  }
+
+  /** Build enough syntax-highlighted changes to exercise rapid whole-review theme previews. */
+  function createRapidThemePreviewTestRepoFixture() {
+    return createGitRepoFixture(
+      Array.from({ length: 8 }, (_, fileIndex) => ({
+        path: `theme-preview-${fileIndex}.ts`,
+        before: `${createNumberedExportLines(1, 150, fileIndex * 1_000)}\n`,
+        after: `${createNumberedExportLines(1, 150, (fileIndex + 8) * 1_000)}\n`,
+      })),
+    );
   }
 
   function createCollapsedTopRepoFixture() {
@@ -723,6 +998,29 @@ end
         path: "zzz-other.ts",
         before: "export const other = 1;\n",
         after: "export const other = 2;\n",
+      },
+    ]);
+  }
+
+  /**
+   * Build a repo for content search: `readConfig` appears in two hunks of a tall first file
+   * (the second well below the fold of a short terminal) and once in a second file.
+   */
+  function createSearchRepoFixture() {
+    const filler = Array.from(
+      { length: 60 },
+      (_, index) => `const filler${index} = ${index};`,
+    ).join("\n");
+    return createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: `const top = 1;\n${filler}\nconst bottom = 2;\n`,
+        after: `const top = readConfig("first");\n${filler}\nconst bottom = readConfig("second");\n`,
+      },
+      {
+        path: "beta.ts",
+        before: "const other = 1;\n",
+        after: 'const other = readConfig("third");\n',
       },
     ]);
   }
@@ -901,25 +1199,23 @@ end
     cols?: number;
     rows?: number;
     env?: Record<string, string | undefined>;
+    /** Answer terminal queries before launch readiness so startup probes can be tested end to end. */
+    testTerminalResponder?: (data: string, session: Session) => void;
   }) {
-    const { launchTerminal } = await loadTuistory();
-
-    return launchTerminal({
+    const tuistory = await loadTuistory();
+    const launchOptions = {
       command: explicitHunkExecutable ?? bunExecutable,
+      idleDelayMs: tuistoryIdleDelayMs,
       args: explicitHunkExecutable
         ? options.args
         : ["run", sourceEntrypoint, "--", ...options.args],
       cwd: options.cwd ?? repoRoot,
       cols: options.cols ?? 140,
       rows: options.rows ?? 24,
-      env: {
-        ...process.env,
-        XDG_CONFIG_HOME: configHome(),
-        HUNK_MCP_DISABLE: "1",
-        HUNK_DISABLE_UPDATE_NOTICE: "1",
-        ...options.env,
-      },
-    });
+      env: launchEnvironment(options.env),
+    };
+
+    return startTestTerminalSession(tuistory, launchOptions, options.testTerminalResponder);
   }
 
   /** Launch an arbitrary shell command inside the PTY for pipeline-style integration tests. */
@@ -929,23 +1225,24 @@ end
     cols?: number;
     rows?: number;
     env?: Record<string, string | undefined>;
+    /** Answer terminal queries from the start, as `launchHunk` does. */
+    testTerminalResponder?: (data: string, session: Session) => void;
   }) {
-    const { launchTerminal } = await loadTuistory();
+    const tuistory = await loadTuistory();
 
-    return launchTerminal({
-      command: "/bin/bash",
-      args: ["-c", options.command],
-      cwd: options.cwd ?? repoRoot,
-      cols: options.cols ?? 140,
-      rows: options.rows ?? 24,
-      env: {
-        ...process.env,
-        XDG_CONFIG_HOME: configHome(),
-        HUNK_MCP_DISABLE: "1",
-        HUNK_DISABLE_UPDATE_NOTICE: "1",
-        ...options.env,
+    return startTestTerminalSession(
+      tuistory,
+      {
+        command: "/bin/bash",
+        idleDelayMs: tuistoryIdleDelayMs,
+        args: ["-c", options.command],
+        cwd: options.cwd ?? repoRoot,
+        cols: options.cols ?? 140,
+        rows: options.rows ?? 24,
+        env: launchEnvironment(options.env),
       },
-    });
+      options.testTerminalResponder,
+    );
   }
 
   /**
@@ -970,8 +1267,9 @@ end
     });
   }
 
+  /** Observe a concrete screen state; output idleness alone does not acknowledge input. */
   async function waitForSnapshot(
-    session: Session,
+    session: Pick<Session, "text" | "waitIdle">,
     predicate: (text: string) => boolean,
     timeoutMs = 5_000,
   ) {
@@ -993,6 +1291,122 @@ end
     );
   }
 
+  /**
+   * Send one key and observe its committed screen state before another input can follow.
+   * The predicate must distinguish the destination from the screen before the key: text
+   * shared by a draft and saved note, or by history and review, cannot acknowledge a transition.
+   * Never resend input on timeout; a dropped key must remain a test failure.
+   */
+  async function pressAndWaitForSnapshot(
+    session: Pick<Session, "sendKey" | "text" | "waitIdle">,
+    key: Key | Key[],
+    predicate: (text: string) => boolean,
+    timeoutMs = 5_000,
+  ) {
+    const before = await session.text({ immediate: true });
+    if (predicate(before)) {
+      throw new Error("pressAndWaitForSnapshot: destination was visible before the keypress.");
+    }
+
+    session.sendKey(key);
+    return waitForSnapshot(session, predicate, timeoutMs);
+  }
+
+  /** Send one click without waiting when a destination predicate will own readiness. */
+  function sendClick(
+    session: Pick<Session, "getTerminalData" | "writeRaw">,
+    pattern: Parameters<Session["click"]>[0],
+    first = false,
+  ) {
+    const regex =
+      typeof pattern === "string"
+        ? new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")
+        : new RegExp(
+            pattern.source,
+            pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+          );
+    const matches: { x: number; y: number }[] = [];
+
+    for (const [y, line] of session.getTerminalData().lines.entries()) {
+      const text = line.spans.map((span) => span.text).join("");
+      regex.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(text)) !== null) {
+        matches.push({ x: match.index, y });
+        if (match[0].length === 0) regex.lastIndex += 1;
+      }
+    }
+
+    if (matches.length === 0) {
+      throw new Error(`sendClick: ${String(pattern)} is not visible.`);
+    }
+    if (matches.length > 1 && !first) {
+      throw new Error(`sendClick: ${String(pattern)} has ${matches.length} visible matches.`);
+    }
+
+    const target = matches[0]!;
+    const x = target.x + 1;
+    const y = target.y + 1;
+    session.writeRaw(`\x1b[<0;${x};${y}M`);
+    session.writeRaw(`\x1b[<0;${x};${y}m`);
+  }
+
+  /** Click visible text and wait for destination text that was absent beforehand. */
+  async function clickAndWaitForText(
+    session: Pick<Session, "getTerminalData" | "text" | "waitForText" | "writeRaw">,
+    target: Parameters<Session["click"]>[0],
+    destination: Parameters<Session["waitForText"]>[0],
+    options: { first?: boolean; timeout?: number } = {},
+  ) {
+    const before = await session.text({ immediate: true });
+    const matchedBefore =
+      typeof destination === "string"
+        ? before.includes(destination)
+        : new RegExp(destination.source, destination.flags.replace(/[gy]/g, "")).test(before);
+    if (matchedBefore) {
+      throw new Error("clickAndWaitForText: destination was visible before the click.");
+    }
+
+    sendClick(session, target, options.first);
+    return session.waitForText(destination, { timeout: options.timeout });
+  }
+
+  /** Click visible text and wait for a unique destination snapshot. */
+  async function clickAndWaitForSnapshot(
+    session: Pick<Session, "getTerminalData" | "text" | "waitIdle" | "writeRaw">,
+    target: Parameters<Session["click"]>[0],
+    predicate: (text: string) => boolean,
+    options: { first?: boolean; timeout?: number } = {},
+  ) {
+    const before = await session.text({ immediate: true });
+    if (predicate(before)) {
+      throw new Error("clickAndWaitForSnapshot: destination was visible before the click.");
+    }
+
+    sendClick(session, target, options.first);
+    return waitForSnapshot(session, predicate, options.timeout);
+  }
+
+  /** Send one key and wait for text that was absent before the transition. */
+  async function pressAndWaitForText(
+    session: Pick<Session, "sendKey" | "text" | "waitForText">,
+    key: Key | Key[],
+    pattern: Parameters<Session["waitForText"]>[0],
+    options?: Parameters<Session["waitForText"]>[1],
+  ) {
+    const before = await session.text({ immediate: true });
+    const matchedBefore =
+      typeof pattern === "string"
+        ? before.includes(pattern)
+        : new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, "")).test(before);
+    if (matchedBefore) {
+      throw new Error("pressAndWaitForText: destination was visible before the keypress.");
+    }
+
+    session.sendKey(key);
+    return session.waitForText(pattern, options);
+  }
+
   function countMatches(text: string, pattern: RegExp) {
     return (text.match(pattern) ?? []).length;
   }
@@ -1008,15 +1422,28 @@ end
    * test actually cares about — meaningful.
    */
   async function ensureKeyboardIsLive(session: Session) {
+    const closeHelp = async () => {
+      session.sendKey("escape");
+      await session.text({
+        timeout: 5_000,
+        waitFor: (text) => !text.includes("Controls help"),
+      });
+    };
+
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      await session.press("?");
+      const before = await session.text({ immediate: true });
+      if (before.includes("Controls help")) {
+        await closeHelp();
+        return;
+      }
+
+      session.sendKey("?");
       try {
-        await waitForSnapshot(session, (text) => text.includes("Controls help"), 2_000);
-        await session.press("escape");
-        await waitForSnapshot(session, (text) => !text.includes("Controls help"), 5_000);
+        await session.waitForText(/Controls help/, { timeout: 2_000 });
+        await closeHelp();
         return;
       } catch {
-        // Dropped before the app was listening; the next press is the retry.
+        // Dropped before the app was listening; a delayed help frame is closed on the next pass.
       }
     }
 
@@ -1028,24 +1455,35 @@ end
     countMatches,
     createAgentFilePair,
     createAgentNavigationRepoFixture,
+    createBinaryNavigationRepoFixture,
+    createImageRepoFixture,
     createGapAnnotatedAgentFilePair,
+    createSpreadHunkFilePair,
     createBottomClampedRepoFixture,
     createCollapsedTopRepoFixture,
     createExpandableContextFilePair,
     createCrossFileHunkNavigationRepoFixture,
     createDeletionOnlyFilePair,
     createElixirHeredocRepoFixture,
+    createGitRepoFixture,
     createIsolatedConfigHome,
     createRepoExtensionFixture,
     createLinkedWorktreeWatchFixture,
     createLongWrapFilePair,
+    createMovedLinesRepoFixture,
     createMultiFilePagerPatchFixture,
+    createNestedSidebarRepoFixture,
     createMultiHunkFilePair,
     createNarrowHeaderTestRepoFixture,
     createPagerPatchFixture,
+    createManyShortFileRepoFixture,
+    createManyFileSidebarRepoFixture,
     createPinnedHeaderRepoFixture,
+    createRapidThemePreviewTestRepoFixture,
     createScrollableFilePair,
+    createSearchRepoFixture,
     createSidebarJumpRepoFixture,
+    createSmallMultiLanguageRepoFixture,
     createTabbedFilePair,
     createTwoFileRepoFixture,
     createUnicodePathRepoFixture,
@@ -1056,7 +1494,11 @@ end
     launchHunkWithFileBackedStdin,
     launchShellCommand,
     buildHunkCommand,
+    clickAndWaitForSnapshot,
+    clickAndWaitForText,
     shellQuote,
+    pressAndWaitForSnapshot,
+    pressAndWaitForText,
     waitForSnapshot,
   };
 }

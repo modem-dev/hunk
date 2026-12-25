@@ -1,32 +1,40 @@
 # Browser review rebuild plan
 
+> **Current status (2026-11-13).** Phases 0–4 have landed: shared review semantics, producer
+> publication, the broker mirror, bounded resources, capability-authenticated HTTP actions, and SSE.
+> No browser client, served review page, browser assets, or browser CLI entrypoint exists yet.
+> Phases 5 and 6 are superseded by [`web-review-plan.md`](web-review-plan.md), which owns the
+> remaining rollout.
+
 The synchronized browser-review feature (originally prototyped in one large branch) lands as a
-stack of small, independently reviewable PRs. Each phase has a hard gate and stands on the
+stack of small, independently reviewable PRs. Its Hunk-owned capability, resource, and semantic
+protocol remains separate from the generic per-application daemon contract in
+[`session-broker-sdk.md`](session-broker-sdk.md). Each phase has a hard gate and stands on the
 previous one. The seam contract — shared primitives stay renderer-free and platform-neutral —
-is enforced by `scripts/source-boundaries.test.ts`, whose debt lists may only shrink.
+is enforced by `scripts/quality/source-boundaries.test.ts`, whose debt lists may only shrink.
 
 Each phase lists the audit findings it repays (`browser-review-seam-audit.md`, ids A1–G5). A
 finding whose duplicate sites span phases is checked off when its **last** site converts; until
-then it stays open with the converted sites noted. Phases 0–5 change no user-reachable
-behavior (the browser client has no entry point until Phase 6) and ship empty changesets;
-Phase 6 carries the `minor` changeset announcing the feature.
+then it stays open with the converted sites noted. Phases 0–4 change no user-reachable
+behavior and shipped empty changesets; the `minor` changeset announcing the feature now lands
+with M5 of `web-review-plan.md`.
 
 ## Phase 0 — seam contract and guardrails (this doc)
 
-- Boundary gates for `src/core/review/` (the shared review model), `src/session/reviewProtocol.ts`
-  (the wire schema), and `src/web/` (the browser client). The gates tolerate absent trees, so
+- Boundary gates for `packages/hunk/src/core/review/` (the shared review model), `packages/hunk/src/session/reviewProtocol.ts`
+  (the wire schema), and `packages/hunk/src/web/` (the browser client). The gates tolerate absent trees, so
   they land ahead of the code they constrain.
 - A shrink-only debt map for the Node-only primitives the prototype's model files still carry;
   each entry must be repaid with a platform-neutral implementation before a browser bundle may
   import that file.
 - The existing architecture boundaries stay at full strength. The prototype relocated bundled
-  VCS providers into `src/core/vcs/` and weakened this suite to compensate; that relocation must
+  VCS providers into `packages/hunk/src/core/vcs/` and weakened this suite to compensate; that relocation must
   not ride along with any rebuild phase — extraction PRs land against the restored gates.
 
 ## Phase 1 — review model + terminal adoption (three PRs)
 
 1. **Review store**: `state / actions / reducer / store / intents / selectors` in
-   `src/core/review/`, with `useReviewController` / `App` / `AppHost` refactored onto it in the
+   `packages/hunk/src/core/review/`, with `useReviewController` / `App` / `AppHost` refactored onto it in the
    same PR. Behavior-neutral; existing PTY integration tests must pass untouched.
 2. **Review document projection + diff geometry**: `document / identity / sourceIdentity /
 anchors / contentManifest / notes / expansion / reconcile / jsonStream` plus the geometry
@@ -37,9 +45,10 @@ anchors / contentManifest / notes / expansion / reconcile / jsonStream` plus the
 3. **Navigation intents + command catalog**: `selection/move` / `selection/select-file` and
    the shared navigation/reveal/note selectors; the agent runtime's `navigateSession` deleted
    in favor of the shared walk; the command catalog split with semantic commands lowered to
-   intents; the semantic address grammar.
+   intents. A semantic address grammar landed here and was later removed because it had no
+   consumer; recreate it beside the first Phase 5 or 6 consumer.
 
-Repays: A1–A10 (PR 2); B1–B9, B11, F1–F3, G3 core grammar (PR 3); D2 core and terminal sites.
+Repays: A1–A10 (PR 2); B1–B9, B11, F1–F3 (PR 3); D2 core and terminal sites. G3's first grammar was later removed as unused.
 B-findings with browser sites stay open until Phase 5 consumes the selectors.
 Gate: ladder rungs 1–4 — tombstones appended for every deleted copy, terminal planner
 registered in the conformance harness, adversarial fixtures landed per repaid finding, and the
@@ -47,9 +56,11 @@ existing PTY suite passing untouched.
 
 ## Phase 2 — producer runtime
 
-`src/app/reviewSessionRuntime.ts`: generations, snapshot serving, resource materialization,
-serving the existing `hunk session` surface only. Resource read failures map to distinct error
-codes (integrity failures are never collapsed into `unknown-resource`).
+`packages/hunk/src/app/review/producer.ts` owns generations, snapshot serving, and resource
+materialization. `packages/hunk/src/app/session/reviewRuntime.ts` mounts the producer and broker
+client for an interactive session. This phase serves the existing `hunk session` surface only.
+Resource read failures map to distinct error codes; integrity failures are never collapsed into
+`unknown-resource`.
 
 Repays: D1 and D4 producer/snapshot sites (helpers land in core beside the model; remaining
 sites convert in Phase 3); D5 producer sites.
@@ -61,7 +72,9 @@ untouched (rung 4).
 `reviewProtocol.ts`, broker `wire.ts` validation, broker review mirror, `reviewResourceCache`
 (bounded in-flight budget). Patch reconstruction for `hunk session review --include-patch` uses
 bounded-parallel loads from day one. Valuable without any web UI: agents get chunked,
-digest-verified, memory-bounded resource access. The wire vocabulary is derived from
+digest-verified, memory-bounded resource access. Optional extension-delegated review identity rides
+in bounded registration metadata and projects into list, context, and review snapshots; it never
+enters `ReviewDocument` or creates a remote reload/provider capability. The wire vocabulary is derived from
 `ReviewIntent` (B12) and carries `expandedLineProof` (B10) and actor identity (G2) from its
 first version so the browser never needs a schema break.
 
@@ -95,37 +108,32 @@ Repays: C4 server side; G4 catalog creation.
 Gate: HTTP-contract tests against the shared event-protocol module; security review focused on
 this PR alone.
 
-## Phase 5 — browser client (two PRs)
+## Phase 5 — browser client (superseded)
 
-1. **Read-only mirror**: `apiClient` / `mirror` / `pierreDocument` / review stream rendering a
-   snapshot with Pierre — built on the shared geometry/selector/ordering primitives from day
-   one (no `sideRange`, no local acceptance rules, no bare `split("\n")`). No actions, no note
-   editing.
-2. **Interactivity**: action dispatch through the broker, selection sync (G2 policy decided
-   before this PR), note editing, watch/reload generation swaps, browser key bindings and the
-   command palette rendered from the shared catalog.
+This phase planned a read-only mirror followed by an interactive client, both on top of a
+terminal-hosted review. [`web-review-plan.md`](web-review-plan.md) now owns it. The new plan
+changes one thing outright: the client must run with no terminal UI, so a headless review host
+(M1) precedes any client work. The phase maps onto milestones M1, M2, M4, and M5.
 
-Repays: A11, C3, C5, E1, G1; the browser sites of A/B/C/D findings left open in earlier
-phases; F browser bindings; G3/G4 browser adoption. E2 and the G2 selection policy must be
-decided (not necessarily built) before PR 2.
-Gate: browser projection joins the conformance harness — the same fixtures every other
-consumer runs, closing the renderer-parity loop (note placement, gap addressing, reveal
-targets, default note targets); web boundary gates and the browser-closure node-free gate
-active; command-parity check (both clients render command surfaces from the shared catalog).
+Audit findings it repays, and the milestone that now repays each:
 
-## Phase 6 — entry points and packaging
+- A9 (the STML parser's remaining relocation), A11 (`.mts`/`.cts` language registration in the
+  browser), C3 (epoch queue), C5 (reconnect scheduler), E1 (shared stat formatter), the browser
+  sites of A/B/C/D findings, and the keymap half of F's browser bindings: M4.
+- E2 (theme): defaults ship in M2, the client consumes them in M4.
+- G1 (view-option policy) and G2 (selection and authorship policy): M2.
+- The D1 composer site, G3 (address grammar), G4 (browser error catalog), and the palette half
+  of F's browser bindings: M5.
+- Live selection, filter, and note transport, which the earlier phases left open: M2.
 
-- `--web` / `--no-open` / `hunk session open` / `--tailscale` CLI wiring. The review URL is
-  always recoverable from the terminal, and the opener preserves URL fragments on every
-  platform (no `rundll32`). Deep-link fragments use the shared address grammar (G3), never
-  ad-hoc strings.
-- Offline browser assets are generated at build/release time or diff-checked by a script gate,
-  not hand-maintained compiled output.
+The browser-projection conformance gate moves to M4, and the command-parity check to M5.
 
-Repays: G3 fragment adoption (closes G3).
-Gate: CLI contract tests, offline-asset check, real terminal + browser smoke run, and a final
-audit-doc sweep — every A–F finding checked off or explicitly re-scoped, G5 remaining as a
-placement rule.
+## Phase 6 — entry points and packaging (superseded)
+
+This phase planned the CLI entry points and offline browser assets.
+[`web-review-plan.md`](web-review-plan.md) now owns it as M3, with the G3 fragment work
+folded into M5's deep links. The new plan changes one thing outright: `--tailscale` is out of
+scope, so the review is reachable on loopback only.
 
 ## Seam inventory (prototype audit)
 
@@ -140,7 +148,7 @@ divergences is `browser-review-seam-audit.md`, and extraction PRs check findings
   terminal's own copy is off by one against core's), trailing-gap existence, expansion side,
   hunk rebasing for isolated rendering, normalized source-line splitting (browser skips the
   CRLF normalization core digests depend on), per-file split/unified line totals carried on
-  `ReviewFileV1` instead of recomputed, empty-diff reason, default hunk note target, and STML
+  `ReviewFile` instead of recomputed, empty-diff reason, default hunk note target, and STML
   tag roles so both renderers share one tag vocabulary.
 - **Navigation semantics** (`core/review` intents/selectors, Phase 1 PR 3): relative hunk/file
   navigation with an explicit wrap policy (`selection/move` — the prototype implements the walk
@@ -172,7 +180,7 @@ browser mirrors the terminal theme.
 
 ## Commands and keyboard shortcuts in the browser
 
-The terminal command system (`src/ui/lib/appCommands.ts`) fuses three separable things per
+The terminal command system (`packages/hunk/src/ui/lib/appCommands.ts`) fuses three separable things per
 command: identity (id, title, chords), binding (terminal `KeyEvent` matching), and effect
 (closures over live App state). Making commands work in the browser means splitting them, not
 transporting them:
@@ -195,13 +203,17 @@ transporting them:
     extension commands. Not invocable from the browser by default: extension commands execute
     host-side with dialog access, so browser invocation is remote code execution and needs an
     explicit per-command allowlist in the registration capability list. Deferred beyond the
-    initial rebuild.
+    initial rebuild, except refresh: `web-review-plan.md` (M2) makes it browser-invocable through
+    an allowlisted `review/refresh` action that takes no caller-supplied arguments.
+- **Selection**: selection is independent per surface, so selection commands resolve locally in
+  the browser rather than at the producer. Shared intents (notes, filter, note visibility,
+  viewed files) still go to the producer; see G1 and G2 in the seam audit.
 - **Keymap**: chords keep the shared string vocabulary (`keymap.ts`); each client maps chords
   to its own event type and masks what its platform reserves (e.g. browser `Cmd+W`).
 
 Phasing: the catalog split and semantic lowering land in Phase 1 PR 3, alongside the
-navigation intents the semantic commands lower to. Browser key bindings and the command
-palette land with Phase 5, gated by the shared catalog so the two clients cannot drift on what
+navigation intents the semantic commands lower to. Browser key bindings land with M4 and the
+command palette with M5 of `web-review-plan.md`, gated by the shared catalog so the two clients cannot drift on what
 a command means. Brokered host-command invocation is explicitly out of scope until the
 allowlist design exists.
 
@@ -210,7 +222,7 @@ allowlist design exists.
 Import gates prove code _may_ use a primitive, not that it _does_ — a consumer can silently
 re-derive. Every phase therefore passes the same five-rung ladder, and each rung is mechanical:
 
-1. **Boundary gates** (every phase, exists today): `scripts/source-boundaries.test.ts` —
+1. **Boundary gates** (every phase, exists today): `scripts/quality/source-boundaries.test.ts` —
    import containment, shrink-only debt lists, and the extracted-duplicate tombstone list.
    Repaying an audit finding means deleting the duplicate copies **and appending their paths to
    the tombstone list in the same PR**; a resurrected path fails CI forever after.

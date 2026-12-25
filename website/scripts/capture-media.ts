@@ -1,7 +1,7 @@
 /**
  * Capture the landing page's feature media from the real Hunk TUI.
  *
- * Drives `bun run src/main.tsx` inside a PTY (tuistory), renders styled
+ * Drives `bun run packages/hunk/src/main.tsx` inside a PTY (tuistory), renders styled
  * terminal frames to retina images (ghostty-opentui), and assembles the
  * animated captures into looping mp4 + webm clips with ffmpeg.
  *
@@ -9,7 +9,7 @@
  * refresh rituals in website/MEDIA.md; website builds and tests never run it.
  *
  * Usage, from the repository root:
- *   bun run website/scripts/capture-media.ts [stream|agent|mouse|layout|themes]...
+ *   bun run website/scripts/capture-media.ts [stream|agent|mouse|layout|themes|shots]...
  *
  * With no arguments every asset is rebuilt. Video assets need an ffmpeg with
  * libx264 + libvpx-vp9; point FFMPEG at one if it is not on PATH.
@@ -60,7 +60,7 @@ async function launchHunkForCapture(options: { args: string[]; cols: number; row
   const configHome = mkdtempSync(join(tmpdir(), "hunk-capture-config-"));
   const session = await launchTerminal({
     command: process.execPath,
-    args: ["run", join(repoRoot, "src/main.tsx"), "--", ...options.args],
+    args: ["run", join(repoRoot, "packages/hunk/src/main.tsx"), "--", ...options.args],
     cwd: repoRoot,
     cols: options.cols,
     rows: options.rows,
@@ -396,7 +396,7 @@ async function captureAgent() {
   }
 }
 
-/** Video: one diff flipping between split and stack layouts. */
+/** Video: one diff flipping between split and unified layouts. */
 async function captureLayout() {
   // No sidebar and a single pretty file: the layout change is the whole story,
   // and fewer columns keep both split panes readable at page width.
@@ -409,19 +409,85 @@ async function captureLayout() {
     await waitForReview(session, /after\.tsx/);
 
     const story = new Storyboard(session);
-    await session.press("1");
-    await sleep(400);
-    await story.hold(1_900);
     await session.press("2");
     await sleep(400);
     await story.hold(1_900);
     await session.press("1");
     await sleep(400);
     await story.hold(1_900);
+    await session.press("2");
+    await sleep(400);
+    await story.hold(1_900);
 
     await story.writeVideos("feature-layout");
   } finally {
     cleanup();
+  }
+}
+
+/**
+ * The themes the landing page's picker shows, in pill order.
+ *
+ * A spread of the bundled catalog rather than all of it: one neutral default,
+ * the popular community palettes, a warm one, and a light one, so the picker
+ * shows range at a glance. `ThemeShot.astro` names the rest beside them. Ids
+ * are real bundled theme ids — check `BUNDLED_SHIKI_THEME_IDS` before editing,
+ * because a renamed theme silently falls back instead of failing.
+ */
+const HERO_SHOT_THEMES = [
+  { id: "github-dark-default", slug: "github-dark" },
+  { id: "tokyo-night", slug: "tokyo-night" },
+  { id: "catppuccin-mocha", slug: "catppuccin-mocha" },
+  { id: "gruvbox-dark-medium", slug: "gruvbox" },
+  { id: "nord", slug: "nord" },
+  { id: "github-light-default", slug: "github-light" },
+];
+
+/** Stills: one split-view review per themed pill in the hero picker. */
+async function captureShots() {
+  for (const theme of HERO_SHOT_THEMES) {
+    const { session, cleanup } = await launchHunkForCapture({
+      args: [
+        "patch",
+        "examples/6-readme-screenshot/change.patch",
+        "--agent-context",
+        "examples/6-readme-screenshot/agent-context.json",
+        "--mode",
+        "split",
+        "--theme",
+        theme.id,
+      ],
+      // Wide and tall enough to hold the sidebar, both diff columns, and a
+      // note card at once, which is the whole point of the hero frame.
+      cols: 131,
+      rows: 35,
+    });
+    try {
+      await waitForReview(session, /ReviewSummaryCard/);
+      // Sidebar and agent notes on, then hold at the first hunk: its note card
+      // renders in place, so every theme is photographed with the same
+      // furniture. Advancing a hunk scrolls that card out of frame.
+      //
+      // `s` reveals the sidebar rather than hiding it: the responsive default
+      // only shows it on a "full" viewport, which starts at 220 columns (see
+      // resolveResponsiveLayout), and this frame is 131.
+      await session.press("s");
+      await sleep(400);
+      await session.press("a");
+      await sleep(700);
+
+      const webp: Buffer = await renderTerminalToImage(session.getTerminalData(), {
+        format: "webp",
+        quality: 90,
+        devicePixelRatio: DPR,
+        fontSize: FONT_SIZE,
+        lineHeight: LINE_HEIGHT,
+      });
+      writeFileSync(join(publicDir, `shot-${theme.slug}.webp`), webp);
+      console.log(`shots: captured ${theme.id} -> shot-${theme.slug}.webp`);
+    } finally {
+      cleanup();
+    }
   }
 }
 
@@ -544,6 +610,7 @@ const ASSETS: Record<string, () => Promise<void>> = {
   mouse: captureMouse,
   layout: captureLayout,
   themes: captureThemes,
+  shots: captureShots,
 };
 
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));

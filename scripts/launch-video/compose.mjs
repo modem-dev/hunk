@@ -6,6 +6,7 @@
 // <workDir> is the capture output dir (contains frames/) and must have a
 // node_modules with playwright-core matching the Chromium build (see
 // skills/hunk-launch-video/SKILL.md). Composited frames land in <workDir>/out.
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { composeStoryboard } from "@hunk/term-video/compose";
@@ -14,197 +15,261 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "../..");
 const workDir = resolve(process.argv[2] ?? join(repoRoot, ".video-work"));
 
-const REVIEW_TITLE = "hunk diff — line-level review";
-const STML_TITLE = "hunk patch — agent review";
-// Shell scenes actually run bash; keep titles generic rather than naming a
-// shell the capture doesn't launch.
-const CLI_TITLE = "shell — authoring a note";
-const PAGER_TITLE = "shell — git diff | hunk pager";
-const TRIAGE_TITLE = "hunk diff — review-triage extension";
-const GALLERY_TITLE = "hunk diff — file-view gallery extension";
+/** Inline one of the brand page's paper-colored logo exports at a fixed width. */
+function brandLogo(id, width) {
+  const svg = readFileSync(
+    join(repoRoot, "website/public/brand/downloads", `${id}-paper.svg`),
+    "utf8",
+  ).trim();
+  return svg.replace("<svg ", `<svg style="width: ${width}px; height: auto; display: block" `);
+}
+
+const FULL_FRAME = { x: 0.5, y: 0.5, scale: 1 };
+const OPEN_TITLE = "hunk open — taskboard";
+const DOCUMENT_CAMERA = { x: 0.62, y: 0.4, scale: 1.25 };
+const LAYOUT_TITLE = "hunk diff — auto layout";
+const CONFLICT_TITLE = "hunk diff — merge in progress";
+const SCROLL_TITLE = "hunk diff — taskboard";
+const SCROLL_CAMERA = { x: 0, y: 1, scale: 1.3 };
+const SHELL_TITLE = "shell — taskboard";
+const COMPLETION_CAMERA = { x: 0, y: 0, scale: 1.3 };
 
 const OPEN_CARD = `
-  <div class="badge">v0.18.0</div>
-  <h1>hunk</h1>
-  <div class="sub">review agent changesets — <span class="hl">in your terminal</span></div>
+  ${brandLogo("logo-lockup", 640)}
+  <div class="sub" style="margin-top: 22px">version <span class="hl">0.24</span> · made for review</div>
 `;
 
-const EXTENSIONS_CARD = `
+const BROWSE_CARD = `
   <div class="badge">NEW</div>
-  <h2>Extensions</h2>
-  <div class="sub">one TypeScript file · <span class="hl">no build step</span></div>
-  <div class="foot">sidebars · file views · commands · dialogs · themes · VCS backends</div>
+  <h2>Browse any file or folder</h2>
+  <div class="cmds">
+    <div class="cmd"><span class="p">❯</span> hunk open</div>
+  </div>
+  <div class="foot">full syntax-highlighted files · lazy directory tree · live refresh</div>
+`;
+
+const LAYOUT_CARD = `
+  <div class="badge">NEW</div>
+  <h2>Pane-aware auto layout</h2>
+  <div class="sub">split when there's room · unified when there isn't</div>
+  <div class="foot">tunable with <span style="color: #e0af68">auto_split_min_width</span></div>
+`;
+
+const CONFLICT_CARD = `
+  <div class="badge">NEW</div>
+  <h2>Review merge conflicts</h2>
+  <div class="cmds">
+    <div class="cmd"><span class="p">❯</span> hunk diff</div>
+  </div>
+  <div class="foot">conflict diffs during paused merges and rebases</div>
+`;
+
+const SCROLL_OFF_CARD = `
+  <div class="badge">NEW</div>
+  <h2>Scroll-off context</h2>
+  <div class="sub">the cursor never hugs the edge of the screen</div>
+  <div class="foot">5 rows by default · <span style="color: #e0af68">scroll_off = 0</span> restores edge scrolling</div>
+`;
+
+const COMPLETION_CARD = `
+  <div class="badge">NEW</div>
+  <h2>Shell completions</h2>
+  <div class="cmds">
+    <div class="cmd"><span class="p">❯</span> source &lt;(hunk completion bash)</div>
+  </div>
+  <div class="foot">bash and zsh · commands, flags, and flag values</div>
+`;
+
+const ALSO_ITEMS = [
+  ["npm extensions", "hunk extension install @scope/pkg"],
+  ["faster first keypress", "syntax highlighting moved to a worker"],
+  ["lighter --watch", "long-running sessions no longer leak memory"],
+  ["remappable save", "hunk.review.saveNote for the note composer"],
+  ["extension APIs", "independent side panes and review filters"],
+];
+
+const ALSO_CARD = `
+  <h2>Also in 0.24</h2>
+  <div style="display: grid; grid-template-columns: auto auto; gap: 18px 40px; text-align: left; font-size: 36px; margin-top: 10px">
+    ${ALSO_ITEMS.map(
+      ([name, detail]) =>
+        `<div style="color: #e0af68; font-weight: 700">${name}</div><div style="color: #c3cadf">${detail}</div>`,
+    ).join("\n    ")}
+  </div>
+  <div class="foot">plus 50+ fixes and polish · full notes at hunk.dev/changelog</div>
 `;
 
 const OUTRO_CARD = `
-  <h2>hunk 0.18 — out now</h2>
-  <div class="cmds">
-    <div class="cmd"><span class="p">❯</span> npm i -g hunkdiff</div>
-    <div class="cmd"><span class="p">❯</span> brew install hunk</div>
+  ${brandLogo("logo-lockup", 420)}
+  <div class="cmds" style="margin-top: 18px">
+    <div class="cmd" style="font-size: 38px"><span class="p">❯</span> curl -fsSL https://hunk.dev/install.sh | sh</div>
+    <div class="cmd" style="font-size: 38px"><span class="p">❯</span> npm i -g hunkdiff</div>
   </div>
-  <div class="foot">STML notes: --experimental &nbsp;·&nbsp; extensions: docs/extensions.md &nbsp;·&nbsp; github.com/modem-dev/hunk</div>
+  <div class="foot">already installed? <span style="color: #e0af68">hunk update</span> · hunk.dev</div>
 `;
 
 // One entry per storyboard shot; timing/caption semantics are documented in
 // @hunk/term-video/plan.
 const SHOTS = [
   { kind: "card", html: OPEN_CARD, dur: 3.0, enter: true },
+
+  // hunk open: tree walk, then the complete document.
+  { kind: "card", html: BROWSE_CARD, dur: 2.8, enter: true },
   {
     kind: "term",
-    img: "review-walk-00",
-    title: REVIEW_TITLE,
-    dur: 1.0,
+    img: "open-overview",
+    title: OPEN_TITLE,
+    dur: 1.8,
     enter: true,
-    capKey: "cursor",
-    caption: `<span class="badge">NEW</span> line-level review — <span class="hl">j/k</span> moves a real cursor`,
+    camera: FULL_FRAME,
+    capKey: "open-tree",
+    caption: `<span class="badge">NEW</span> browse a project — no diff required`,
   },
-  // The captured j/k walk plays back step by step: 9 more frames down the
-  // diff (pausing at the bottom), then 4 back up to the line we comment on.
-  ...Array.from({ length: 9 }, (_, i) => ({
+  ...Array.from({ length: 6 }, (_, i) => ({
     kind: "term",
-    img: `review-walk-${String(i + 1).padStart(2, "0")}`,
-    title: REVIEW_TITLE,
-    dur: i === 8 ? 0.55 : 0.22,
-    capKey: "cursor",
-  })),
-  ...Array.from({ length: 4 }, (_, i) => ({
-    kind: "term",
-    img: `review-walk-${10 + i}`,
-    title: REVIEW_TITLE,
-    dur: i === 3 ? 0.8 : 0.22,
-    capKey: "cursor",
+    img: `open-tree-${i}`,
+    title: OPEN_TITLE,
+    dur: i === 5 ? 1.2 : 0.32,
+    camera: FULL_FRAME,
+    highlight: { x: 0.004, y: 0.03, width: 0.236, height: 0.395, label: "Git-aware tree" },
+    highlightKey: "open-tree",
+    capKey: "open-tree",
   })),
   {
     kind: "term",
-    img: "review-draft",
-    title: REVIEW_TITLE,
-    dur: 1.4,
-    capKey: "comment",
-    caption: `press <span class="hl">c</span> — comment exactly where you're looking`,
-  },
-  { kind: "term", img: "review-typed", title: REVIEW_TITLE, dur: 2.0, capKey: "comment" },
-  {
-    kind: "term",
-    img: "review-note",
-    title: REVIEW_TITLE,
-    dur: 2.6,
-    capKey: "note",
-    caption: `saved inline — right beside the change`,
-  },
-  {
-    kind: "term",
-    img: "stml-review",
-    title: STML_TITLE,
-    dur: 2.6,
-    capKey: "notes",
-    caption: `Agent notes ride along with <span class="hl">every diff</span>`,
-  },
-  {
-    kind: "term",
-    img: "stml-notes",
-    title: STML_TITLE,
-    dur: 4.2,
-    capKey: "stml",
-    caption: `<span class="badge">NEW</span> STML — notes are <span class="hl">markup</span>, rendered as terminal UI`,
-  },
-  { kind: "term", img: "stml-scroll-4", title: STML_TITLE, dur: 0.25, capKey: "stml" },
-  { kind: "term", img: "stml-scroll-9", title: STML_TITLE, dur: 0.25, capKey: "stml" },
-  {
-    kind: "term",
-    img: "stml-note-2",
-    title: STML_TITLE,
-    dur: 3.4,
-    capKey: "vocab",
-    caption: `badges · flow boxes · gauges · <span class="hl">code blocks</span>`,
-  },
-  {
-    kind: "term",
-    img: "cli-typing-10",
-    title: CLI_TITLE,
-    dur: 0.4,
-    capKey: "cli",
-    caption: `write it <span class="dim">→</span> preview it, straight from the CLI`,
-  },
-  { kind: "term", img: "cli-typing-22", title: CLI_TITLE, dur: 0.3, capKey: "cli" },
-  { kind: "term", img: "cli-typing-34", title: CLI_TITLE, dur: 0.3, capKey: "cli" },
-  { kind: "term", img: "cli-typed", title: CLI_TITLE, dur: 0.6, capKey: "cli" },
-  {
-    kind: "term",
-    img: "cli-rendered",
-    title: CLI_TITLE,
+    img: "open-document",
+    title: OPEN_TITLE,
     dur: 3.0,
-    capKey: "cli-out",
-    caption: `<span class="hl">hunk markup render</span> — the exact output your reviewer sees`,
+    camera: DOCUMENT_CAMERA,
+    cameraKey: "open-document",
+    motion: 0.85,
+    capKey: "open-document",
+    caption: `<span class="hl">Enter</span> opens the complete, highlighted file`,
+  },
+  ...Array.from({ length: 6 }, (_, i) => ({
+    kind: "term",
+    img: `open-scroll-${i}`,
+    title: OPEN_TITLE,
+    dur: i === 5 ? 1.4 : 0.4,
+    camera: DOCUMENT_CAMERA,
+    cameraKey: "open-document",
+    capKey: "open-scroll",
+    caption: `scroll it like any review — keyboard or mouse`,
+  })),
+
+  // Pane-aware auto layout: the files pane toggles split ⇄ unified.
+  { kind: "card", html: LAYOUT_CARD, dur: 2.6, enter: true },
+  {
+    kind: "term",
+    img: "layout-split",
+    title: LAYOUT_TITLE,
+    dur: 2.4,
+    enter: true,
+    capKey: "layout-split",
+    caption: `plenty of width — <span class="hl">split</span> view`,
   },
   {
     kind: "term",
-    img: "pager-typing-9",
-    title: PAGER_TITLE,
-    dur: 0.5,
-    capKey: "pipe",
-    caption: `<span class="badge">NEW</span> pipe anything — <span class="hl">git diff | hunk pager</span>`,
-  },
-  { kind: "term", img: "pager-typed", title: PAGER_TITLE, dur: 0.6, capKey: "pipe" },
-  { kind: "term", img: "pager-review", title: PAGER_TITLE, dur: 2.2, capKey: "pipe" },
-  {
-    kind: "term",
-    img: "pager-sidebar",
-    title: PAGER_TITLE,
-    dur: 2.6,
-    capKey: "pipe-full",
-    caption: `a <span class="hl">full review</span> from any pipe — sidebar, layouts, navigation`,
-  },
-  { kind: "card", html: EXTENSIONS_CARD, dur: 2.8, enter: true },
-  {
-    kind: "term",
-    img: "triage-sidebar",
-    title: TRIAGE_TITLE,
-    dur: 3.4,
-    capKey: "sidebar",
-    caption: `<span class="badge">NEW</span> build <span class="hl">custom sidebars</span>`,
-  },
-  {
-    kind: "term",
-    img: "triage-select",
-    title: TRIAGE_TITLE,
+    img: "layout-unified",
+    title: LAYOUT_TITLE,
     dur: 2.8,
-    capKey: "dialogs",
-    caption: `register <span class="hl">commands & dialogs</span> on your own keys`,
-  },
-  { kind: "term", img: "triage-rationale", title: TRIAGE_TITLE, dur: 2.0, capKey: "dialogs" },
-  {
-    kind: "term",
-    img: "triage-board",
-    title: TRIAGE_TITLE,
-    dur: 3.4,
-    capKey: "board",
-    caption: `<span class="dim">example:</span> a live triage board — <span class="hl">state, events, theme</span> in one API`,
+    highlight: { x: 0.004, y: 0.068, width: 0.162, height: 0.256, label: "files pane" },
+    capKey: "layout-unified",
+    caption: `open the files pane — it switches to <span class="hl">unified</span>`,
   },
   {
     kind: "term",
-    img: "fileview-palette-raw",
-    title: GALLERY_TITLE,
-    dur: 2.6,
-    capKey: "fileview",
-    caption: `<span class="badge">NEW</span> replace any diff with a <span class="hl">custom file view</span>`,
+    img: "layout-split-again",
+    title: LAYOUT_TITLE,
+    dur: 2.0,
+    capKey: "layout-split-again",
+    caption: `close it — back to split`,
+  },
+
+  // Conflict diffs during a paused merge.
+  { kind: "card", html: CONFLICT_CARD, dur: 2.6, enter: true },
+  {
+    kind: "term",
+    img: "conflict-review",
+    title: CONFLICT_TITLE,
+    dur: 2.4,
+    enter: true,
+    camera: FULL_FRAME,
+    cameraKey: "conflict",
+    capKey: "conflict",
+    caption: `mid-merge? the conflicts are <span class="hl">the review</span>`,
   },
   {
     kind: "term",
-    img: "fileview-palette-rendered",
-    title: GALLERY_TITLE,
-    dur: 3.6,
-    capKey: "swatches",
-    caption: `<span class="dim">example:</span> press <span class="hl">F8</span> — a CSS palette becomes swatches`,
-  },
-  {
-    kind: "term",
-    img: "fileview-deps-rendered",
-    title: GALLERY_TITLE,
+    img: "conflict-review",
+    title: CONFLICT_TITLE,
     dur: 3.2,
-    capKey: "semver",
-    caption: `<span class="dim">example:</span> dependency bumps, highlighted by <span class="hl">semver</span>`,
+    camera: { x: 0.35, y: 0.78, scale: 1.4 },
+    cameraKey: "conflict",
+    highlight: { x: 0.008, y: 0.6875, width: 0.6, height: 0.156 },
+    motion: 0.85,
+    capKey: "conflict-sides",
+    caption: `both sides, between the markers, in context`,
   },
-  { kind: "card", html: OUTRO_CARD, dur: 4.8, enter: true },
+
+  // scroll_off: the cursor walks down, then the view scrolls ahead of it.
+  { kind: "card", html: SCROLL_OFF_CARD, dur: 2.6, enter: true },
+  ...Array.from({ length: 10 }, (_, i) => ({
+    kind: "term",
+    img: `scrolloff-step-${String(i + 10).padStart(2, "0")}`,
+    title: SCROLL_TITLE,
+    dur: i === 0 ? 1.2 : 0.18,
+    enter: i === 0,
+    camera: SCROLL_CAMERA,
+    cameraKey: "scrolloff",
+    capKey: "scrolloff-step",
+    caption: `step through a diff with <span class="hl">j</span>`,
+  })),
+  ...Array.from({ length: 14 }, (_, i) => ({
+    kind: "term",
+    img: `scrolloff-step-${String(i + 20).padStart(2, "0")}`,
+    title: SCROLL_TITLE,
+    dur: i === 13 ? 1.6 : 0.26,
+    camera: SCROLL_CAMERA,
+    cameraKey: "scrolloff",
+    highlight: { x: 0.004, y: 0.812, width: 0.76, height: 0.158 },
+    highlightKey: "scrolloff",
+    capKey: "scrolloff-context",
+    caption: `the view scrolls early — <span class="hl">5 rows</span> stay ahead`,
+  })),
+
+  // Shell completions.
+  { kind: "card", html: COMPLETION_CARD, dur: 2.6, enter: true },
+  {
+    kind: "term",
+    img: "completion-commands",
+    title: SHELL_TITLE,
+    dur: 2.6,
+    enter: true,
+    camera: COMPLETION_CAMERA,
+    capKey: "completion-commands",
+    caption: `<span class="hl">Tab</span> completes every command`,
+  },
+  {
+    kind: "term",
+    img: "completion-mode-typed",
+    title: SHELL_TITLE,
+    dur: 0.6,
+    camera: COMPLETION_CAMERA,
+    capKey: "completion-modes",
+    caption: `…and flag values`,
+  },
+  {
+    kind: "term",
+    img: "completion-modes",
+    title: SHELL_TITLE,
+    dur: 2.4,
+    camera: COMPLETION_CAMERA,
+    capKey: "completion-modes",
+  },
+
+  { kind: "card", html: ALSO_CARD, dur: 5.0, enter: true },
+  { kind: "card", html: OUTRO_CARD, dur: 4.2, enter: true },
 ];
 
 const result = await composeStoryboard({ shots: SHOTS, workDir, rootDir: repoRoot });

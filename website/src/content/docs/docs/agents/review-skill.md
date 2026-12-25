@@ -1,32 +1,39 @@
 ---
 title: Hunk review skill
-description: Load the versioned machine guidance that teaches coding agents Hunk's live review protocol.
+description: Install the versioned skill that teaches coding agents Hunk's live review commands.
 ---
 
-Hunk ships a generated `hunk-review` skill with every installation. It is the authoritative machine-facing workflow for session selection, efficient review inspection, navigation, reloads, and comments.
+Every Hunk installation bundles a `hunk-review` skill. It teaches agents how to find a live session, inspect the review efficiently, navigate, reload, and leave notes, and it tells them not to launch the interactive TUI themselves.
 
-## Locate the installed skill
+## Install it
 
-```bash
-hunk skill path
-```
-
-Load or symlink the returned file according to your coding agent's skill mechanism. Resolve the path again after upgrades so the guidance stays aligned with the installed CLI.
-
-For agents that need a stable web-readable URL, use the [generated Hunk review skill](/docs/hunk-review-skill.md). The published artifact and installed skill are rendered by the same function; neither is a handwritten copy.
-
-## Why it is generated
-
-The checked-in `skills/hunk-review/SKILL.md` is rendered from typed command metadata and agent error definitions in Hunk's source. Parser help, examples, constraints, and common remedies therefore share ownership instead of drifting as separate handwritten copies.
-
-Do not edit the generated skill directly. Contributors change `src/hunk-review/skillDocument.ts`, `src/session/agent/surface.ts`, or `src/session/agent/errors.ts`, then run:
+Install the skill with the `skills` CLI:
 
 ```bash
-bun run generate:skill
+npx skills add modem-dev/hunk -g --skill hunk-review
 ```
 
-## Use it safely
+`-g` installs the skill for your user instead of one project. Add `-a <agent>` (for example `-a claude-code`) to install it for a single agent.
 
-The skill instructs agents to avoid launching interactive commands such as `hunk diff` themselves. The user owns the TUI; the agent talks to an already-live review through `hunk session *`.
+The installed file is a pointer: it tells the agent to run `hunk skill show hunk-review` and follow the output. Hunk versions before 0.24 lack `hunk skill show`, so the pointer falls back to reading the file printed by `hunk skill path hunk-review`. The instructions therefore come from the Hunk binary on your `PATH` and stay in step with it after every upgrade; you don't need to reinstall the skill.
 
-For the human workflow around that surface, start with [Review with an agent](/docs/agents/review-with-an-agent/).
+## Load it without the skills CLI
+
+| Agent setup                             | Command                                               |
+| --------------------------------------- | ----------------------------------------------------- |
+| Loads instructions on demand            | `hunk skill show` prints the skill to stdout.         |
+| Loads or symlinks skill files from disk | `hunk skill path` prints the bundled file's path.     |
+| Can only fetch URLs                     | Use the [published copy](/docs/hunk-review-skill.md). |
+
+The published copy tracks the newest Hunk release, so prefer `hunk skill show` when your installed Hunk might be older.
+
+## Other bundled skills
+
+`hunk-extensions` teaches agents to build [extensions](/docs/extend/extensions/) against the `hunkdiff/extension` API:
+
+```bash
+npx skills add modem-dev/hunk -g --skill hunk-extensions
+hunk skill show hunk-extensions
+```
+
+For the human side of the workflow, start with [Review with an agent](/docs/agents/review-with-an-agent/).

@@ -45,6 +45,17 @@ export default defineConfig({
               description: "Drop-in agent skill for driving a live Hunk review session.",
             },
             {
+              label: "Hunk compared with other diff tools",
+              url: "https://hunk.dev/compare/",
+              description:
+                "Head-to-head pages for delta, difftastic, diff-so-fancy, git diff, and Plannotator. Each is also served as Markdown at the same URL plus `.md`.",
+            },
+            {
+              label: "Hunk changelog",
+              url: "https://hunk.dev/changelog/",
+              description: "Every release, grouped by minor series, with per-version change lists.",
+            },
+            {
               label: "GitHub repository",
               url: "https://github.com/modem-dev/hunk",
               description: "Source, issues, and changelog.",
@@ -55,9 +66,10 @@ export default defineConfig({
           customSelectors: { all: ["a.sl-anchor-link"] },
           // Lead with the overview and onboarding pages rather than alphabetical order.
           promote: ["docs", "docs/start/**"],
-          // Extension authoring is a niche, code-heavy slice of the docs. It stays in
-          // llms-full.txt but is dropped from the smaller context-constrained variant.
-          exclude: ["docs/extend/**", "docs/reference/opentui-components"],
+          // Extension authoring is a niche, code-heavy slice of the docs, and the changelog is
+          // long and grows every release. Both stay in llms-full.txt — which is what answers
+          // "which version added X" — but drop out of the context-constrained variant.
+          exclude: ["docs/extend/**", "docs/reference/opentui-components", "changelog/**"],
         }),
       ],
       head: [
@@ -65,7 +77,10 @@ export default defineConfig({
           tag: "script",
           attrs: { defer: true, src: "/_vercel/insights/script.js" },
         },
-        { tag: "link", attrs: { rel: "icon", href: "/docs/favicon.svg", type: "image/svg+xml" } },
+        // Starlight links /favicon.svg itself; these add the PNG fallback and the touch icon that
+        // the marketing pages carry, so docs and changelog tabs show the same mark.
+        { tag: "link", attrs: { rel: "icon", href: "/icon.png", type: "image/png" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-icon.png" } },
         { tag: "meta", attrs: { property: "og:type", content: "website" } },
         { tag: "meta", attrs: { property: "og:site_name", content: "Hunk documentation" } },
         { tag: "meta", attrs: { property: "og:image", content: "https://hunk.dev/og.png" } },
@@ -96,6 +111,7 @@ export default defineConfig({
         Footer: "./src/components/docs/DocsFooter.astro",
         Head: "./src/components/docs/DocsHead.astro",
         Header: "./src/components/docs/DocsHeader.astro",
+        MarkdownContent: "./src/components/docs/DocsMarkdownContent.astro",
         MobileMenuFooter: "./src/components/docs/DocsMobileMenuFooter.astro",
         Sidebar: "./src/components/docs/DocsSidebar.astro",
         ThemeProvider: "./src/components/docs/LightThemeProvider.astro",
@@ -121,6 +137,7 @@ export default defineConfig({
             { label: "Git pager and difftool", slug: "docs/workflows/git-pager-and-difftool" },
             { label: "Jujutsu and Sapling", slug: "docs/workflows/jujutsu-and-sapling" },
             { label: "Watch mode", slug: "docs/workflows/watch-mode" },
+            { label: "Browser review", slug: "docs/workflows/browser-review" },
           ],
         },
         {
@@ -165,9 +182,15 @@ export default defineConfig({
           items: [
             { label: "Troubleshooting", slug: "docs/help/troubleshooting" },
             { label: "Terminal and platform compatibility", slug: "docs/help/compatibility" },
-            { label: "Deployment integration", slug: "docs/help/deployment" },
+            { label: "Send feedback", slug: "docs/help/feedback" },
           ],
         },
+        // One link rather than a group: the changelog is generated, grows every release, and
+        // carries its own series navigation, so listing 19 versions here would bury the docs.
+        { label: "Changelog", link: "/changelog/" },
+        // The comparison cluster lives outside the docs but answers a docs-shaped question
+        // ("should I be using this instead of delta?"), so it gets one link rather than a page.
+        { label: "Compare with other tools", link: "/compare/" },
       ],
     }),
   ],

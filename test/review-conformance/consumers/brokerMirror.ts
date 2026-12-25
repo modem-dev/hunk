@@ -10,10 +10,13 @@
  * Driving the shared fixtures through the mirror's own update path is what proves it has
  * no comparison rules of its own (`docs/browser-review-seam-audit.md`, C1).
  */
-import type { ReviewPublicationAddress } from "../../../src/core/review/generationOrder";
-import { ReviewMirror } from "../../../src/session/broker/reviewMirror";
-import { REVIEW_PATCH_CONTENT_TYPE, reviewResourceId } from "../../../src/core/review/resources";
-import type { HunkReviewResourceCatalogV1 } from "../../../src/session/reviewProtocol";
+import type { ReviewPublicationAddress } from "../../../packages/hunk/src/core/review/generationOrder";
+import { ReviewMirror } from "../../../packages/hunk/src/session/broker/reviewMirror";
+import {
+  REVIEW_PATCH_CONTENT_TYPE,
+  reviewResourceId,
+} from "../../../packages/hunk/src/core/review/resources";
+import type { ReviewResourceCatalog } from "../../../packages/hunk/src/session/reviewProtocol";
 import type { ReviewOrderingConsumer } from "../types";
 
 const FILE_KEY = "file:0123456789abcdef";
@@ -25,7 +28,7 @@ const FILE_KEY = "file:0123456789abcdef";
  * arriving publication is always given one — otherwise the mirror would decline for a
  * reason the fixture is not about.
  */
-function catalogFor(generation: string): HunkReviewResourceCatalogV1 {
+function catalogFor(generation: string): ReviewResourceCatalog {
   return {
     generation,
     fileKeysByRuntimeId: { "file-1": FILE_KEY },

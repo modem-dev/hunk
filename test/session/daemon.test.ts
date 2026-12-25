@@ -2,12 +2,18 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Subprocess } from "bun";
 import { createServer } from "node:net";
 import { cleanupTestConfigHomes, createTestConfigHome } from "../helpers/config-home";
+import { createTestRuntimeDir } from "../helpers/runtime-dir";
 
 const repoRoot = process.cwd();
 // Spawned hunk processes must assert built-in defaults, not the developer's ambient user config.
 const testConfigHome = createTestConfigHome();
+// Spawned daemons mint credentials here, never in the developer's real runtime dir.
+const { env: testRuntimeEnv, cleanup: cleanupTestRuntimeDir } = createTestRuntimeDir(
+  "hunk-session-daemon-runtime-",
+);
 
 afterAll(cleanupTestConfigHomes);
+afterAll(cleanupTestRuntimeDir);
 const spawned: Subprocess[] = [];
 
 async function reserveLoopbackPort() {
@@ -52,7 +58,7 @@ async function readHealth(port: number) {
       return null;
     }
 
-    return (await response.json()) as { ok: boolean; pid: number };
+    return (await response.json()) as { ok: boolean };
   } catch {
     return null;
   }
@@ -75,7 +81,9 @@ afterEach(async () => {
 describe("session daemon lifecycle", () => {
   test("exits cleanly after SIGTERM instead of hot-looping after server shutdown", async () => {
     const port = await reserveLoopbackPort();
-    const proc = Bun.spawn(["bun", "run", "src/main.tsx", "daemon", "serve"], {
+    // Invoke the Bun executable directly so this handle owns the daemon on Windows instead of a
+    // `bun run` launcher that can exit before its child releases the listening socket.
+    const proc = Bun.spawn([process.execPath, "packages/hunk/src/main.tsx", "daemon", "serve"], {
       cwd: repoRoot,
       stdin: "ignore",
       stdout: "pipe",
@@ -83,20 +91,22 @@ describe("session daemon lifecycle", () => {
       env: {
         ...process.env,
         XDG_CONFIG_HOME: testConfigHome,
+        ...testRuntimeEnv,
         HUNK_MCP_PORT: String(port),
       },
     });
     spawned.push(proc);
 
     const health = await waitUntil("daemon health", () => readHealth(port), 3_000, 50);
-    expect(health).toMatchObject({ ok: true, pid: proc.pid });
+    expect(health).toMatchObject({ ok: true });
 
     let exited = false;
     void proc.exited.then(() => {
       exited = true;
     });
 
-    process.kill(proc.pid, "SIGTERM");
+    // This test owns the spawned process handle; public health intentionally exposes no PID.
+    proc.kill("SIGTERM");
 
     await waitUntil("daemon serve process exit", () => (exited ? true : null), 1_500, 25);
     await waitUntil("daemon port close", async () =>
