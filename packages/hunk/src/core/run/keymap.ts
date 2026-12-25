@@ -64,13 +64,16 @@ export interface ResolveCommandKeysOptions {
  * Canonical spelling of a parsed chord, for comparing bindings.
  *
  * `"G"`, `"shift+g"`, and `"SHIFT+G"` are one chord; comparing the strings the
- * user typed would treat them as three. Modifier order is fixed so the
- * canonical form depends only on what the chord means.
+ * user typed would treat them as three. `"return"` and `"enter"` name one key,
+ * as `matchesKeyChord` treats them. Modifier order is fixed so the canonical
+ * form depends only on what the chord means.
  */
 function canonicalizeChord(parsed: ParsedKeyChord) {
+  const base = parsed.base === "return" ? "enter" : parsed.base;
+
   return (
     `${parsed.ctrl ? "ctrl+" : ""}${parsed.meta ? "meta+" : ""}` +
-    `${parsed.option ? "option+" : ""}${parsed.shift ? "shift+" : ""}${parsed.base}`
+    `${parsed.option ? "option+" : ""}${parsed.shift ? "shift+" : ""}${base}`
   );
 }
 
