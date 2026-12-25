@@ -130,20 +130,26 @@ export function resolveWordDiffHighlightBg(contentBg: string, lineBg: string, si
 /**
  * Resolve the changed-text background for one side of a split-view replacement.
  *
- * Each modified color falls back to the side's own, so a theme may set either one alone. A pair
- * that sits too close together strengthens toward the theme's modified accent rather than the
- * side's sign color, which keeps both sides alike.
+ * Each modified color falls back to the side's own, so a theme may set either one alone. A shared
+ * changed-text color stays the same on both sides: when it sits too close to either line color, both
+ * sides use the one replacement strengthened toward the theme's modified accent.
  */
 function modifiedWordDiffBg(kind: "addition" | "deletion", theme: AppTheme) {
+  const sharedBg = theme.modifiedContentBg;
+  if (sharedBg) {
+    const lineBgs = theme.modifiedBg ? [theme.modifiedBg] : [theme.removedBg, theme.addedBg];
+    return (
+      lineBgs
+        .map((lineBg) => resolveWordDiffHighlightBg(sharedBg, lineBg, theme.fileModified))
+        .find((resolved) => resolved !== sharedBg) ?? sharedBg
+    );
+  }
+
   const isAddition = kind === "addition";
   return resolveWordDiffHighlightBg(
-    theme.modifiedContentBg ?? (isAddition ? theme.addedContentBg : theme.removedContentBg),
+    isAddition ? theme.addedContentBg : theme.removedContentBg,
     theme.modifiedBg ?? (isAddition ? theme.addedBg : theme.removedBg),
-    theme.modifiedContentBg
-      ? theme.fileModified
-      : isAddition
-        ? theme.addedSignColor
-        : theme.removedSignColor,
+    isAddition ? theme.addedSignColor : theme.removedSignColor,
   );
 }
 

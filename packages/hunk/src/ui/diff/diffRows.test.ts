@@ -784,6 +784,16 @@ describe("Pierre diff rows", () => {
     });
     expect(oldBg).not.toBe("#26333f");
     expect(newBg).toBe(oldBg);
+
+    // That holds without a shared line color, when only one side's line is too close.
+    const [oldOwnLineBg, newOwnLineBg] = await changedTextBgs({
+      removedBg: "#25323e",
+      addedBg: "#294436",
+      modifiedContentBg: "#26333f",
+      fileModified: "#58a6ff",
+    });
+    expect(oldOwnLineBg).not.toBe("#26333f");
+    expect(newOwnLineBg).toBe(oldOwnLineBg);
   });
 
   test("renders planned split rows to copyable visible text", () => {
