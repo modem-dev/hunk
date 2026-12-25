@@ -484,13 +484,15 @@ export function useExtensionPaneController({
     return availabilitySnapshot.available.has(pane.registered);
   });
 
-  // A pane that was never asked is planned as absent, which must not read as closed: the plan that
-  // follows its answer would slide it in after a resize or reload instead of just showing it.
+  // A pane that was never asked is planned as absent, or at its default size. That plan must not
+  // count as one the user has seen: the plan that follows its answer would slide the pane in after a
+  // resize or reload instead of just showing it, or cut its slide short to correct the size.
   const paneLayoutSettled =
     availabilitySnapshot.asked !== null &&
     candidatePanes.every(
       ({ registered }) =>
-        !registered.pane.available || availabilitySnapshot.asked?.has(registered) === true,
+        (!registered.pane.available && !registered.pane.preferredSize) ||
+        availabilitySnapshot.asked?.has(registered) === true,
     );
 
   // A same-key reload may move a pane between axes; never reinterpret columns as rows.
@@ -504,6 +506,14 @@ export function useExtensionPaneController({
     }
     return sizes;
   }, [paneSizeOverrides, sessionPanes]);
+
+  // Opening or closing a pane asks the panes again, and that round's answers arrive as a new map even
+  // when they say the same. Compare the sizes the plan reads: a new plan would end the slide that the
+  // same key press started.
+  const plannedPreferredSizes = sessionPanes
+    .filter(({ key }) => acceptedOpenPaneKeys.includes(key))
+    .map(({ registered }) => availabilitySnapshot.preferredSizes.get(registered) ?? "")
+    .join(",");
 
   // Compute geometry from accepted panes only; extension callbacks never run here.
   const paneLayout = useMemo(
@@ -520,12 +530,12 @@ export function useExtensionPaneController({
       }),
     [
       acceptedOpenPaneKeys.join("\0"),
-      availabilitySnapshot.preferredSizes,
       bodyHeight,
       bodyWidth,
       minReviewHeight,
       minReviewWidth,
       paneSizes,
+      plannedPreferredSizes,
       sessionPanes,
     ],
   );

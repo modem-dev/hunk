@@ -7,6 +7,7 @@ import {
   useRef,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type {
   ExtensionDiffFile,
@@ -116,6 +117,19 @@ export interface ExtensionPaneHostProps {
   onRenderFailure?: () => void;
 }
 
+/** What a pane's public actions call, kept current by the host without rendering the pane again. */
+type PaneActionTargets = Pick<
+  ExtensionPaneHostProps,
+  "files" | "notify" | "onCopyText" | "onSelectFile" | "onSelectHunk" | "onRevealLine"
+> & { presentation: ExtensionReviewPresentationControls };
+
+type ExtensionPaneHostViewProps = Omit<
+  ExtensionPaneHostProps,
+  Exclude<keyof PaneActionTargets, "presentation">
+> & {
+  actionTargetsRef: RefObject<PaneActionTargets>;
+};
+
 /** Review facts one pane render reads together, and `available` accepts or turns down together. */
 type PaneReviewFacts = Pick<
   ExtensionPaneHostProps,
@@ -160,10 +174,10 @@ function useAnsweredAvailability(
 
 /** Mount a public pane component inside the exact rectangle planned by the host. */
 function ExtensionPaneHostView({
+  actionTargetsRef,
   registered,
   review = null,
   reviewGeneration = null,
-  files,
   fileViews,
   selectedFileId,
   selectedHunkIndex,
@@ -174,38 +188,14 @@ function ExtensionPaneHostView({
   currentLine,
   showTopChrome = false,
   keybindings,
-  notify,
-  onCopyText,
-  onSelectFile,
-  onSelectHunk,
-  onRevealLine,
-  presentation = EMPTY_PRESENTATION_CONTROLS,
   onActivateSurface,
   onRenderFailure,
-}: ExtensionPaneHostProps) {
+}: ExtensionPaneHostViewProps) {
   const { extensionId } = registered;
   const publicTheme = useMemo(() => toExtensionPaintTheme(theme), [theme]);
   // Selection rerenders the pane host, but it does not replace the capabilities these callbacks
   // represent. Keep the public actions stable so memoized extension rows do not all repaint when
   // only the selected file changed; ref indirection still invokes the latest host generation.
-  const actionTargetsRef = useRef({
-    files,
-    notify,
-    onCopyText,
-    onSelectFile,
-    onSelectHunk,
-    onRevealLine,
-    presentation,
-  });
-  actionTargetsRef.current = {
-    files,
-    notify,
-    onCopyText,
-    onSelectFile,
-    onSelectHunk,
-    onRevealLine,
-    presentation,
-  };
   const actions = useMemo<ExtensionPaneActions>(
     () =>
       Object.freeze({
@@ -232,7 +222,7 @@ function ExtensionPaneHostView({
           actionTargetsRef.current.presentation.clearPresentationScope();
         },
       }),
-    [extensionId],
+    [actionTargetsRef, extensionId],
   );
   const View = registered.pane.component as (props: ExtensionPaneProps) => ReactNode;
   const viewProps: ExtensionPaneProps = {
@@ -253,7 +243,7 @@ function ExtensionPaneHostView({
   const onMouseDown = (event: TuiMouseEvent) => {
     if (event.button !== MouseButton.LEFT) return;
     onActivateSurface?.(paneKey(registered));
-    activatePane(registered, notify);
+    activatePane(registered, actionTargetsRef.current.notify);
   };
   const box = (children: ReactNode) => (
     <box
@@ -289,7 +279,7 @@ function ExtensionPaneHostView({
       onError={(error) => {
         const fallbackNotice =
           onRenderFailure || filesChrome ? "" : " • using the built-in files pane";
-        notify(
+        actionTargetsRef.current.notify(
           `Extension ${extensionId} pane "${registered.pane.id}" failed rendering • ${describeError(error)}${fallbackNotice}`,
           "warning",
         );
@@ -301,15 +291,18 @@ function ExtensionPaneHostView({
   );
 }
 
-/** Avoid repainting panes that did not opt into current-line updates. */
+/**
+ * Avoid repainting panes that did not opt into current-line updates.
+ *
+ * Callbacks are left out on purpose: the pane reads them through `actionTargetsRef`. Presentation
+ * controls go the same way, but are compared because new ones mean a new extension registry.
+ */
 const MemoizedExtensionPaneHostView = memo(
   ExtensionPaneHostView,
   (previous, next) =>
     previous.registered === next.registered &&
     previous.review === next.review &&
     previous.reviewGeneration === next.reviewGeneration &&
-    previous.files.length === next.files.length &&
-    previous.files.every((file, index) => file === next.files[index]) &&
     previous.fileViews.length === next.fileViews.length &&
     previous.fileViews.every((fileView, index) => fileView === next.fileViews[index]) &&
     previous.presentation === next.presentation &&
@@ -346,6 +339,13 @@ export function ExtensionPaneHost({
   selectedHunkIndex,
   placement,
   currentLine,
+  files,
+  notify,
+  onCopyText,
+  onSelectFile,
+  onSelectHunk,
+  onRevealLine,
+  presentation = EMPTY_PRESENTATION_CONTROLS,
   ...host
 }: ExtensionPaneHostProps & {
   /** False while the pane awaits, or has lost, acceptance of the current review facts. */
@@ -366,5 +366,26 @@ export function ExtensionPaneHost({
     currentLine,
   });
 
-  return facts ? <MemoizedExtensionPaneHostView {...host} {...facts} /> : null;
+  // Written on every host render, so an action never calls a callback from before the last one, even
+  // when nothing the pane shows has changed and its view is skipped.
+  const actionTargets: PaneActionTargets = {
+    files,
+    notify,
+    onCopyText,
+    onSelectFile,
+    onSelectHunk,
+    onRevealLine,
+    presentation,
+  };
+  const actionTargetsRef = useRef(actionTargets);
+  actionTargetsRef.current = actionTargets;
+
+  return facts ? (
+    <MemoizedExtensionPaneHostView
+      {...host}
+      {...facts}
+      presentation={presentation}
+      actionTargetsRef={actionTargetsRef}
+    />
+  ) : null;
 }

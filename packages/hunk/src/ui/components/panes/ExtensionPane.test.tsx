@@ -283,6 +283,52 @@ describe("ExtensionPaneHost actions", () => {
     });
   });
 
+  test("calls the host's latest callbacks from a pane that had nothing to redraw", async () => {
+    const files = createTestFiles();
+    const fileViews = toReadOnlyFileViews(files);
+    const selected: string[] = [];
+    let views = 0;
+    let actions!: ExtensionPaneProps["actions"];
+    let setHostRender!: (render: string) => void;
+    const registered = registeredView((props) => {
+      views += 1;
+      actions = props.actions;
+      return <text content="pane" />;
+    });
+    const theme = resolveTheme("github-dark-default", null);
+
+    function Harness() {
+      const [hostRender, updateHostRender] = useState("first");
+      setHostRender = updateHostRender;
+      return (
+        <ExtensionPaneHost
+          registered={registered}
+          files={files}
+          fileViews={fileViews}
+          selectedFileId="alpha"
+          selectedHunkIndex={0}
+          theme={theme}
+          width={30}
+          height={10}
+          placement="left"
+          currentLine={null}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={(fileId) => selected.push(`${hostRender} ${fileId}`)}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />
+      );
+    }
+
+    await withPane(<Harness />, async () => {
+      await act(async () => setHostRender("second"));
+      expect(views).toBe(1);
+      actions.selectFile("beta");
+      expect(selected).toEqual(["second beta"]);
+    });
+  });
+
   test("keeps action identity stable when presentation changes visible files", async () => {
     const allFiles = createTestFiles();
     const theme = resolveTheme("github-dark-default", null);

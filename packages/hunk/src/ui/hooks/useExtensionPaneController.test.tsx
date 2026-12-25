@@ -526,18 +526,35 @@ describe("useExtensionPaneController", () => {
       }
     });
 
-    test("opening a pane that has to be asked still slides it in", async () => {
-      const harness = await renderController({
-        extensions: loadResultWith([guidePane(() => true)]),
+    // Each kind settles at a different moment, and an answer that changes nothing must not end the
+    // slide it arrives in.
+    test.each<[string, Pick<TestPaneOptions, "available" | "preferredSize">]>([
+      ["is never asked anything", {}],
+      ["has to be asked", { available: () => true }],
+      ["only reports a size", { preferredSize: () => 34 }],
+      ["has to be asked and reports a size", { available: () => true, preferredSize: () => 34 }],
+    ])("closing and opening a pane that %s slides it", async (_case, answers) => {
+      const guide = registeredPane("meta", "guide", {
+        placement: "right",
+        defaultOpen: true,
+        width: { preferred: 20, min: 20, max: 40 },
+        ...answers,
       });
+      const harness = await renderController({ extensions: loadResultWith([guide]) });
       try {
-        await widthsPresentedBy(harness, () =>
-          harness.current().createPaneControls("meta").close("guide"),
-        );
-        const widths = await widthsPresentedBy(harness, () =>
-          harness.current().createPaneControls("meta").open("guide"),
-        );
-        expect(widths.length).toBeGreaterThan(2);
+        const controls = harness.current().createPaneControls("meta");
+        const openWidth = harness.current().paneLayout.reviewBounds.width;
+
+        const closing = await widthsPresentedBy(harness, () => controls.close("guide"));
+        const closedWidth = harness.current().paneLayout.reviewBounds.width;
+        expect(closing.length).toBeGreaterThan(2);
+        expect(closing.at(-1)).toBe(closedWidth);
+        expect(closing).toEqual([...closing].sort((left, right) => left - right));
+
+        const opening = await widthsPresentedBy(harness, () => controls.open("guide"));
+        expect(opening.length).toBeGreaterThan(2);
+        expect(opening.at(-1)).toBe(openWidth);
+        expect(opening).toEqual([...opening].sort((left, right) => right - left));
       } finally {
         await destroy(harness.setup);
       }
