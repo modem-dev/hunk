@@ -7,7 +7,8 @@ export function toExtensionKeyEvent(key: KeyEvent): ExtensionKeyEvent {
     name: key.name,
     sequence: key.sequence,
     ctrl: key.ctrl,
-    meta: key.meta,
+    // Kitty reports Command as `super`; the published shape has one flag for Command and Meta.
+    meta: key.meta || Boolean(key.super),
     option: key.option,
     shift: key.shift,
     source: key.source,

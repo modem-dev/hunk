@@ -1,20 +1,11 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { normalizeDiffPath } from "../changeset/diffPaths";
 import { gitPatchBlockStarts } from "./gitFormat";
+import { readHunkLineCounts } from "./hunk";
 
 /** Remove git-style a/ and b/ prefixes before matching diff paths. */
 function stripPrefixes(path: string) {
   return path.replace(/^[ab]\//, "");
-}
-
-/** Read the old/new line counts a unified-diff hunk header promises, or null for other lines. */
-function readHunkLineCounts(line: string) {
-  const match = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
-  if (!match) {
-    return null;
-  }
-
-  return { old: Number(match[1] ?? 1), new: Number(match[2] ?? 1) };
 }
 
 /**
@@ -44,12 +35,16 @@ function isOverPromisedFileHeader(
   return oldLinesLeft !== 1 || newLinesLeft !== 1;
 }
 
-/** End one chunk with exactly one newline, reusing the chunk's own when it has one. */
+/**
+ * End one chunk with exactly one newline, reusing the chunk's own when it has one.
+ *
+ * This drops only the empty separator lines between files. A blank context line is a lone space, so
+ * trimming whitespace would shorten the last hunk below the counts its header promises.
+ */
 function withOneTrailingNewline(chunk: string) {
-  const contentLength = chunk.trimEnd().length;
-  return chunk[contentLength] === "\n"
-    ? chunk.slice(0, contentLength + 1)
-    : `${chunk.slice(0, contentLength)}\n`;
+  let contentLength = chunk.length;
+  while (contentLength > 0 && chunk[contentLength - 1] === "\n") contentLength -= 1;
+  return contentLength < chunk.length ? chunk.slice(0, contentLength + 1) : `${chunk}\n`;
 }
 
 /** Split a multi-file patch into per-file chunks so each diff file keeps its original patch text. */

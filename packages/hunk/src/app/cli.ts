@@ -1065,9 +1065,9 @@ function parseSessionCommentApplyPayload(raw: string): SessionCommentApplyItemIn
   });
 }
 
-/** Canonicalize a `--repo` path without assuming which VCS owns it. */
-function resolveRepoSelectorRoot(repoPath: string): string {
-  const resolved = resolve(repoPath);
+/** Canonicalize a `--repo` or `--session-path` path without assuming which VCS owns it. */
+function resolveSelectorDirectory(path: string): string {
+  const resolved = resolve(path);
   return existsSync(resolved) ? realpathSync.native(resolved) : resolved;
 }
 
@@ -1084,7 +1084,7 @@ function resolveExplicitSessionSelector(
     throw new Error("Specify one live Hunk session with <session-id> or --repo <path>.");
   }
 
-  return sessionId ? { sessionId } : { repoRoot: resolveRepoSelectorRoot(repoRoot!) };
+  return sessionId ? { sessionId } : { repoRoot: resolveSelectorDirectory(repoRoot!) };
 }
 
 function resolveReloadSelector(
@@ -1117,14 +1117,14 @@ function resolveReloadSelector(
 
   if (sessionPath) {
     return {
-      selector: { sessionPath: resolve(sessionPath) },
+      selector: { sessionPath: resolveSelectorDirectory(sessionPath) },
       sourcePath: resolvedSource,
     };
   }
 
   if (repoRoot) {
     return {
-      selector: { repoRoot: resolveRepoSelectorRoot(repoRoot) },
+      selector: { repoRoot: resolveSelectorDirectory(repoRoot) },
       sourcePath: resolvedSource,
     };
   }

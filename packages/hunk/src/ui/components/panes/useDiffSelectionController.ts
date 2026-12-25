@@ -210,6 +210,7 @@ export function useDiffSelectionController({
         end,
         side: resolveCopySelectionSide(selection.anchor.column, layout, diffContentWidth),
         start,
+        wholeLines: selection.wholeLines,
       }),
     );
     return true;
@@ -269,6 +270,7 @@ export function useDiffSelectionController({
         },
         moved: true,
         expanded: true,
+        wholeLines: true,
       };
       keyboardSelection.focus = focus;
       committedSelectionRef.current = selection;
@@ -407,6 +409,7 @@ export function useDiffSelectionController({
             focus: { ...point, column: expanded.endCol },
             moved: true,
             expanded: true,
+            wholeLines: clickCount === 3,
           };
           pointerDragRef.current = drag;
           setSelectionDrag(drag);
