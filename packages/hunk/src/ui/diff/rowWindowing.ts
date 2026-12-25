@@ -69,9 +69,9 @@ function findLastRowWithTopBefore(rowBounds: DiffSectionGeometry["rowBounds"], b
   return result;
 }
 
-/** Return whether one measured row overlaps the requested closed-open visible interval. */
-function rowOverlapsVisibleRange(
-  rowBounds: DiffSectionGeometry["rowBounds"][number],
+/** Return whether one measured row or section overlaps the closed-open visible interval. */
+export function rowOverlapsVisibleRange(
+  rowBounds: VisibleBodyBounds,
   minVisibleTop: number,
   maxVisibleBottom: number,
 ) {
@@ -81,6 +81,49 @@ function rowOverlapsVisibleRange(
 
   const rowBottom = rowBounds.top + rowBounds.height;
   return rowBottom > minVisibleTop && rowBounds.top < maxVisibleBottom;
+}
+
+/**
+ * Plan the file-local slice of rows to mount around the viewport.
+ *
+ * Once the overscan is mounted the slice reaches `overscanRows` past both viewport edges. Until
+ * then nothing is mounted for the first time outside the viewport: a mounted slice that already
+ * covers the visible rows is returned as it is, and one that touches them grows only toward them.
+ */
+export function planMountedRows({
+  bodyHeight,
+  mounted,
+  overscanMounted,
+  overscanRows,
+  viewportHeight,
+  viewportTop,
+}: {
+  bodyHeight: number;
+  mounted: VisibleBodyBounds | undefined;
+  overscanMounted: boolean;
+  overscanRows: number;
+  viewportHeight: number;
+  viewportTop: number;
+}) {
+  const clampRow = (row: number) => Math.min(bodyHeight, Math.max(0, row));
+  const reachTop = clampRow(viewportTop - overscanRows);
+  const reachBottom = clampRow(viewportTop + viewportHeight + overscanRows);
+  if (overscanMounted) return { top: reachTop, bottom: reachBottom };
+
+  const top = clampRow(viewportTop);
+  const bottom = clampRow(viewportTop + viewportHeight);
+  if (!mounted) return { top, bottom };
+
+  const mountedBottom = mounted.top + mounted.height;
+  if (mounted.top <= top && mountedBottom >= bottom) {
+    return { top: mounted.top, bottom: mountedBottom };
+  }
+  if (mounted.top > bottom || mountedBottom < top) return { top, bottom };
+
+  return {
+    top: Math.min(top, Math.max(mounted.top, reachTop)),
+    bottom: Math.max(bottom, Math.min(mountedBottom, reachBottom)),
+  };
 }
 
 /** Resolve a measured visible slice in O(log n + edge structural rows). */

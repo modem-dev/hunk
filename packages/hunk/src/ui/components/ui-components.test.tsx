@@ -1,5 +1,11 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { MouseButton, type ScrollBoxRenderable } from "@opentui/core";
+import {
+  CliRenderEvents,
+  MouseButton,
+  type Renderable,
+  type ScrollBoxRenderable,
+  TextRenderable,
+} from "@opentui/core";
 import { MouseButtons } from "@opentui/core/testing";
 import { useKeyboard } from "@opentui/react";
 import { testRender } from "@opentui/react/test-utils";
@@ -364,6 +370,19 @@ function createEmptyDiffFile(type: "change" | "rename-pure" | "new" | "deleted")
     } as never,
     agent: null,
   };
+}
+
+/** Count the renderables below one node that match, whether or not they are on screen. */
+function countTestRenderables(
+  node: Renderable,
+  matches: (renderable: Renderable) => boolean,
+): number {
+  return node
+    .getChildren()
+    .reduce(
+      (total, child) => total + (matches(child) ? 1 : 0) + countTestRenderables(child, matches),
+      0,
+    );
 }
 
 async function captureFrame(node: ReactNode, width = 120, height = 24) {
@@ -2787,6 +2806,392 @@ describe("UI components", () => {
       await act(async () => {
         setup.renderer.destroy();
       });
+    }
+  });
+
+  test("DiffPane draws a jump or a new row style before it mounts the rows around the viewport", async () => {
+    const lineAt = (index: number, version: string) => `const v${index} = "${version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "old"))),
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "new"))),
+    );
+    const viewportRows = 12;
+    let jumpTo!: (edge: "top" | "bottom") => void;
+    let hideLineNumbers!: () => void;
+
+    /** Let the test jump to either end the way the g and G keys do, and restyle the rows. */
+    function JumpingDiffPane() {
+      const [request, setRequest] = useState<{ id: number; edge: "top" | "bottom" } | undefined>();
+      const [showLineNumbers, setShowLineNumbers] = useState(true);
+      jumpTo = (edge) => setRequest((last) => ({ id: (last?.id ?? 0) + 1, edge }));
+      hideLineNumbers = () => setShowLineNumbers(false);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+          scrollEdgeRequest={request}
+          showLineNumbers={showLineNumbers}
+        />
+      );
+    }
+
+    const setup = await testRender(<JumpingDiffPane />, { width: 80, height: viewportRows + 2 });
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async (count = 6) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames();
+      const firstDrawn = frames.find(({ text }) => text.includes("v0 = "))!;
+      expect(firstDrawn.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      frames.length = 0;
+      await act(async () => jumpTo("bottom"));
+      await drawFrames();
+      const arrived = frames.find(({ text }) => text.includes("v599 = "))!;
+      expect(arrived).toBe(frames[0]!);
+      expect(arrived.text.match(/v\d+ = "new"/g)?.length).toBeGreaterThanOrEqual(viewportRows - 3);
+      expect(arrived.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      // Jumps in quick succession, as from a held key, are not scrolling: each draws only its rows.
+      for (const [edge, line] of [
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+      ] as const) {
+        frames.length = 0;
+        await act(async () => jumpTo(edge));
+        await drawFrames(2);
+        const landed = frames.find(({ text }) => text.includes(line))!;
+        expect(landed.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      }
+      await drawFrames();
+
+      frames.length = 0;
+      await act(async () => hideLineNumbers());
+      await drawFrames();
+      const lastRow = (text: string) => text.split("\n").find((line) => line.includes("v599 = "));
+      expect(lastRow(arrived.text)).toContain("600");
+      expect(lastRow(frames[0]!.text)).toBeDefined();
+      expect(lastRow(frames[0]!.text)).not.toContain("600");
+      expect(frames[0]!.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test.each([
+    ["the layout changes with the width", { layout: "unified", width: 60, height: 14 }],
+    ["the pane grows taller and wider", { layout: "split", width: 90, height: 26 }],
+  ] as const)("DiffPane never draws a blank review when %s", async (_case, next) => {
+    // Every other line changed, so a unified review is half as long again as a split one.
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let resize!: () => void;
+
+    /** Let the test change the pane's shape in one render, as a sidebar or terminal resize does. */
+    function ResizedDiffPane() {
+      const [shape, setShape] = useState<{
+        layout: "split" | "unified";
+        width: number;
+        height: number;
+      }>({ layout: "split", width: 80, height: 14 });
+      resize = () => setShape(next);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: shape.height })}
+          diffContentWidth={shape.width - 2}
+          layout={shape.layout}
+          scrollRef={scrollRef}
+          width={shape.width}
+        />
+      );
+    }
+
+    const setup = await testRender(<ResizedDiffPane />, { width: 100, height: 26 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const drawnRows: number[] = [];
+
+    try {
+      await drawFrames(6);
+      await act(async () => scrollRef.current!.scrollTo(36));
+      await drawFrames(6);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        drawnRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .filter((line) => /v\d+ = "/.test(line)).length,
+        ),
+      );
+      await act(async () => resize());
+      await drawFrames(8);
+      // Everything below the menu and file header shows code, from the first frame on.
+      expect(Math.min(...drawnRows)).toBe(next.height - 4);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test.each([
+    ["a new width wraps the rows above an open draft again", { draft: true, scrollBy: 0 }],
+    [
+      "the review scrolls in the frame that lays its rows out again",
+      { draft: false, scrollBy: 12 },
+    ],
+  ])("DiffPane never draws a blank review when %s", async (_case, { draft, scrollBy }) => {
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
+    const file = createTestDiffFile(
+      "wrapped-file",
+      "wrapped-file.ts",
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let narrow!: () => void;
+
+    function NarrowedDiffPane() {
+      const [width, setWidth] = useState(80);
+      narrow = () => setWidth(60);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: 20 })}
+          diffContentWidth={width - 2}
+          draftNote={
+            draft
+              ? {
+                  body: "a draft",
+                  fileId: file.id,
+                  filePath: file.path,
+                  hunkIndex: 0,
+                  id: "draft-1",
+                  kind: "create",
+                  line: 31,
+                  newRange: [31, 31],
+                  side: "new",
+                }
+              : null
+          }
+          scrollRef={scrollRef}
+          width={width}
+          wrapLines
+        />
+      );
+    }
+
+    const setup = await testRender(<NarrowedDiffPane />, { width: 100, height: 20 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const blankRows: number[] = [];
+
+    try {
+      await drawFrames(8);
+      await act(async () => scrollRef.current!.scrollTo(60));
+      await drawFrames(8);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        blankRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .slice(0, 20)
+            .filter((line) => line.trim() === "").length,
+        ),
+      );
+      await act(async () => {
+        if (scrollBy) scrollRef.current!.scrollTo(scrollRef.current!.scrollTop + scrollBy);
+        narrow();
+      });
+      await drawFrames(10);
+      expect(Math.max(...blankRows)).toBeLessThanOrEqual(2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
+    const createFile = (id: string) =>
+      createTestDiffFile(
+        id,
+        `${id}.ts`,
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "old";`)),
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "new";`)),
+      );
+    const files = [createFile("first"), createFile("second")];
+    const viewportRows = 12;
+    const darkTheme = resolveTheme("github-dark-default", null);
+    const lightTheme = resolveTheme("github-light-default", null);
+    let changeTheme!: () => void;
+
+    /** Let the test preview another theme over an unchanged review. */
+    function ThemedDiffPane() {
+      const [theme, setTheme] = useState(darkTheme);
+      changeTheme = () => setTheme(lightTheme);
+      return <DiffPane {...createDiffPaneProps(files, theme, { height: viewportRows + 2 })} />;
+    }
+
+    const setup = await testRender(<ThemedDiffPane />, { width: 80, height: viewportRows + 2 });
+
+    /** Report for every mounted row whether it still shows the dark theme's added background. */
+    const readRows = () => {
+      const rows = new Map<string, boolean>();
+      const visit = (node: Renderable, rowId: string | undefined) => {
+        const id = node.id.startsWith("review-row:") ? node.id : rowId;
+        if (id && node instanceof TextRenderable) {
+          const isDark = node.content.chunks.some(
+            ({ bg }) => capturedTestColorToHex(bg) === darkTheme.addedBg,
+          );
+          rows.set(id, (rows.get(id) ?? false) || isDark);
+        }
+        for (const child of node.getChildren()) visit(child, id);
+      };
+      visit(setup.renderer.root, undefined);
+      return [...rows];
+    };
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async () => {
+      for (let frame = 0; frame < 6; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      await drawFrames();
+      const mounted = readRows();
+      const changedRow = (file: string, index: number) =>
+        `review-row:diff-row:${file}:split:0:change:${index}:${index}`;
+      expect(mounted).toContainEqual([changedRow("first", 0), true]);
+      expect(mounted).toContainEqual([changedRow("second", 0), true]);
+
+      const frames: Array<ReturnType<typeof readRows>> = [];
+      setup.renderer.on(CliRenderEvents.FRAME, () => frames.push(readRows()));
+      await act(async () => changeTheme());
+      await drawFrames();
+
+      const firstFrame = frames[0]!;
+      expect(firstFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(firstFrame).toContainEqual([changedRow("first", 0), false]);
+      expect(firstFrame).toContainEqual([changedRow("first", 19), true]);
+      expect(firstFrame).toContainEqual([changedRow("second", 0), true]);
+      expect(firstFrame.filter(([, isDark]) => !isDark).length).toBeLessThanOrEqual(viewportRows);
+
+      const lastFrame = frames.at(-1)!;
+      expect(lastFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(lastFrame.some(([, isDark]) => isDark)).toBe(false);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane mounts the rows around the viewport at once while scrolling goes on", async () => {
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "old";`)),
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "new";`)),
+    );
+    const viewportRows = 12;
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    const setup = await testRender(
+      <DiffPane
+        {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+        scrollRef={scrollRef}
+      />,
+      { width: 80, height: viewportRows + 2 },
+    );
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(20);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    /** Scroll like a held key or the wheel does, and count the rows mounted once the last show. */
+    const mountedRowsAfterScroll = async (...tops: number[]) => {
+      frames.length = 0;
+      await act(async () => {
+        for (const top of tops) {
+          scrollRef.current!.scrollTo(top);
+          await Bun.sleep(25);
+        }
+      });
+      await drawFrames(3);
+      return frames.find(({ text }) => text.includes(`v${tops.at(-1)! + 2} = "new"`))!.mountedRows;
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames(6);
+      expect(await mountedRowsAfterScroll(60)).toBeLessThanOrEqual(viewportRows + 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(180, 300)).toBeGreaterThan(viewportRows * 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(120)).toBeLessThanOrEqual(viewportRows + 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
     }
   });
 

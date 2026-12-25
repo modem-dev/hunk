@@ -1,4 +1,5 @@
 import {
+  CliRenderEvents,
   MouseButton,
   type MouseEvent as TuiMouseEvent,
   type ScrollBoxRenderable,
@@ -108,7 +109,12 @@ import {
   type ExtensionCurrentLinePaintUpdate,
 } from "../../lib/extensionCurrentLine";
 import { VerticalScrollbar, type VerticalScrollbarHandle } from "../scrollbar/VerticalScrollbar";
-import type { VisibleBodyBounds } from "../../diff/rowWindowing";
+import { HeldRender } from "../../diff/HeldRender";
+import {
+  planMountedRows,
+  rowOverlapsVisibleRange,
+  type VisibleBodyBounds,
+} from "../../diff/rowWindowing";
 import type { ResolvedFileViewLayout } from "../../fileViews/useFileViews";
 import { measureFileViewGeometry } from "../../fileViews/geometry";
 import { buildFileViewRenderPlan } from "../../fileViews/renderPlan";
@@ -281,6 +287,17 @@ function buildHighlightPrefetchFileIds({
   }
 
   return next;
+}
+
+/** The viewport that the mounted overscan surrounds, how it is drawn, and how far it reaches. */
+interface OverscanAnchor {
+  layout: Exclude<LayoutMode, "auto">;
+  overscanRows: number;
+  paneHeight: number | undefined;
+  rowStyle: object;
+  scrollTop: number;
+  theme: AppTheme;
+  viewportHeight: number;
 }
 
 const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
@@ -882,9 +899,43 @@ export function DiffPane({
   }, [allAgentNotesByFile, fileViews, files]);
 
   const [scrollViewport, setScrollViewport] = useState({ top: 0, height: 0 });
-  const [initialWrappedRenderWindowWarmed, setInitialWrappedRenderWindowWarmed] = useState(
-    () => !wrapLines,
+  // The viewport whose surroundings are mounted. It trails the real one by a frame, so the first
+  // paint, a jump, and a page of scrolling never wait for rows the reviewer cannot see.
+  const [overscanAnchor, setOverscanAnchor] = useState<OverscanAnchor | null>(null);
+  const isFirstPaint = overscanAnchor === null;
+  // Set from the second step of a burst until scrolling pauses. A held key moves the scroll box
+  // ahead of the rows planned for it, so waiting a frame to mount the overscan would show blanks.
+  const [scrollContinues, setScrollContinues] = useState(false);
+  const scrollPauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const plannedScrollTopRef = useRef<number | null>(null);
+  // Changes identity when every mounted row has to be laid out again without moving the review. Rows
+  // out of sight are let go then, and mounted again like after a jump.
+  const rowStyle = useMemo(
+    () => ({ diffContentWidth, showHunkHeaders, showLineNumbers }),
+    [diffContentWidth, showHunkHeaders, showLineNumbers],
   );
+
+  /**
+   * Scroll to a planned position and plan the rows for it in the same commit.
+   *
+   * Reading the position back instead of waiting for the scroll box to report it means the frame
+   * that shows a jump already holds the destination, however far away it is.
+   */
+  const scrollReviewTo = useCallback(
+    (top: number) => {
+      const scrollBox = scrollRef.current;
+      if (!scrollBox) return;
+
+      scrollBox.scrollTo(top);
+      const landed = { top: scrollBox.scrollTop ?? 0, height: scrollBox.viewport.height ?? 0 };
+      setScrollViewport((current) =>
+        current.top === landed.top && current.height === landed.height ? current : landed,
+      );
+    },
+    [scrollRef],
+  );
+
+  const edgeJumpTopRef = useRef<number | null>(null);
   const [rapidScrollOverscanRows, setRapidScrollOverscanRows] = useState(0);
   const [hoveredFileId, setHoveredFileId] = useState<string | null>(null);
   const scrollbarRef = useRef<VerticalScrollbarHandle>(null);
@@ -995,23 +1046,15 @@ export function DiffPane({
   }, []);
 
   useEffect(() => {
-    const warmInitialRenderWindow = wrapLines
-      ? setTimeout(() => setInitialWrappedRenderWindowWarmed(true), VIEWPORT_READ_COALESCE_MS)
-      : null;
-    return () => {
-      if (warmInitialRenderWindow) {
-        clearTimeout(warmInitialRenderWindow);
-      }
-    };
-  }, [wrapLines]);
-
-  useEffect(() => {
     return () => {
       if (suppressViewportSelectionSyncTimeoutRef.current) {
         clearTimeout(suppressViewportSelectionSyncTimeoutRef.current);
       }
       if (rapidScrollOverscanTimeoutRef.current) {
         clearTimeout(rapidScrollOverscanTimeoutRef.current);
+      }
+      if (scrollPauseTimeoutRef.current) {
+        clearTimeout(scrollPauseTimeoutRef.current);
       }
     };
   }, []);
@@ -1049,12 +1092,28 @@ export function DiffPane({
         const previousTop = prevScrollTopRef.current;
         scrollbarRef.current?.show();
         clearAddNoteHover();
-        const rapidOverscanRows = computeRapidScrollOverscanRows({
-          deltaRows: nextTop - previousTop,
-          viewportHeight: nextHeight,
-        });
+        // An edge jump travels far but is over on arrival, so it is not the start of a burst.
+        const rapidOverscanRows =
+          nextTop === edgeJumpTopRef.current
+            ? 0
+            : computeRapidScrollOverscanRows({
+                deltaRows: nextTop - previousTop,
+                viewportHeight: nextHeight,
+              });
+        edgeJumpTopRef.current = null;
         if (!wrapLines || rapidOverscanRows > nextHeight * 3) {
           activateRapidScrollOverscan(rapidOverscanRows);
+        }
+        // A jump is planned before the scroll box reports it, so this is scrolling, not a jump.
+        if (nextTop !== plannedScrollTopRef.current) {
+          if (scrollPauseTimeoutRef.current) {
+            clearTimeout(scrollPauseTimeoutRef.current);
+            setScrollContinues(true);
+          }
+          scrollPauseTimeoutRef.current = setTimeout(() => {
+            scrollPauseTimeoutRef.current = null;
+            setScrollContinues(false);
+          }, RAPID_SCROLL_OVERSCAN_IDLE_MS);
         }
         prevScrollTopRef.current = nextTop;
       }
@@ -1292,6 +1351,7 @@ export function DiffPane({
       totalContentHeight,
       viewportHeight,
     );
+    edgeJumpTopRef.current = nextTop;
     setScrollViewport({ top: nextTop, height: viewportHeight });
     scrollBox.scrollTo(nextTop);
   }, [
@@ -1641,7 +1701,7 @@ export function DiffPane({
   // Kick off highlight work from viewport planning rather than waiting for the section to mount.
   // That avoids the "plain rows first, color later" stutter when a file is about to scroll onscreen.
   useEffect(() => {
-    if (files.length === 0 || (wrapLines && !initialWrappedRenderWindowWarmed)) {
+    if (files.length === 0 || (wrapLines && isFirstPaint)) {
       return;
     }
 
@@ -1695,7 +1755,7 @@ export function DiffPane({
     fileSectionLayouts,
     files,
     highlightPrefetchFileIds,
-    initialWrappedRenderWindowWarmed,
+    isFirstPaint,
     renderScrollTop,
     scrollViewport.height,
     theme,
@@ -1830,37 +1890,109 @@ export function DiffPane({
     scrollViewport.height,
     initialRenderViewportHeight,
   );
-  // Wrapped startup mounts only the exact estimated viewport (plus a fitting selected hunk), then
-  // warms three viewports after one frame. Nowrap keeps its two-viewport window unchanged.
-  const isInitialWrappedPaint =
-    wrapLines && scrollViewport.height <= 0 && !initialWrappedRenderWindowWarmed;
   const overscanTerminalRows = Math.max(
-    isInitialWrappedPaint ? 0 : 24,
-    isInitialWrappedPaint ? 0 : renderViewportHeight * (wrapLines ? 3 : 2),
+    24,
+    renderViewportHeight * (wrapLines ? 3 : 2),
     rapidScrollOverscanRows,
   );
+  // These changes move or grow the viewport after the rows for it are planned, and a scroll that is
+  // not reported yet has moved it already, so the first frame shows rows of the overscan. Keep it
+  // mounted then, like while scrolling.
+  const viewportMoves =
+    overscanAnchor !== null &&
+    (effectiveScrollTop !== renderScrollTop ||
+      overscanAnchor.layout !== layout ||
+      overscanAnchor.paneHeight !== height);
+  const overscanSettled =
+    !viewportMoves &&
+    overscanAnchor?.rowStyle === rowStyle &&
+    overscanAnchor.theme === theme &&
+    overscanAnchor.scrollTop === renderScrollTop &&
+    overscanAnchor.viewportHeight === renderViewportHeight &&
+    overscanAnchor.overscanRows === overscanTerminalRows;
+  const overscanMounted = overscanSettled || scrollContinues || viewportMoves;
+
+  const overscanStyle = overscanAnchor?.rowStyle ?? rowStyle;
+  // A theme only recolors, so rows out of sight stay mounted and keep the last one until the visible
+  // rows have been drawn.
+  const overscanKeepsTheme =
+    !scrollContinues && overscanAnchor !== null && overscanAnchor.theme !== theme;
+
+  // Mount the overscan once the frame showing this viewport has been drawn. During a burst it is
+  // mounted already, and settles around the place where scrolling pauses.
+  const awaitsOverscan = !overscanSettled && (!scrollContinues || isFirstPaint);
+  useLayoutEffect(() => {
+    plannedScrollTopRef.current = renderScrollTop;
+    if (!awaitsOverscan) return;
+
+    const mountOverscan = () =>
+      setOverscanAnchor({
+        layout,
+        overscanRows: overscanTerminalRows,
+        paneHeight: height,
+        rowStyle,
+        scrollTop: renderScrollTop,
+        theme,
+        viewportHeight: renderViewportHeight,
+      });
+    renderer.once(CliRenderEvents.FRAME, mountOverscan);
+    renderer.requestRender();
+    return () => {
+      renderer.off(CliRenderEvents.FRAME, mountOverscan);
+    };
+  }, [
+    awaitsOverscan,
+    height,
+    layout,
+    overscanTerminalRows,
+    renderScrollTop,
+    renderViewportHeight,
+    renderer,
+    rowStyle,
+    theme,
+  ]);
+
   // Wrapped reviews pre-mount every file their row overscan reaches, so scrolling through short
   // files never outruns the mounted rows. Nowrap follows the viewport with one neighboring file.
   const fileOverscanRows = wrapLines ? overscanTerminalRows : 0;
+  const mountedBodyBoundsRef = useRef<Map<string, VisibleBodyBounds>>(new Map());
   // Offscreen files collapse into spacers of their measured height, so the stream keeps its exact
   // extent in both wrap modes no matter how few sections are mounted.
   const { items: fileRenderItems, mountedFileIndices } = useMemo(() => {
     const top = Math.max(0, renderScrollTop - fileOverscanRows);
-    return buildFileRenderWindow({
+    const includeFileIds = heldDraftCardId && draftNoteFileId ? [draftNoteFileId] : [];
+    const overscanned = {
       fileSectionLayouts,
-      includeFileIds: heldDraftCardId && draftNoteFileId ? [draftNoteFileId] : undefined,
+      includeFileIds,
       indexByFileId: fileSectionIndexById,
       overscanFiles: 1,
       scrollTop: top,
       selectedFileId,
       viewportHeight: renderScrollTop + renderViewportHeight + fileOverscanRows - top,
+    };
+    if (overscanMounted) return buildFileRenderWindow(overscanned);
+
+    const nearbyFileIds = new Set(
+      buildFileRenderWindow(overscanned).mountedFileIndices.map((index) => files[index]?.id),
+    );
+    return buildFileRenderWindow({
+      ...overscanned,
+      includeFileIds: [
+        ...includeFileIds,
+        ...[...mountedBodyBoundsRef.current.keys()].filter((fileId) => nearbyFileIds.has(fileId)),
+      ],
+      overscanFiles: 0,
+      scrollTop: renderScrollTop,
+      viewportHeight: renderViewportHeight,
     });
   }, [
     draftNoteFileId,
     fileOverscanRows,
     fileSectionIndexById,
     fileSectionLayouts,
+    files,
     heldDraftCardId,
+    overscanMounted,
     renderScrollTop,
     renderViewportHeight,
     selectedFileId,
@@ -1888,13 +2020,42 @@ export function DiffPane({
 
     return next;
   }, [allAgentNotesByFile, files, mountedFileIndices]);
-  // Previous snapshot used to keep VisibleBodyBounds object identity stable across scroll
-  // commits; DiffSection's memo comparator checks `visibleBodyBounds` by reference, so handing
-  // back the prior object when top/height are numerically unchanged lets mounted sections skip
+  /**
+   * The note a note-preferring reveal aims at, named by the shared policy.
+   *
+   * The candidates are this pane's own — sidecar annotations, agent comments, the
+   * reviewer's notes, and the open draft, each hanging from the hunk its resolved anchor
+   * names — while which of them wins is the one rule every review surface answers with.
+   */
+  const revealNoteId = useMemo(() => {
+    if (!scrollToNote || !selectedFileId) {
+      return null;
+    }
+
+    const notes = allAgentNotesByFile.get(selectedFileId);
+    return notes
+      ? (resolveReviewRevealNoteId(
+          notes.flatMap((note) =>
+            reviewNoteOwnerHunkIndex(note) === selectedHunkIndex
+              ? [
+                  {
+                    id: note.id,
+                    line: reviewNoteAnchorLine(note).line,
+                    draft: note.source === "draft",
+                    active: note.active,
+                  },
+                ]
+              : [],
+          ),
+        ) ?? null)
+      : null;
+  }, [allAgentNotesByFile, scrollToNote, selectedFileId, selectedHunkIndex]);
+
+  // DiffSection's memo comparator checks `visibleBodyBounds` by reference, so handing back the
+  // mounted object when top/height are numerically unchanged lets mounted sections skip
   // re-rendering even though the Map itself is rebuilt every snapshot.
-  const previousVisibleBodyBoundsRef = useRef<Map<string, VisibleBodyBounds>>(new Map());
   const visibleBodyBoundsByFile = useMemo(() => {
-    const previous = previousVisibleBodyBoundsRef.current;
+    const previous = mountedBodyBoundsRef.current;
     const next = new Map<string, VisibleBodyBounds>();
 
     for (const index of mountedFileIndices) {
@@ -1908,18 +2069,28 @@ export function DiffPane({
       // Convert the absolute review-stream viewport into file-body-local coordinates.
       // Example: if the viewport starts at row 2_000 globally and this file body starts at row
       // 1_940, then the file-local visible top is 60 rows into this file.
-      let minTop = renderScrollTop - sectionLayout.bodyTop - overscanTerminalRows;
-      let maxBottom =
-        renderScrollTop + renderViewportHeight - sectionLayout.bodyTop + overscanTerminalRows;
+      const previousBounds = previous.get(file.id);
+      let { top: minTop, bottom: maxBottom } = planMountedRows({
+        bodyHeight: geometry.bodyHeight,
+        mounted: overscanStyle === rowStyle ? previousBounds : undefined,
+        overscanMounted,
+        overscanRows: overscanTerminalRows,
+        viewportHeight: renderViewportHeight,
+        viewportTop: renderScrollTop - sectionLayout.bodyTop,
+      });
 
-      // A fitting selected hunk must remain fully mounted even during the zero-halo first paint.
-      // Oversized hunks keep ordinary viewport windowing so one selection cannot defeat startup.
-      if (isInitialWrappedPaint && file.id === selectedFileId) {
+      // The first layout is followed by a scroll to the selection, so what that scroll aims at has
+      // to be mounted already: the revealed note, or a selected hunk that fits. Oversized hunks
+      // keep ordinary viewport windowing so one selection cannot defeat startup.
+      if (isFirstPaint && file.id === selectedFileId) {
+        const revealedNote = revealNoteId
+          ? geometry.rowBoundsByStableKey.get(inlineNoteStableKey(revealNoteId))
+          : undefined;
         const clampedHunkIndex = Math.max(
           0,
           Math.min(selectedHunkIndex, file.metadata.hunks.length - 1),
         );
-        const selectedBounds = geometry.hunkBounds.get(clampedHunkIndex);
+        const selectedBounds = revealedNote ?? geometry.hunkBounds.get(clampedHunkIndex);
         if (selectedBounds && selectedBounds.height <= renderViewportHeight) {
           minTop = Math.min(minTop, selectedBounds.top);
           maxBottom = Math.max(maxBottom, selectedBounds.top + selectedBounds.height);
@@ -1939,7 +2110,6 @@ export function DiffPane({
       const clampedTop = Math.min(geometry.bodyHeight, Math.max(0, minTop));
       const clampedBottom = Math.min(geometry.bodyHeight, Math.max(clampedTop, maxBottom));
       const height = clampedBottom - clampedTop;
-      const previousBounds = previous.get(file.id);
       next.set(
         file.id,
         previousBounds && previousBounds.top === clampedTop && previousBounds.height === height
@@ -1948,18 +2118,22 @@ export function DiffPane({
       );
     }
 
-    previousVisibleBodyBoundsRef.current = next;
+    mountedBodyBoundsRef.current = next;
     return next;
   }, [
     draftNoteFileId,
     fileSectionLayouts,
     files,
     heldDraftCardId,
-    isInitialWrappedPaint,
+    isFirstPaint,
     mountedFileIndices,
+    overscanMounted,
+    overscanStyle,
     overscanTerminalRows,
     renderScrollTop,
     renderViewportHeight,
+    revealNoteId,
+    rowStyle,
     sectionGeometry,
     selectedFileId,
     selectedHunkIndex,
@@ -2027,37 +2201,6 @@ export function DiffPane({
       sectionTop: selectedFileSectionLayout.sectionTop,
     };
   }, [fileSectionLayouts, sectionGeometry, selectedFile, selectedFileIndex, selectedHunkIndex]);
-
-  /**
-   * The note a note-preferring reveal aims at, named by the shared policy.
-   *
-   * The candidates are this pane's own — sidecar annotations, agent comments, the
-   * reviewer's notes, and the open draft, each hanging from the hunk its resolved anchor
-   * names — while which of them wins is the one rule every review surface answers with.
-   */
-  const revealNoteId = useMemo(() => {
-    if (!scrollToNote || !selectedFileId) {
-      return null;
-    }
-
-    const notes = allAgentNotesByFile.get(selectedFileId);
-    return notes
-      ? (resolveReviewRevealNoteId(
-          notes.flatMap((note) =>
-            reviewNoteOwnerHunkIndex(note) === selectedHunkIndex
-              ? [
-                  {
-                    id: note.id,
-                    line: reviewNoteAnchorLine(note).line,
-                    draft: note.source === "draft",
-                    active: note.active,
-                  },
-                ]
-              : [],
-          ),
-        ) ?? null)
-      : null;
-  }, [allAgentNotesByFile, scrollToNote, selectedFileId, selectedHunkIndex]);
 
   /** Absolute scroll offset and height of the note that reveal aims at, once it is measured. */
   const selectedNoteBounds = useMemo(() => {
@@ -2135,10 +2278,10 @@ export function DiffPane({
         return false;
       }
 
-      scrollRef.current?.scrollTo(desiredTop);
+      scrollReviewTo(desiredTop);
       return true;
     },
-    [resolveFileTopAlignScrollTop, scrollRef],
+    [resolveFileTopAlignScrollTop, scrollReviewTo],
   );
 
   useLayoutEffect(() => {
@@ -2482,7 +2625,7 @@ export function DiffPane({
         // Floor against the owning file's body boundary so the viewport never crosses above it
         // and triggers a pinned-header flash.
         const flooredScrollTop = Math.max(revealScrollTop, selectedFileBodyTop);
-        scrollBox.scrollTo(clampReviewScrollTop(flooredScrollTop, viewportHeight));
+        scrollReviewTo(clampReviewScrollTop(flooredScrollTop, viewportHeight));
         return;
       }
 
@@ -2517,7 +2660,7 @@ export function DiffPane({
         // Floor against the owning file's body boundary so the viewport never crosses above it
         // and triggers a pinned-header flash.
         const flooredScrollTop = Math.max(revealScrollTop, selectedFileBodyTop);
-        scrollBox.scrollTo(clampReviewScrollTop(flooredScrollTop, viewportHeight));
+        scrollReviewTo(clampReviewScrollTop(flooredScrollTop, viewportHeight));
         return;
       }
 
@@ -2547,6 +2690,7 @@ export function DiffPane({
     clearPendingSelectionRevealTimers,
     pinnedHeaderFileId,
     scrollRef,
+    scrollReviewTo,
     scrollViewport.height,
     selectedAnchorId,
     selectedEstimatedHunkEndRowId,
@@ -2619,7 +2763,7 @@ export function DiffPane({
 
     suppressViewportSelectionSync();
     const targetTop = clampReviewScrollTop(revealScrollTop, viewportHeight);
-    scrollBox.scrollTo(targetTop);
+    scrollReviewTo(targetTop);
 
     // A note added by the same command makes the stream taller, but the scroll box still clamps
     // to the height it last laid out. Near the end of the stream that stops short of the note, so
@@ -2628,7 +2772,7 @@ export function DiffPane({
     if (reachedTop < targetTop) {
       const finishReveal = () => {
         if (scrollRef.current?.scrollTop === reachedTop) {
-          scrollRef.current.scrollTo(targetTop);
+          scrollReviewTo(targetTop);
         }
       };
       for (const delay of [0, 16, 48]) setTimeout(finishReveal, delay);
@@ -2642,6 +2786,7 @@ export function DiffPane({
     rowBoundsInStream,
     scrollOff,
     scrollRef,
+    scrollReviewTo,
     scrollViewport.height,
     supersedePendingSelectionReveal,
     suppressViewportSelectionSync,
@@ -2678,7 +2823,7 @@ export function DiffPane({
     supersedePendingSelectionReveal();
     clearPendingFileTopAlign();
     suppressViewportSelectionSync();
-    scrollBox.scrollTo(clampReviewScrollTop(desiredTop, viewportHeight));
+    scrollReviewTo(clampReviewScrollTop(desiredTop, viewportHeight));
     // Consume only after the selected cursor was measured and aligned. A
     // navigation command may update selection before cursor reconciliation.
     previousLineCursorAlignmentRequestIdRef.current = lineCursorAlignmentRequest.id;
@@ -2689,6 +2834,7 @@ export function DiffPane({
     lineCursorAlignmentRequest,
     lineCursorBoundsOf,
     scrollRef,
+    scrollReviewTo,
     scrollViewport.height,
     selectedFileId,
     selectedHunkIndex,
@@ -2794,67 +2940,82 @@ export function DiffPane({
                       return null;
                     }
 
+                    const { bodyTop, sectionBottom, sectionTop } = fileSectionLayouts[index]!;
+                    const sectionHeight = sectionBottom - sectionTop;
+                    const sectionKeepsTheme =
+                      overscanKeepsTheme &&
+                      !rowOverlapsVisibleRange(
+                        { top: sectionTop, height: sectionHeight },
+                        renderScrollTop,
+                        renderScrollTop + renderViewportHeight,
+                      );
+
                     return (
-                      <DiffSection
-                        key={file.id}
-                        codeHorizontalOffset={codeHorizontalOffset}
-                        expandedGapKeys={expandedGapsByFileId[file.id] ?? EMPTY_EXPANDED_GAP_KEYS}
-                        extensionLineHighlights={lineHighlights.get(file.id)}
-                        file={file}
-                        fileView={fileViewRenderPlans.get(file.id)?.fileView}
-                        headerLabelWidth={headerLabelWidth}
-                        headerStatsWidth={headerStatsWidth}
-                        layout={layout}
-                        selectedHunkIndex={file.id === selectedFileId ? selectedHunkIndex : -1}
-                        copySelectedRowRanges={copySelectedRowKeysByFile.get(file.id)}
-                        copySelectedSide={copySelectionSide}
-                        cursorHighlight={
-                          file.id === renderedLineCursor?.fileId ? cursorHighlight : undefined
-                        }
-                        shouldLoadHighlight={
-                          (!wrapLines || initialWrappedRenderWindowWarmed) &&
-                          highlightPrefetchFileIds.has(file.id)
-                        }
-                        sectionGeometry={sectionGeometry[index]}
-                        separatorWidth={separatorWidth}
-                        showHeader={shouldRenderInStreamFileHeader(index)}
-                        separatorHeight={index > 0 ? fileGap : 0}
-                        showLineNumbers={showLineNumbers}
-                        showHunkHeaders={showHunkHeaders}
-                        sourceStatus={sourceStatusByFileId[file.id]}
-                        tabWidth={tabWidth}
-                        hunkGap={hunkGap}
-                        visibleHunkIndexes={visibleHunkIndexesByFileId?.get(file.id)}
-                        wrapLines={wrapLines}
-                        theme={theme}
-                        hoverActive={hoveredFileId === null || hoveredFileId === file.id}
-                        hoverClearSignal={
-                          addNoteHoverClearFileId === file.id ? addNoteHoverClearSignal : 0
-                        }
-                        viewWidth={diffContentWidth}
-                        visibleAgentNotes={
-                          visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
-                        }
-                        visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
-                        onHover={() => setHoveredFileForRowActions(file.id)}
-                        onMouseScroll={clearAddNoteHover}
-                        onFileViewRowFailure={onFileViewRowFailure}
-                        onActiveAddNoteAffordanceChange={
-                          onActiveAddNoteAffordanceChange
-                            ? activeAddNoteAffordanceCallback(file.id)
-                            : undefined
-                        }
-                        onStartUserNoteAtHunk={
-                          reserveAddNoteColumn ? startUserNoteAtHunkCallback(file.id) : undefined
-                        }
-                        onRowPlanChange={
-                          file.id === currentLinePaintFile?.id
-                            ? currentLineRowPlanCallback
-                            : undefined
-                        }
-                        onSelect={selectFileCallback(file.id)}
-                        onToggleGap={(gapKey) => onToggleGap(file.id, gapKey)}
-                      />
+                      <HeldRender key={file.id} held={sectionKeepsTheme} height={sectionHeight}>
+                        <DiffSection
+                          codeHorizontalOffset={codeHorizontalOffset}
+                          expandedGapKeys={expandedGapsByFileId[file.id] ?? EMPTY_EXPANDED_GAP_KEYS}
+                          extensionLineHighlights={lineHighlights.get(file.id)}
+                          file={file}
+                          fileView={fileViewRenderPlans.get(file.id)?.fileView}
+                          headerLabelWidth={headerLabelWidth}
+                          headerStatsWidth={headerStatsWidth}
+                          layout={layout}
+                          selectedHunkIndex={file.id === selectedFileId ? selectedHunkIndex : -1}
+                          copySelectedRowRanges={copySelectedRowKeysByFile.get(file.id)}
+                          copySelectedSide={copySelectionSide}
+                          cursorHighlight={
+                            file.id === renderedLineCursor?.fileId ? cursorHighlight : undefined
+                          }
+                          shouldLoadHighlight={
+                            (!wrapLines || !isFirstPaint) && highlightPrefetchFileIds.has(file.id)
+                          }
+                          sectionGeometry={sectionGeometry[index]}
+                          separatorWidth={separatorWidth}
+                          showHeader={shouldRenderInStreamFileHeader(index)}
+                          separatorHeight={index > 0 ? fileGap : 0}
+                          showLineNumbers={showLineNumbers}
+                          showHunkHeaders={showHunkHeaders}
+                          sourceStatus={sourceStatusByFileId[file.id]}
+                          tabWidth={tabWidth}
+                          hunkGap={hunkGap}
+                          visibleHunkIndexes={visibleHunkIndexesByFileId?.get(file.id)}
+                          wrapLines={wrapLines}
+                          theme={theme}
+                          hoverActive={hoveredFileId === null || hoveredFileId === file.id}
+                          hoverClearSignal={
+                            addNoteHoverClearFileId === file.id ? addNoteHoverClearSignal : 0
+                          }
+                          viewWidth={diffContentWidth}
+                          visibleAgentNotes={
+                            visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
+                          }
+                          visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
+                          redrawBodyBounds={
+                            overscanKeepsTheme
+                              ? { top: renderScrollTop - bodyTop, height: renderViewportHeight }
+                              : undefined
+                          }
+                          onHover={() => setHoveredFileForRowActions(file.id)}
+                          onMouseScroll={clearAddNoteHover}
+                          onFileViewRowFailure={onFileViewRowFailure}
+                          onActiveAddNoteAffordanceChange={
+                            onActiveAddNoteAffordanceChange
+                              ? activeAddNoteAffordanceCallback(file.id)
+                              : undefined
+                          }
+                          onStartUserNoteAtHunk={
+                            reserveAddNoteColumn ? startUserNoteAtHunkCallback(file.id) : undefined
+                          }
+                          onRowPlanChange={
+                            file.id === currentLinePaintFile?.id
+                              ? currentLineRowPlanCallback
+                              : undefined
+                          }
+                          onSelect={selectFileCallback(file.id)}
+                          onToggleGap={(gapKey) => onToggleGap(file.id, gapKey)}
+                        />
+                      </HeldRender>
                     );
                   })}
                 </box>
