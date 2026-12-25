@@ -696,6 +696,7 @@ describe("FileView custom rows", () => {
         file={file}
         fileView={fileView}
         geometry={geometry}
+        revealedNoteId="note"
         selectedHunkIndex={0}
         theme={resolveTheme("github-dark-default", null)}
         width={60}
@@ -708,6 +709,7 @@ describe("FileView custom rows", () => {
       const frame = setup.captureCharFrame();
       expect(frame).toContain("Review bound output");
       expect(frame).toContain("BOUND PRESENTATION");
+      expect(frame).toContain("╭─ ● Agent note");
       expect(frame.indexOf("Review bound output")).toBeGreaterThan(
         frame.indexOf("BOUND PRESENTATION"),
       );

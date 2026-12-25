@@ -47,6 +47,8 @@ interface DiffSectionProps {
   separatorHeight: number;
   theme: AppTheme;
   visibleAgentNotes: VisibleAgentNote[];
+  /** The note the last note jump landed on, when this file draws it. */
+  revealedNoteId?: string | null;
   visibleBodyBounds?: VisibleBodyBounds;
   viewWidth: number;
   hoverActive?: boolean;
@@ -89,6 +91,7 @@ function DiffSectionComponent({
   separatorHeight,
   theme,
   visibleAgentNotes,
+  revealedNoteId = null,
   visibleBodyBounds,
   viewWidth,
   hoverActive = true,
@@ -177,6 +180,7 @@ function DiffSectionComponent({
             }
           }
           cursorHighlight={cursorHighlight}
+          revealedNoteId={revealedNoteId}
           selectedHunkIndex={selectedHunkIndex}
           shouldLoadHighlight={shouldLoadHighlight}
           theme={theme}
@@ -204,6 +208,7 @@ function DiffSectionComponent({
           theme={theme}
           width={viewWidth}
           visibleAgentNotes={visibleAgentNotes}
+          revealedNoteId={revealedNoteId}
           hoverActive={hoverActive}
           hoverClearSignal={hoverClearSignal}
           onHover={onHover}
@@ -262,6 +267,7 @@ export const DiffSection = memo(DiffSectionComponent, (previous, next) => {
     previous.onRowPlanChange === next.onRowPlanChange &&
     previous.theme === next.theme &&
     previous.visibleAgentNotes === next.visibleAgentNotes &&
+    previous.revealedNoteId === next.revealedNoteId &&
     previous.visibleBodyBounds === next.visibleBodyBounds &&
     previous.viewWidth === next.viewWidth
   );

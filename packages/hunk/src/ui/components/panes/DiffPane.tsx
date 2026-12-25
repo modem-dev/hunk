@@ -2765,6 +2765,7 @@ export function DiffPane({
                         visibleAgentNotes={
                           visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
                         }
+                        revealedNoteId={file.id === selectedFileId ? revealNoteId : null}
                         visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
                         onHover={() => setHoveredFileForRowActions(file.id)}
                         onMouseScroll={clearAddNoteHover}
