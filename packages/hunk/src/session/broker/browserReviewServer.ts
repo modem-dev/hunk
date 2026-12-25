@@ -74,6 +74,7 @@ import {
 import type { ReviewSharedState } from "../reviewSharedState";
 import { allowsUnsafeRemoteSessionBroker, isLoopbackHost } from "./brokerConfig";
 import {
+  REVIEW_REFRESH_TIMEOUT_MS,
   ReviewGenerationRetiredError,
   ReviewResourceReadError,
   type HunkSessionBrokerState,
@@ -143,6 +144,14 @@ const REVIEW_SECURITY_HEADERS: Record<string, string> = {
 /** A refresh carries no body; anything past this is refused as oversized without reading on. */
 const MAX_REFRESH_BODY_BYTES = 1024;
 
+/**
+ * How long a request waiting on its session may stay idle.
+ *
+ * Longer than the daemon's own longest wait, so the daemon always answers first. It stays finite
+ * so that a client that stops reading its answer is still dropped.
+ */
+const SESSION_WAIT_IDLE_SECONDS = REVIEW_REFRESH_TIMEOUT_MS / 1_000 + 10;
+
 /** How often an idle stream is kept alive. */
 const DEFAULT_HEARTBEAT_MS = 15_000;
 
@@ -165,13 +174,14 @@ export interface BrowserReviewServerOptions {
   maxStreamsPerSession?: number;
   maxStreamBufferBytes?: number;
   /**
-   * Exempt one event-stream request from the listener's connection idle timeout.
+   * Set how long one request's connection may stay idle, in seconds; 0 removes the limit.
    *
-   * An event stream is idle by design between publications, and Bun's default 10 s idle
-   * timeout is shorter than the heartbeat, so without this every quiet stream is cut and
-   * reconnects. The host passes `server.timeout(request, 0)`; no other route is affected.
+   * Bun closes a connection idle for 10 s by default, and one waiting for its answer counts as
+   * idle when the request carried no body. An event stream is quiet between publications, and a
+   * refresh or a read can wait longer than that on a busy session, so without this the client
+   * loses an answer the daemon is still waiting for. The host passes `server.timeout`.
    */
-  keepStreamOpen?: (request: Request) => void;
+  setIdleTimeout?: (request: Request, seconds: number) => void;
   /** Admit one authorized action through the host daemon's shared HTTP control budgets. */
   handleActionControl?: (
     request: Request,
@@ -278,7 +288,7 @@ export class BrowserReviewServer {
       case "publication":
         return this.requireMethod(request, "GET") ?? this.handlePublication(route.sessionId);
       case "state":
-        return this.requireMethod(request, "GET") ?? this.handleState(route.sessionId);
+        return this.requireMethod(request, "GET") ?? this.handleState(request, route.sessionId);
       case "refresh":
         return this.requireMethod(request, "POST") ?? this.handleRefresh(request, route.sessionId);
       case "events":
@@ -407,6 +417,7 @@ export class BrowserReviewServer {
     if (!this.state.getReviewPublication(sessionId)) {
       return this.failure("no-publication");
     }
+    this.options.setIdleTimeout?.(request, SESSION_WAIT_IDLE_SECONDS);
     let result: ReviewRefreshResult;
     try {
       result = await this.state.refreshReview(sessionId);
@@ -438,10 +449,11 @@ export class BrowserReviewServer {
    * it is served. The body names the position the snapshot was materialized at; a client that
    * asked from an older position simply receives the current one.
    */
-  private async handleState(sessionId: string): Promise<Response> {
+  private async handleState(request: Request, sessionId: string): Promise<Response> {
     if (!this.state.getReviewPublication(sessionId)) {
       return this.failure("no-publication");
     }
+    this.options.setIdleTimeout?.(request, SESSION_WAIT_IDLE_SECONDS);
     try {
       let state: ReviewSharedState;
       try {
@@ -502,6 +514,7 @@ export class BrowserReviewServer {
       return this.rangeNotSatisfiable(undefined);
     }
 
+    this.options.setIdleTimeout?.(request, SESSION_WAIT_IDLE_SECONDS);
     let bytes: Uint8Array;
     try {
       // A reader that goes away (a page aborting its reads on reload) leaves the slot queue at
@@ -675,7 +688,7 @@ export class BrowserReviewServer {
       }),
     );
 
-    this.options.keepStreamOpen?.(request);
+    this.options.setIdleTimeout?.(request, 0);
     if (request.signal.aborted) {
       this.closeStream(stream);
     } else {

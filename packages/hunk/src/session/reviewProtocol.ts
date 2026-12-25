@@ -46,6 +46,7 @@ import {
   type ReviewResourceChunk,
   type ReviewRequestErrorCode,
   type ReviewResourceDescriptor,
+  type ReviewResourceMeasurementState,
   type ReviewResourceErrorCode,
   type ReviewResourceKind,
 } from "../core/review/resources";
@@ -153,12 +154,13 @@ export type ReviewExpandedLineProof = ReviewExpandedLineClaim;
  * Every action type a review client may send.
  *
  * The intent vocabulary itself, never a list: adding an intent makes it wire-reachable
- * automatically, and a wire-reachable type with no parser in `ACTION_PARSERS` fails to
- * compile. Nothing is withheld, and that is a statement rather than an oversight — a
- * semantic intent resolves at the producer and is broadcast to every attached surface, so
- * every one of them belongs to every surface, while host-only effects (quitting, editing
- * in `$EDITOR`, extension commands) are not intents at all (F4). Withholding one would
- * mean subtracting a named exclusion list here, with the reason it is not shareable.
+ * automatically, and a wire-reachable type with no parser in `ACTION_PARSERS`, or with a
+ * parser that leaves out one of its fields, fails to compile. Nothing is withheld, and that
+ * is a statement rather than an oversight — a semantic intent resolves at the producer and
+ * is broadcast to every attached surface, so every one of them belongs to every surface,
+ * while host-only effects (quitting, editing in `$EDITOR`, extension commands) are not
+ * intents at all (F4). Withholding one would mean subtracting a named exclusion list here,
+ * with the reason it is not shareable.
  */
 export const HUNK_REVIEW_ACTION_TYPES: readonly ReviewIntentType[] = REVIEW_INTENT_TYPES;
 
@@ -201,6 +203,12 @@ type WithWireFields<Intent extends ReviewIntent> = Intent extends { type: infer 
 
 /** One review action, as a client sends it: the intent plus what a remote caller must state. */
 export type RemoteReviewIntent = WithWireFields<ReviewIntent>;
+
+/** The one action shape a given action type names. */
+type RemoteReviewIntentOf<Type extends ReviewIntentType> = Extract<
+  RemoteReviewIntent,
+  { type: Type }
+>;
 
 /** One action, addressed to the exact review position the client believes it is acting on. */
 export interface ReviewActionEnvelope {
@@ -337,20 +345,59 @@ function keysWith(required: readonly string[], optional: Record<string, unknown>
   return [...required, ...Object.keys(optional).filter((key) => optional[key] !== undefined)];
 }
 
+/**
+ * One message shape as a parser must build it: every field named, absent optionals as undefined.
+ *
+ * Requiring optional fields too means a field added to a shape fails to typecheck in its
+ * parser, instead of being refused at runtime by an exact-key list nobody updated.
+ */
+type ParsedFields<Value> = Value extends unknown
+  ? { [Key in keyof Required<Value>]: Value[Key] }
+  : never;
+
+/** Drop the optional fields a parser found absent, so a parsed value has only the keys sent. */
+function omitAbsentFields<Value>(fields: ParsedFields<Value>): Value {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, field]) => field !== undefined),
+  ) as Value;
+}
+
+/** Whether an optional field was sent but its parser refused it. */
+function isRefusedField(sent: unknown, parsed: unknown) {
+  return sent !== undefined && parsed === undefined;
+}
+
+/** Whether one value is a note body within the shared note bound. */
+function isNoteBody(value: unknown): value is string {
+  return typeof value === "string" && utf8ByteLength(value) <= MAX_REVIEW_NOTE_BYTES;
+}
+
+const REVEAL_ANCHORS: readonly unknown[] = [
+  "hunk",
+  "file-top",
+  "none",
+] satisfies ReviewRevealAnchor[];
+
+/** Whether one value is an anchor a renderer implements. */
+function isRevealAnchor(value: unknown): value is ReviewRevealAnchor {
+  return REVEAL_ANCHORS.includes(value);
+}
+
+/** Whether one value is a kind of surface an actor may claim. */
+function isActorKind(value: unknown): value is ReviewActorKind {
+  return (HUNK_REVIEW_ACTOR_KINDS as readonly unknown[]).includes(value);
+}
+
 /** Parse one reveal request; every anchor a renderer implements, and nothing else. */
 function parseReveal(value: unknown): ReviewRevealRequest | undefined {
   const record = asRecord(value);
   if (!record || !hasExactKeys(record, ["anchor", "scrollToNote"])) {
     return undefined;
   }
-  const anchors: readonly ReviewRevealAnchor[] = ["hunk", "file-top", "none"];
-  if (
-    !anchors.includes(record.anchor as ReviewRevealAnchor) ||
-    typeof record.scrollToNote !== "boolean"
-  ) {
+  if (!isRevealAnchor(record.anchor) || typeof record.scrollToNote !== "boolean") {
     return undefined;
   }
-  return record as unknown as ReviewRevealRequest;
+  return { anchor: record.anchor, scrollToNote: record.scrollToNote };
 }
 
 /** Parse one line address: the side and the 1-based line a caller is pointing at. */
@@ -360,7 +407,7 @@ function parseLineAddress(value: unknown): ReviewLineAddress | undefined {
     return undefined;
   }
   return isSide(record.side) && isLineNumber(record.line)
-    ? (record as unknown as ReviewLineAddress)
+    ? { side: record.side, line: record.line }
     : undefined;
 }
 
@@ -400,7 +447,7 @@ function parseNoteTarget(value: unknown): ReviewNoteTarget | undefined {
   if (!preferredRange || preferred.line < preferredRange[0] || preferred.line > preferredRange[1]) {
     return undefined;
   }
-  return record as unknown as ReviewRangeTarget;
+  return omitAbsentFields<ReviewRangeTarget>({ oldRange, newRange, preferred });
 }
 
 /** Parse one expanded-line proof. Its fields are exactly what core resolves it by. */
@@ -413,7 +460,12 @@ export function parseReviewExpandedLineProof(value: unknown): ReviewExpandedLine
     isSide(record.side) &&
     isLineNumber(record.line) &&
     isIdentifier(record.sourceIdentity)
-    ? (record as unknown as ReviewExpandedLineProof)
+    ? {
+        gapId: record.gapId,
+        side: record.side,
+        line: record.line,
+        sourceIdentity: record.sourceIdentity,
+      }
     : undefined;
 }
 
@@ -427,53 +479,97 @@ export function parseReviewActor(value: unknown): ReviewActor | undefined {
     return undefined;
   }
   return isIdentifier(record.clientId) &&
-    HUNK_REVIEW_ACTOR_KINDS.includes(record.kind as ReviewActorKind) &&
+    isActorKind(record.kind) &&
     (record.displayName === undefined || isIdentifier(record.displayName))
-    ? (record as unknown as ReviewActor)
+    ? omitAbsentFields<ReviewActor>({
+        clientId: record.clientId,
+        kind: record.kind,
+        displayName: record.displayName,
+      })
     : undefined;
 }
 
-/** Every navigable scope, read from the policy table rather than restated (D5). */
-const REVIEW_SELECTION_SCOPES = Object.keys(REVIEW_SELECTION_WRAP_POLICY) as ReviewSelectionScope[];
+const REVIEW_SELECTION_SCOPES: readonly unknown[] = Object.keys(REVIEW_SELECTION_WRAP_POLICY);
+
+/** Whether one value is a navigable scope, read from the policy table rather than restated (D5). */
+function isSelectionScope(value: unknown): value is ReviewSelectionScope {
+  return REVIEW_SELECTION_SCOPES.includes(value);
+}
+
+/** Whether one value is a step count, which may be negative. */
+function isDelta(value: unknown): value is number {
+  return Number.isSafeInteger(value);
+}
 
 /**
- * One action body parser per action type.
+ * One action body parser per action type, each returning its own action's fields.
  *
  * Keyed by the derived vocabulary, so an intent that becomes wire-reachable without a
- * parser fails to typecheck rather than silently parsing as `unsupported`.
+ * parser fails to typecheck rather than silently parsing as `unsupported`. The return type is
+ * keyed the same way, so a field added to an intent, or given another type, fails to typecheck
+ * at the parser that has not checked it.
  */
-const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>) => boolean> = {
-  "selection/select": (record) =>
-    hasExactKeys(
+const ACTION_PARSERS: {
+  [Type in ReviewIntentType]: (
+    record: Record<string, unknown>,
+  ) => ParsedFields<RemoteReviewIntentOf<Type>> | undefined;
+} = {
+  "selection/select": (record) => {
+    const reveal = parseReveal(record.reveal);
+    return hasExactKeys(
       record,
       keysWith(["type", "fileKey", "hunkIndex", "reveal"], {
         activeNoteId: record.activeNoteId,
       }),
     ) &&
-    isIdentifier(record.fileKey) &&
-    isIndex(record.hunkIndex) &&
-    (record.activeNoteId === undefined || isIdentifier(record.activeNoteId)) &&
-    parseReveal(record.reveal) !== undefined,
+      isIdentifier(record.fileKey) &&
+      isIndex(record.hunkIndex) &&
+      (record.activeNoteId === undefined || isIdentifier(record.activeNoteId)) &&
+      reveal
+      ? {
+          type: "selection/select",
+          fileKey: record.fileKey,
+          hunkIndex: record.hunkIndex,
+          reveal,
+          activeNoteId: record.activeNoteId,
+        }
+      : undefined;
+  },
   "selection/move": (record) =>
     hasExactKeys(record, ["type", "scope", "delta"]) &&
-    REVIEW_SELECTION_SCOPES.includes(record.scope as ReviewSelectionScope) &&
-    Number.isSafeInteger(record.delta),
-  "selection/select-file": (record) =>
-    hasExactKeys(record, keysWith(["type", "fileKey"], { reveal: record.reveal })) &&
-    isIdentifier(record.fileKey) &&
-    (record.reveal === undefined || parseReveal(record.reveal) !== undefined),
+    isSelectionScope(record.scope) &&
+    isDelta(record.delta)
+      ? { type: "selection/move", scope: record.scope, delta: record.delta }
+      : undefined,
+  "selection/select-file": (record) => {
+    const reveal = parseReveal(record.reveal);
+    return hasExactKeys(record, keysWith(["type", "fileKey"], { reveal: record.reveal })) &&
+      isIdentifier(record.fileKey) &&
+      !isRefusedField(record.reveal, reveal)
+      ? { type: "selection/select-file", fileKey: record.fileKey, reveal }
+      : undefined;
+  },
   "selection/anchor": (record) =>
     hasExactKeys(record, ["type", "fileKey", "hunkIndex"]) &&
     isIdentifier(record.fileKey) &&
-    isIndex(record.hunkIndex),
+    isIndex(record.hunkIndex)
+      ? { type: "selection/anchor", fileKey: record.fileKey, hunkIndex: record.hunkIndex }
+      : undefined,
   "filter/set": (record) =>
     hasExactKeys(record, ["type", "filter"]) &&
     typeof record.filter === "string" &&
-    utf8ByteLength(record.filter) <= MAX_HUNK_REVIEW_FILTER_BYTES,
+    utf8ByteLength(record.filter) <= MAX_HUNK_REVIEW_FILTER_BYTES
+      ? { type: "filter/set", filter: record.filter }
+      : undefined,
   "notes/set-visibility": (record) =>
-    hasExactKeys(record, ["type", "visible"]) && typeof record.visible === "boolean",
-  "notes/start-draft": (record) =>
-    hasExactKeys(
+    hasExactKeys(record, ["type", "visible"]) && typeof record.visible === "boolean"
+      ? { type: "notes/set-visibility", visible: record.visible }
+      : undefined,
+  "notes/start-draft": (record) => {
+    const target = parseNoteTarget(record.target);
+    const reveal = parseReveal(record.reveal);
+    const expandedLineProof = parseReviewExpandedLineProof(record.expandedLineProof);
+    return hasExactKeys(
       record,
       keysWith(["type", "fileKey", "hunkIndex"], {
         target: record.target,
@@ -481,30 +577,53 @@ const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>)
         expandedLineProof: record.expandedLineProof,
       }),
     ) &&
-    isIdentifier(record.fileKey) &&
-    isIndex(record.hunkIndex) &&
-    (record.target === undefined || parseNoteTarget(record.target) !== undefined) &&
-    (record.reveal === undefined || parseReveal(record.reveal) !== undefined) &&
-    (record.expandedLineProof === undefined ||
-      parseReviewExpandedLineProof(record.expandedLineProof) !== undefined) &&
-    // Expanded-line proofs remain line-specific; ranges spanning source gaps are not
-    // remotely writable until the protocol can attest every covered line.
-    (record.expandedLineProof === undefined || parseLineAddress(record.target) !== undefined),
-  "notes/start-edit": (record) =>
-    hasExactKeys(record, keysWith(["type", "noteId"], { reveal: record.reveal })) &&
-    isIdentifier(record.noteId) &&
-    (record.reveal === undefined || parseReveal(record.reveal) !== undefined),
-  "notes/start-reply": (record) =>
-    hasExactKeys(record, keysWith(["type", "noteId"], { reveal: record.reveal })) &&
-    isIdentifier(record.noteId) &&
-    (record.reveal === undefined || parseReveal(record.reveal) !== undefined),
+      isIdentifier(record.fileKey) &&
+      isIndex(record.hunkIndex) &&
+      !isRefusedField(record.target, target) &&
+      !isRefusedField(record.reveal, reveal) &&
+      !isRefusedField(record.expandedLineProof, expandedLineProof) &&
+      // Expanded-line proofs remain line-specific; ranges spanning source gaps are not
+      // remotely writable until the protocol can attest every covered line.
+      (expandedLineProof === undefined || parseLineAddress(record.target) !== undefined)
+      ? {
+          type: "notes/start-draft",
+          fileKey: record.fileKey,
+          hunkIndex: record.hunkIndex,
+          target,
+          reveal,
+          expandedLineProof,
+        }
+      : undefined;
+  },
+  "notes/start-edit": (record) => {
+    const reveal = parseReveal(record.reveal);
+    return hasExactKeys(record, keysWith(["type", "noteId"], { reveal: record.reveal })) &&
+      isIdentifier(record.noteId) &&
+      !isRefusedField(record.reveal, reveal)
+      ? { type: "notes/start-edit", noteId: record.noteId, reveal }
+      : undefined;
+  },
+  "notes/start-reply": (record) => {
+    const reveal = parseReveal(record.reveal);
+    return hasExactKeys(record, keysWith(["type", "noteId"], { reveal: record.reveal })) &&
+      isIdentifier(record.noteId) &&
+      !isRefusedField(record.reveal, reveal)
+      ? { type: "notes/start-reply", noteId: record.noteId, reveal }
+      : undefined;
+  },
   "notes/update-draft": (record) =>
-    hasExactKeys(record, ["type", "body"]) &&
-    typeof record.body === "string" &&
-    utf8ByteLength(record.body) <= MAX_REVIEW_NOTE_BYTES,
-  "notes/cancel-draft": (record) => hasExactKeys(record, ["type"]),
-  "notes/create-user": (record) =>
-    hasExactKeys(
+    hasExactKeys(record, ["type", "body"]) && isNoteBody(record.body)
+      ? { type: "notes/update-draft", body: record.body }
+      : undefined,
+  "notes/cancel-draft": (record) =>
+    hasExactKeys(record, ["type"]) ? { type: "notes/cancel-draft" } : undefined,
+  "notes/create-user": (record) => {
+    const target = parseNoteTarget(record.target);
+    const expandedLineProof = parseReviewExpandedLineProof(record.expandedLineProof);
+    const namesLine = parseLineAddress(record.target) !== undefined;
+    const omitsOwner = record.fileKey === undefined && record.hunkIndex === undefined;
+    const namesOwner = record.fileKey !== undefined && record.hunkIndex !== undefined;
+    return hasExactKeys(
       record,
       keysWith(["type", "consumeDraft"], {
         target: record.target,
@@ -513,34 +632,51 @@ const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>)
         expandedLineProof: record.expandedLineProof,
       }),
     ) &&
-    record.consumeDraft === true &&
-    (record.target === undefined || parseNoteTarget(record.target) !== undefined) &&
-    (record.target === undefined
-      ? record.fileKey === undefined && record.hunkIndex === undefined
-      : (record.fileKey === undefined &&
-          record.hunkIndex === undefined &&
-          parseLineAddress(record.target) !== undefined) ||
-        (isIdentifier(record.fileKey) && isIndex(record.hunkIndex))) &&
-    (record.expandedLineProof === undefined ||
-      parseReviewExpandedLineProof(record.expandedLineProof) !== undefined) &&
-    (record.expandedLineProof === undefined || parseLineAddress(record.target) !== undefined),
+      record.consumeDraft === true &&
+      !isRefusedField(record.target, target) &&
+      (record.fileKey === undefined || isIdentifier(record.fileKey)) &&
+      (record.hunkIndex === undefined || isIndex(record.hunkIndex)) &&
+      // An owner without a target pins nothing; a range target must name its owner.
+      (target === undefined ? omitsOwner : namesOwner || (omitsOwner && namesLine)) &&
+      !isRefusedField(record.expandedLineProof, expandedLineProof) &&
+      (expandedLineProof === undefined || namesLine)
+      ? {
+          type: "notes/create-user",
+          consumeDraft: record.consumeDraft,
+          target,
+          fileKey: record.fileKey,
+          hunkIndex: record.hunkIndex,
+          expandedLineProof,
+        }
+      : undefined;
+  },
   "notes/update-user": (record) =>
     hasExactKeys(record, ["type", "noteId", "consumeDraft"]) &&
     isIdentifier(record.noteId) &&
-    record.consumeDraft === true,
+    record.consumeDraft === true
+      ? { type: "notes/update-user", noteId: record.noteId, consumeDraft: record.consumeDraft }
+      : undefined,
   "notes/remove-user": (record) =>
-    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId),
+    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId)
+      ? { type: "notes/remove-user", noteId: record.noteId }
+      : undefined,
   "notes/remove-live": (record) =>
-    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId),
+    hasExactKeys(record, ["type", "noteId"]) && isIdentifier(record.noteId)
+      ? { type: "notes/remove-live", noteId: record.noteId }
+      : undefined,
   "notes/clear": (record) =>
     hasExactKeys(
       record,
       keysWith(["type"], { fileKey: record.fileKey, includeUser: record.includeUser }),
     ) &&
     (record.fileKey === undefined || isIdentifier(record.fileKey)) &&
-    (record.includeUser === undefined || typeof record.includeUser === "boolean"),
-  "notes/add-user": (record) =>
-    hasExactKeys(
+    (record.includeUser === undefined || typeof record.includeUser === "boolean")
+      ? { type: "notes/clear", fileKey: record.fileKey, includeUser: record.includeUser }
+      : undefined,
+  "notes/add-user": (record) => {
+    const target = parseNoteTarget(record.target);
+    const expandedLineProof = parseReviewExpandedLineProof(record.expandedLineProof);
+    return hasExactKeys(
       record,
       keysWith(["type", "fileKey", "hunkIndex", "body"], {
         target: record.target,
@@ -549,30 +685,46 @@ const ACTION_PARSERS: Record<ReviewIntentType, (record: Record<string, unknown>)
         expandedLineProof: record.expandedLineProof,
       }),
     ) &&
-    isIdentifier(record.fileKey) &&
-    isIndex(record.hunkIndex) &&
-    typeof record.body === "string" &&
-    utf8ByteLength(record.body) <= MAX_REVIEW_NOTE_BYTES &&
-    (record.target === undefined || parseNoteTarget(record.target) !== undefined) &&
-    (record.parentId === undefined || isIdentifier(record.parentId)) &&
-    (record.parentId === undefined || record.target === undefined) &&
-    (record.author === undefined || isIdentifier(record.author)) &&
-    (record.expandedLineProof === undefined ||
-      parseReviewExpandedLineProof(record.expandedLineProof) !== undefined) &&
-    (record.expandedLineProof === undefined || parseLineAddress(record.target) !== undefined),
+      isIdentifier(record.fileKey) &&
+      isIndex(record.hunkIndex) &&
+      isNoteBody(record.body) &&
+      !isRefusedField(record.target, target) &&
+      (record.parentId === undefined || isIdentifier(record.parentId)) &&
+      (record.parentId === undefined || target === undefined) &&
+      (record.author === undefined || isIdentifier(record.author)) &&
+      !isRefusedField(record.expandedLineProof, expandedLineProof) &&
+      (expandedLineProof === undefined || parseLineAddress(record.target) !== undefined)
+      ? {
+          type: "notes/add-user",
+          fileKey: record.fileKey,
+          hunkIndex: record.hunkIndex,
+          target,
+          parentId: record.parentId,
+          body: record.body,
+          author: record.author,
+          expandedLineProof,
+        }
+      : undefined;
+  },
   "notes/edit-user": (record) =>
     hasExactKeys(record, ["type", "noteId", "body"]) &&
     isIdentifier(record.noteId) &&
-    typeof record.body === "string" &&
-    utf8ByteLength(record.body) <= MAX_REVIEW_NOTE_BYTES,
+    isNoteBody(record.body)
+      ? { type: "notes/edit-user", noteId: record.noteId, body: record.body }
+      : undefined,
   "files/set-viewed": (record) =>
     hasExactKeys(record, ["type", "fileKey", "viewed"]) &&
     isIdentifier(record.fileKey) &&
-    typeof record.viewed === "boolean",
+    typeof record.viewed === "boolean"
+      ? { type: "files/set-viewed", fileKey: record.fileKey, viewed: record.viewed }
+      : undefined,
   "expansion/toggle": (record) =>
     hasExactKeys(record, ["type", "fileKey", "gapId"]) &&
     isIdentifier(record.fileKey) &&
-    isIdentifier(record.gapId),
+    isIdentifier(record.gapId)
+      ? // Stepping is the terminal's setting; a remote client always opens the whole gap.
+        { type: "expansion/toggle", fileKey: record.fileKey, gapId: record.gapId, step: undefined }
+      : undefined,
 };
 
 /**
@@ -593,9 +745,8 @@ export function parseRemoteReviewIntent(value: unknown): ReviewParseResult<Remot
     // are "we will not do that", not "you said it wrong".
     return UNSUPPORTED;
   }
-  return ACTION_PARSERS[type](record)
-    ? { ok: true, value: record as unknown as RemoteReviewIntent }
-    : INVALID;
+  const fields = ACTION_PARSERS[type](record);
+  return fields ? { ok: true, value: omitAbsentFields<RemoteReviewIntent>(fields) } : INVALID;
 }
 
 /**
@@ -626,8 +777,10 @@ export function toReviewIntent(action: RemoteReviewIntent): ReviewIntent {
 /** Parse one action envelope, then the action inside it. */
 export function parseReviewActionEnvelope(value: unknown): ReviewParseResult<ReviewActionEnvelope> {
   const record = asRecord(value);
+  const actor = parseReviewActor(record?.actor);
   if (
     !record ||
+    !actor ||
     !hasExactKeys(
       record,
       keysWith(["protocolVersion", "generation", "actor", "action"], {
@@ -635,14 +788,25 @@ export function parseReviewActionEnvelope(value: unknown): ReviewParseResult<Rev
       }),
     ) ||
     record.protocolVersion !== HUNK_REVIEW_PROTOCOL_VERSION ||
+    typeof record.generation !== "string" ||
     parseReviewGeneration(record.generation) === undefined ||
-    (record.expectedStateRevision !== undefined && !isIndex(record.expectedStateRevision)) ||
-    parseReviewActor(record.actor) === undefined
+    (record.expectedStateRevision !== undefined && !isIndex(record.expectedStateRevision))
   ) {
     return INVALID;
   }
   const action = parseRemoteReviewIntent(record.action);
-  return action.ok ? { ok: true, value: record as unknown as ReviewActionEnvelope } : action;
+  if (!action.ok) return action;
+
+  return {
+    ok: true,
+    value: omitAbsentFields<ReviewActionEnvelope>({
+      protocolVersion: record.protocolVersion,
+      generation: record.generation,
+      expectedStateRevision: record.expectedStateRevision,
+      actor,
+      action: action.value,
+    }),
+  };
 }
 
 /** Parse one resource-read envelope; the request itself is core's parser (D5). */
@@ -650,16 +814,25 @@ export function parseReviewResourceReadEnvelope(
   value: unknown,
 ): ReviewParseResult<ReviewResourceReadEnvelope> {
   const record = asRecord(value);
+  const actor = parseReviewActor(record?.actor);
+  const request = parseReadReviewResourceRequest(record?.request);
   if (
     !record ||
+    !actor ||
+    !request ||
     !hasExactKeys(record, ["protocolVersion", "actor", "request"]) ||
-    record.protocolVersion !== HUNK_REVIEW_PROTOCOL_VERSION ||
-    parseReviewActor(record.actor) === undefined ||
-    parseReadReviewResourceRequest(record.request) === undefined
+    record.protocolVersion !== HUNK_REVIEW_PROTOCOL_VERSION
   ) {
     return INVALID;
   }
-  return { ok: true, value: record as unknown as ReviewResourceReadEnvelope };
+  return {
+    ok: true,
+    value: omitAbsentFields<ReviewResourceReadEnvelope>({
+      protocolVersion: record.protocolVersion,
+      actor,
+      request,
+    }),
+  };
 }
 
 // -- Resource catalog transport ---------------------------------------------------------
@@ -671,6 +844,22 @@ const RESOURCE_CONTENT_TYPE_BY_KIND: Record<ReviewResourceKind, string> = {
   source: REVIEW_SOURCE_CONTENT_TYPE,
   bytes: REVIEW_BYTES_CONTENT_TYPE,
 };
+
+/**
+ * Parse one descriptor's measurement: a whole one, or none.
+ *
+ * A descriptor with half of one cannot be verified when read, so it is not a descriptor
+ * this protocol carries.
+ */
+function parseResourceMeasurement(
+  byteLength: unknown,
+  digest: unknown,
+): ReviewResourceMeasurementState | undefined {
+  if (byteLength === undefined && digest === undefined) {
+    return {};
+  }
+  return isIndex(byteLength) && isReviewSha256Digest(digest) ? { byteLength, digest } : undefined;
+}
 
 /**
  * Parse one resource descriptor as a mirror receives it.
@@ -710,28 +899,35 @@ export function parseReviewResourceDescriptor(
   ) {
     return undefined;
   }
-  // Measurements are set together or not at all: a descriptor with one of them cannot be
-  // verified when read, so it is not a descriptor this protocol carries.
-  if (
-    (record.byteLength === undefined) !== (record.digest === undefined) ||
-    (record.byteLength !== undefined && !isIndex(record.byteLength)) ||
-    (record.digest !== undefined && !isReviewSha256Digest(record.digest))
-  ) {
+  const measurement = parseResourceMeasurement(record.byteLength, record.digest);
+  // Sided kinds always parse to an address with a side, and the others never do.
+  if (!measurement || record.side !== address.side) {
     return undefined;
   }
-  if (address.kind === "source") {
-    return record.side === address.side && isIdentifier(record.sourceIdentity)
-      ? (record as unknown as ReviewResourceDescriptor)
+
+  const { kind, fileKey, side } = address;
+  const { sourceIdentity } = record;
+  // The id and generation were parsed from strings above.
+  const base = {
+    id: record.id as string,
+    generation: record.generation as string,
+    fileKey,
+    ...measurement,
+  };
+  if (kind === "source") {
+    return side && isIdentifier(sourceIdentity)
+      ? { ...base, kind, contentType: REVIEW_SOURCE_CONTENT_TYPE, side, sourceIdentity }
       : undefined;
   }
-  if (address.kind === "bytes") {
-    return record.side === address.side && record.sourceIdentity === undefined
-      ? (record as unknown as ReviewResourceDescriptor)
-      : undefined;
+  if (sourceIdentity !== undefined) {
+    return undefined;
   }
-  return record.side === undefined && record.sourceIdentity === undefined
-    ? (record as unknown as ReviewResourceDescriptor)
-    : undefined;
+  if (kind === "bytes") {
+    return side && { ...base, kind, contentType: REVIEW_BYTES_CONTENT_TYPE, side };
+  }
+  return kind === "patch"
+    ? { ...base, kind, contentType: REVIEW_PATCH_CONTENT_TYPE }
+    : { ...base, kind, contentType: REVIEW_CANONICAL_FILE_CONTENT_TYPE };
 }
 
 /**

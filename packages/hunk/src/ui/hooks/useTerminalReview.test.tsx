@@ -570,10 +570,17 @@ describe("useTerminalReview", () => {
       }
 
       expect(expectValue(controllerRef.current).visibleFiles).toHaveLength(1);
-      Bun.gc(true);
-      const retainedEarlyReloads = reloadedFiles
-        .slice(0, -4)
-        .filter((reference) => reference.deref() !== undefined);
+      const collectEarlyReloads = () => {
+        Bun.gc(true);
+        return reloadedFiles.slice(0, -4).filter((reference) => reference.deref() !== undefined);
+      };
+      // The collector scans the stack conservatively, so a stale word there can pin one file for
+      // a few turns. Later turns overwrite it; a file the review still references never goes.
+      let retainedEarlyReloads = collectEarlyReloads();
+      for (let turn = 0; turn < 50 && retainedEarlyReloads.length > 0; turn += 1) {
+        await Bun.sleep(5);
+        retainedEarlyReloads = collectEarlyReloads();
+      }
       expect(retainedEarlyReloads).toHaveLength(0);
     } finally {
       await act(async () => {

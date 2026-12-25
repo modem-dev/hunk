@@ -65,6 +65,7 @@ import type {
   ReviewNoteTarget,
   ReviewRangeTarget,
   ReviewSide,
+  ReviewNote,
 } from "./types";
 
 /**
@@ -733,6 +734,21 @@ export function requireReviewReplyParent(
 }
 
 /**
+ * Refuse one note larger than any surface will publish.
+ *
+ * Every path that stores a note calls this: the daemon drops a session whose snapshot carries a
+ * larger note, so an oversized one must never reach the store.
+ */
+export function requireReviewNoteWithinSizeLimit(note: ReviewNote) {
+  if (!reviewNoteWithinSizeLimit(note)) {
+    throw new ReviewIntentPlanningError(
+      "note-too-large",
+      "The review note exceeds the shared note size limit.",
+    );
+  }
+}
+
+/**
  * Refuse a note change that would take the review past its stored-note bounds.
  *
  * Every path that stores a note calls this — draft saves and edits, direct reviewer notes and
@@ -808,12 +824,7 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
     },
     resolution: parent?.resolution ?? "active",
   };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
+  requireReviewNoteWithinSizeLimit(note.note);
   requireReviewNoteCapacity(state, { add: [note.note] });
   return {
     actions: [{ type: "draft/save", note }],
@@ -864,12 +875,7 @@ function planUserNoteUpdate(
       updatedAt: requireFact(facts.timestamp, "timestamp"),
     },
   };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
+  requireReviewNoteWithinSizeLimit(note.note);
   requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
   return {
     actions: [{ type: "draft/save-edit", note }],
@@ -954,12 +960,7 @@ function planDirectUserNote(
     },
     resolution: parent?.resolution ?? "active",
   };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
+  requireReviewNoteWithinSizeLimit(note.note);
   requireReviewNoteCapacity(state, { add: [note.note] });
   return {
     actions: [{ type: "notes/add-user", note }],
@@ -1000,12 +1001,7 @@ function planDirectUserNoteEdit(
       updatedAt: requireFact(facts.timestamp, "timestamp"),
     },
   };
-  if (!reviewNoteWithinSizeLimit(note.note)) {
-    throw new ReviewIntentPlanningError(
-      "note-too-large",
-      "The review note exceeds the shared note size limit.",
-    );
-  }
+  requireReviewNoteWithinSizeLimit(note.note);
   requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
   return {
     actions: [{ type: "notes/replace-user", note }],

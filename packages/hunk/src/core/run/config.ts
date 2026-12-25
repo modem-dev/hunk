@@ -250,10 +250,9 @@ function serializeTomlPreferenceValue(value: string | boolean) {
 }
 
 /** Update one top-level TOML key while preserving sections and unrelated comments. */
-function upsertTopLevelTomlValue(source: string, key: string, value: string | boolean) {
+function upsertTopLevelTomlValue(source: string, key: string, serializedValue: string) {
   const lines = source.length > 0 ? source.split("\n") : [];
-  const serialized = serializeTomlPreferenceValue(value);
-  const assignment = `${key} = ${serialized}`;
+  const assignment = `${key} = ${serializedValue}`;
   let firstTableIndex = lines.findIndex((line) => /^\s*\[/.test(line));
   if (firstTableIndex < 0) {
     firstTableIndex = lines.length;
@@ -1355,6 +1354,9 @@ function writeConfigSource(configPath: string, source: string) {
   fs.writeFileSync(configPath, source);
 }
 
+/** Prompt text for a preference with no value; unquoted, so it never equals a serialized string. */
+const UNSET_PREFERENCE_VALUE = "unset";
+
 /** One view preference the quit prompt would rewrite, as TOML assignment text. */
 export interface ViewPreferenceChange {
   configKey: string;
@@ -1382,17 +1384,26 @@ export function diffPersistedViewPreferences(
     changes.push({
       configKey: key.configKey,
       previousValue:
-        previousValue === undefined ? "unset" : serializeTomlPreferenceValue(previousValue),
-      nextValue: nextValue === undefined ? "unset" : serializeTomlPreferenceValue(nextValue),
+        previousValue === undefined
+          ? UNSET_PREFERENCE_VALUE
+          : serializeTomlPreferenceValue(previousValue),
+      nextValue:
+        nextValue === undefined ? UNSET_PREFERENCE_VALUE : serializeTomlPreferenceValue(nextValue),
     });
   }
 
   return changes;
 }
 
-/** Persist accepted in-app view preferences to the selected Hunk config file. */
+/**
+ * Persist the view-preference changes the reader accepted to the selected Hunk config file.
+ *
+ * Takes the diff the quit prompt showed rather than a full snapshot: the other preferences may
+ * come from one-off CLI flags or from another config layer, and writing them here would turn them
+ * into permanent settings, or copy a personal theme into a shared repository config.
+ */
 export function saveGlobalViewPreferences(
-  preferences: PersistedViewPreferences,
+  changes: readonly ViewPreferenceChange[],
   {
     configPath: configuredPath,
     env = process.env,
@@ -1400,10 +1411,9 @@ export function saveGlobalViewPreferences(
 ) {
   const configPath = resolveWritableConfigPath(configuredPath, env);
   let nextSource = readConfigSource(configPath);
-  for (const key of PERSISTED_VIEW_PREFERENCE_KEYS) {
-    const value = key.value(preferences);
-    if (value !== undefined) {
-      nextSource = upsertTopLevelTomlValue(nextSource, key.configKey, value);
+  for (const change of changes) {
+    if (change.nextValue !== UNSET_PREFERENCE_VALUE) {
+      nextSource = upsertTopLevelTomlValue(nextSource, change.configKey, change.nextValue);
     }
   }
 
@@ -1423,7 +1433,7 @@ export function saveViewPreferencesPromptPreference(
   const nextSource = upsertTopLevelTomlValue(
     readConfigSource(configPath),
     VIEW_PREFERENCES_PROMPT_CONFIG_KEY,
-    promptSaveViewPreferences,
+    serializeTomlPreferenceValue(promptSaveViewPreferences),
   );
 
   writeConfigSource(configPath, nextSource);

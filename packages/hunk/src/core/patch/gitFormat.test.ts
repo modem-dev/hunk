@@ -140,6 +140,47 @@ describe("sanitizeGitPatchText", () => {
     );
   });
 
+  // Git quotes each side separately, so only the non-ASCII name of a rename is quoted.
+  test.each([
+    ["new side, canonical", "cafe.txt", "café.txt", "a/", "b/"],
+    ["old side, canonical", "café.txt", "cafe.txt", "a/", "b/"],
+    ["new side, noprefix", "cafe.txt", "café.txt", "", ""],
+    ["old side, noprefix", "café.txt", "cafe.txt", "", ""],
+    ["new side, mnemonic", "cafe.txt", "café.txt", "i/", "w/"],
+    ["old side with spaces, canonical", "café au lait.txt", "plain name.txt", "a/", "b/"],
+    ["new side with spaces, noprefix", "plain name.txt", "café au lait.txt", "", ""],
+    ["old side with spaces, mnemonic", "café au lait.txt", "plain name.txt", "c/", "i/"],
+  ])("reads a rename with one quoted path (%s)", (_label, from, to, srcPrefix, dstPrefix) => {
+    const quote = (path: string) =>
+      path.includes("é") ? `"${path.replace("é", String.raw`\303\251`)}"` : path;
+    const input = patch(
+      `diff --git ${quote(srcPrefix + from)} ${quote(dstPrefix + to)}`,
+      "similarity index 83%",
+      `rename from ${quote(from)}`,
+      `rename to ${quote(to)}`,
+      `--- ${quote(srcPrefix + from)}`,
+      `+++ ${quote(dstPrefix + to)}`,
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+    );
+
+    expect(sanitizeGitPatch(input)).toEqual({
+      text: patch(
+        `diff --git a/${from} b/${to}`,
+        "similarity index 83%",
+        `rename from ${from}`,
+        `rename to ${to}`,
+        `--- a/${from}`,
+        `+++ b/${to}`,
+        "@@ -1 +1 @@",
+        "-a",
+        "+b",
+      ),
+      filePaths: [{ path: to, previousPath: from }],
+    });
+  });
+
   test("preserves a real top-level a directory in quoted noprefix paths", () => {
     const path = String.raw`a/tab\t.txt`;
     const normalized = sanitizeGitPatch(

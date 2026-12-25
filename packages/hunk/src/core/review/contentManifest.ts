@@ -125,6 +125,7 @@ export function buildReviewContentManifestFile(file: ReviewFile): ReviewContentM
             changeKind: file.changeKind,
             binary: file.flags.binary,
             tooLarge: file.flags.tooLarge,
+            statsTruncated: file.stats.truncated,
           }),
         }
       : {}),

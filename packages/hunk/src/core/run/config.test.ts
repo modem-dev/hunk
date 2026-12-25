@@ -77,17 +77,30 @@ describe("config persistence", () => {
     );
 
     const savedPath = saveGlobalViewPreferences(
-      {
-        mode: "unified",
-        theme: "dracula",
-        showLineNumbers: false,
-        wrapLines: true,
-        showHunkHeaders: false,
-        showMenuBar: false,
-        showAgentNotes: true,
-        copyDecorations: true,
-        cursorLine: "row",
-      },
+      diffPersistedViewPreferences(
+        {
+          mode: "auto",
+          theme: "github-dark-default",
+          showLineNumbers: true,
+          wrapLines: false,
+          showHunkHeaders: true,
+          showMenuBar: true,
+          showAgentNotes: false,
+          copyDecorations: false,
+          cursorLine: "off",
+        },
+        {
+          mode: "unified",
+          theme: "dracula",
+          showLineNumbers: false,
+          wrapLines: true,
+          showHunkHeaders: false,
+          showMenuBar: false,
+          showAgentNotes: true,
+          copyDecorations: true,
+          cursorLine: "row",
+        },
+      ),
       { env: { HOME: home } },
     );
 
