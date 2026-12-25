@@ -9,7 +9,8 @@ import {
   type ResolvedSessionBrokerConfig,
 } from "../broker/brokerConfig";
 import { loadOrCreateHunkSessionBrokerCredentials } from "../broker/credentials";
-import { HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS, withSessionDaemonHttpTimeout } from "./daemonHttp";
+import { HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS } from "../actionTimeouts";
+import { withSessionDaemonHttpTimeout } from "./daemonHttp";
 
 /**
  * Reads and controls the running daemon through its revision-tolerant admin scope.
