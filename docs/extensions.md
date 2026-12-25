@@ -1069,6 +1069,13 @@ commit identity without taking any rows when no supported descriptor exists. Pan
 `review` should declare `"hunk": { "apiVersion": 17 }` in their manifest so older Hunk versions
 refuse them cleanly instead of mounting with an incomplete prop contract.
 
+Hunk calls `available(context)` again whenever the review or selection changes, and the component
+only ever renders with a selection it accepted. Until it answers for a new selection, while fresh
+`currentLine` paint is pending, and while a rejected pane slides away, a mounted pane keeps the last
+review and selection props it accepted. Rejecting a selection does not close the pane: it returns
+with the next one `available` accepts. A pane that throws for a selection it accepted stays closed
+until its extension is reloaded.
+
 `onActivate()` observes a primary mouse press anywhere in the pane's content,
 including content nested in a `<scrollbox>`. Use it to focus an extension-owned
 editor or update pane-local active state without adding mouse handlers to every
