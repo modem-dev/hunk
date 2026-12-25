@@ -749,7 +749,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     const reservation: ReviewResourceReservation = await this.reserveWhenFree(
       key,
       measured
-        ? descriptor.byteLength!
+        ? descriptor.byteLength
         : Math.min(REVIEW_RESOURCE_CHUNK_BYTES, reviewResourceCeiling(descriptor.kind)),
       signal,
     );
@@ -760,7 +760,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
         digest: nodeReviewDigest,
         maxBytes: reviewResourceCeiling(descriptor.kind),
         ...(measured
-          ? { expected: { byteLength: descriptor.byteLength!, digest: descriptor.digest! } }
+          ? { expected: { byteLength: descriptor.byteLength, digest: descriptor.digest } }
           : {}),
       });
 

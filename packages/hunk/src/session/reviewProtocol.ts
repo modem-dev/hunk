@@ -46,6 +46,7 @@ import {
   type ReviewResourceChunk,
   type ReviewRequestErrorCode,
   type ReviewResourceDescriptor,
+  type ReviewResourceMeasurementState,
   type ReviewResourceErrorCode,
   type ReviewResourceKind,
 } from "../core/review/resources";
@@ -844,6 +845,22 @@ const RESOURCE_CONTENT_TYPE_BY_KIND: Record<ReviewResourceKind, string> = {
 };
 
 /**
+ * Parse one descriptor's measurement: a whole one, or none.
+ *
+ * A descriptor with half of one cannot be verified when read, so it is not a descriptor
+ * this protocol carries.
+ */
+function parseResourceMeasurement(
+  byteLength: unknown,
+  digest: unknown,
+): ReviewResourceMeasurementState | undefined {
+  if (byteLength === undefined && digest === undefined) {
+    return {};
+  }
+  return isIndex(byteLength) && isReviewSha256Digest(digest) ? { byteLength, digest } : undefined;
+}
+
+/**
  * Parse one resource descriptor as a mirror receives it.
  *
  * The id is parsed back into the address it was built from and checked against the kind
@@ -881,28 +898,35 @@ export function parseReviewResourceDescriptor(
   ) {
     return undefined;
   }
-  // Measurements are set together or not at all: a descriptor with one of them cannot be
-  // verified when read, so it is not a descriptor this protocol carries.
-  if (
-    (record.byteLength === undefined) !== (record.digest === undefined) ||
-    (record.byteLength !== undefined && !isIndex(record.byteLength)) ||
-    (record.digest !== undefined && !isReviewSha256Digest(record.digest))
-  ) {
+  const measurement = parseResourceMeasurement(record.byteLength, record.digest);
+  // Sided kinds always parse to an address with a side, and the others never do.
+  if (!measurement || record.side !== address.side) {
     return undefined;
   }
-  if (address.kind === "source") {
-    return record.side === address.side && isIdentifier(record.sourceIdentity)
-      ? (record as unknown as ReviewResourceDescriptor)
+
+  const { kind, fileKey, side } = address;
+  const { sourceIdentity } = record;
+  // The id and generation were parsed from strings above.
+  const base = {
+    id: record.id as string,
+    generation: record.generation as string,
+    fileKey,
+    ...measurement,
+  };
+  if (kind === "source") {
+    return side && isIdentifier(sourceIdentity)
+      ? { ...base, kind, contentType: REVIEW_SOURCE_CONTENT_TYPE, side, sourceIdentity }
       : undefined;
   }
-  if (address.kind === "bytes") {
-    return record.side === address.side && record.sourceIdentity === undefined
-      ? (record as unknown as ReviewResourceDescriptor)
-      : undefined;
+  if (sourceIdentity !== undefined) {
+    return undefined;
   }
-  return record.side === undefined && record.sourceIdentity === undefined
-    ? (record as unknown as ReviewResourceDescriptor)
-    : undefined;
+  if (kind === "bytes") {
+    return side && { ...base, kind, contentType: REVIEW_BYTES_CONTENT_TYPE, side };
+  }
+  return kind === "patch"
+    ? { ...base, kind, contentType: REVIEW_PATCH_CONTENT_TYPE }
+    : { ...base, kind, contentType: REVIEW_CANONICAL_FILE_CONTENT_TYPE };
 }
 
 /**
