@@ -52,6 +52,7 @@ packages/hunk/src/web/
   notes/noteCards.ts           note cards as DOM for Pierre's line annotations
   notes/stmlDom.ts             STML markup to DOM through the shared parser and roles
   notes/noteTargets.ts         a picked line or range -> hunk, target, expanded-line proof
+  notes/composerViewport.ts    the line `c` writes on; scrolling an open composer into view
   notes/composerStore.ts       open composers per tab; drafts in sessionStorage
   notes/noteActions.ts         composer -> notes/add-user or notes/edit-user; removal intents
   notes/NoteComposerView.tsx   one composer form in the diff flow
@@ -66,6 +67,8 @@ packages/hunk/src/web/
   panel/panelPreferences.ts    panel open state, width, and tab, per browser
   panel/panelCommands.ts       binds page commands with plain chords into the keyboard path
   panel/overviewInput.ts       the page's files and shared notes -> the shared overview selector
+  reviewInfo/ReviewInfo.tsx    the header naming the pull request, commit, or comparison
+  reviewInfo/reviewTitles.ts   the tab's and toolbar's names for a review
   overview/OverviewTab.tsx     the Overview tab: totals, roles, kinds, directories, notes
   notesPanel/NotesTab.tsx      the Notes tab: every visible note as threads by file
   notesPanel/noteFilters.ts    the tab's own author and text filters
@@ -124,8 +127,9 @@ packages/hunk/src/web/
   sidecar annotations stay out of the store, as in every surface, and reach annotated navigation
   through `buildReviewAnnotationIndexFromNotes`, with every file the sidecar names
   (`agentContext`, even without a summary or annotations) as a stop on the annotated-file tour.
-  The snapshot says what the terminal shows: a reload that changes a file's content marks its
-  notes `stale` at their last anchor, even when their hunk is gone, and never hides them
+  The snapshot says what the terminal shows: a reload that changes a file's content moves each
+  note with its unchanged lines (`core/review/noteReanchoring.ts`), and marks a note it cannot
+  follow `stale` at its last anchor, even when its hunk is gone, and never hides it
   (`reconcileReviewNoteResolution` in `core/review/state.ts`); sidecar STML bodies are
   present only when the session enabled `--experimental`.
 - **Digests.** A resource descriptor in the published catalog is usually unmeasured, and the
@@ -243,6 +247,15 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   Tree rows are laid out as the terminal's are — change letter, name, badges, no file-type
   icon — with the letter from `reviewFileChangeGlyph`, through stylesheet rules generated
   from it into the tree's shadow root.
+- **What the review is of.** When the review's source described it, a header above the summary
+  strip shows the same descriptor as the terminal's review-info pane (`presentation.review`,
+  validated by `core/reviewDescriptor.ts` on both ends): a pull request's state, title (a link to
+  its page), number, author, repository, and branches; a commit's title, author, age, and
+  copyable revision; or a comparison's refs and commits, behind a button past two. State names,
+  short revisions, and ages come from `core/review/reviewInfo.ts`, which the terminal uses too.
+  It follows a reload, and a review that describes nothing has no header. A pull request's
+  changeset is titled after a temporary patch file, so the toolbar and the tab name it by its
+  number instead.
 - **Shared with the terminal.** File names, `old -> new` labels, state suffixes, change-kind
   letters, `*N`/`+N`/`-N` badges, and the flat and tree projections come from
   `core/review/fileLabels.ts`, which the terminal's `ui/lib/files.ts` now delegates to (audit
@@ -282,8 +295,8 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   is GitHub dark or light by `prefers-color-scheme`; a choice is kept in `localStorage`.
 - **Not rendered yet.** Moved-line marks (`lineMoveKinds`): Pierre 1.5.2 exposes no per-line
   class or decoration hook in its diff renderer for them (rechecked for the keyboard change; its
-  types mention "moved" only for renamed files). The changeset title is not on the wire, so
-  the toolbar says "Hunk review" until presentation defaults arrive.
+  types mention "moved" only for renamed files). The toolbar says "Hunk review" until
+  presentation defaults arrive.
 
 ## Notes, agent marks, and presentation defaults
 
@@ -593,6 +606,12 @@ the shared-state snapshot lists only marks that still match each file's `content
   content the reader did not see.
 - **Composers.** Opening a composer (`c`, reply, edit, a gutter pick) first shows that file's
   diff: a rendered Markdown file returns to Diff and a collapsed viewed file expands.
+- **Composer placement** (`notes/composerViewport.ts`). `c` writes on the selected hunk's default
+  line while that line is in view, else on the hunk's drawn line nearest the middle of the
+  viewport, so a tall hunk never opens its composer off screen. A composer just asked for that
+  sits past an edge is scrolled clear of it, once: one that remounts as its file does never pulls
+  the viewport. Canceling gives back the place that scroll moved the reader from, unless they
+  have scrolled since.
 - **Progress.** The review bar along the bottom shows "12 of 47 viewed" over the files the
   shared filter leaves visible, counted by `countReviewViewedFiles` in `core/review/overview.ts`,
   which the Overview tab uses too. Beside it, "Next unviewed" names the first file after the
