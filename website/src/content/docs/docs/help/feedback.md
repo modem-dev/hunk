@@ -3,7 +3,7 @@ title: Send feedback
 description: Tell the Hunk team what works and what doesn't, and see exactly what a submission sends.
 ---
 
-Hunk can send a short message to the team that makes it, through [Modem](https://modem.dev)'s feedback service. Use it for "this confused me" or "I wish Hunk did X". For bugs that need steps to reproduce, [open a GitHub issue](https://github.com/modem-dev/hunk/issues) instead.
+Hunk can send a short message to the team that makes it, through [Modem](https://modem.ai)'s feedback service. Use it for "this confused me" or "I wish Hunk did X". For bugs that need steps to reproduce, [open a GitHub issue](https://github.com/modem-dev/hunk/issues) instead.
 
 Hunk never sends feedback on its own. It sends only when you confirm one specific message, and it shows you everything that message contains first.
 
