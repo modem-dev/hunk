@@ -416,7 +416,7 @@ The deprecated `[custom_theme.syntax]` table remains accepted for one compatibil
 
 ### Built-in theme ids
 
-`custom_theme.base` accepts these ids and defaults to `github-dark-default`. `theme` also accepts these ids, plus `terminal` and `auto`:
+`custom_theme.base` accepts these ids and `terminal`, and defaults to `github-dark-default`. `theme` also accepts these ids, plus `terminal` and `auto`:
 
 - `andromeeda`
 - `aurora-x`

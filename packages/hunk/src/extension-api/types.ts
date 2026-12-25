@@ -631,6 +631,7 @@ export type CustomSyntaxScopesConfig = Record<string, string>;
 
 /** Every color slot a `[themes.<id>]` table (or `registerTheme` call) may set. */
 export interface CustomThemeConfig {
+  /** Built-in theme to inherit from; `terminal` keeps unset colors following the terminal. */
   base?: string;
   label?: string;
   background?: string;

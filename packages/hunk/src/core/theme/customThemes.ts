@@ -28,6 +28,9 @@ const RESERVED_THEME_IDS: ReadonlySet<string> = new Set<string>([
 // Widen the large literal tuple before formatting it, avoiding TypeScript's deep tuple inference.
 const BUNDLED_THEME_IDS_FOR_MESSAGES: readonly string[] = BUNDLED_SHIKI_THEME_IDS;
 
+/** Built-in themes a custom theme may inherit from, in selector order. */
+const THEME_BASE_IDS_FOR_MESSAGES = [TERMINAL_THEME_ID, ...BUNDLED_THEME_IDS_FOR_MESSAGES];
+
 /** Lowercase words joined by `-` or `_`, so ids stay typeable as a `--theme` value. */
 const CUSTOM_THEME_ID_PATTERN = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
@@ -115,13 +118,18 @@ export function normalizeThemeColorValue(value: string) {
  * Resolve the built-in theme a custom theme inherits from.
  *
  * Returns the canonical bundled id (legacy aliases resolve to their current
- * name), or an issue string when the value names no bundled theme.
+ * name) or `terminal`, whose colors are only read when the theme is resolved, or an issue
+ * string when the value names no built-in theme.
  */
 export function resolveThemeBase(value: unknown): { base: string } | { issue: string } {
+  if (value === TERMINAL_THEME_ID) {
+    return { base: TERMINAL_THEME_ID };
+  }
+
   const resolved = typeof value === "string" ? resolveBundledShikiThemeId(value) : undefined;
   if (!resolved) {
     return {
-      issue: `must be a built-in theme id. Known themes: ${BUNDLED_THEME_IDS_FOR_MESSAGES.join(", ")}`,
+      issue: `must be a built-in theme id. Known themes: ${THEME_BASE_IDS_FOR_MESSAGES.join(", ")}`,
     };
   }
 

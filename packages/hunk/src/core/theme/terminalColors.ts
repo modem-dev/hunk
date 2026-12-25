@@ -1,12 +1,21 @@
+import type { NamedCustomThemeConfig } from "../../extension-api/types";
+
 /** Id of the opt-in built-in theme drawn from the terminal's own colors. */
 export const TERMINAL_THEME_ID = "terminal";
 
 /**
- * Return whether a requested theme id depends on what the terminal looks like:
- * the terminal-colors theme itself and `auto` light/dark selection.
+ * Return whether a requested theme id depends on what the terminal looks like: the
+ * terminal-colors theme itself, custom themes based on it, and `auto` light/dark selection.
  */
-export function themeFollowsTerminal(themeId: string | undefined) {
-  return themeId === TERMINAL_THEME_ID || themeId === "auto";
+export function themeFollowsTerminal(
+  themeId: string | undefined,
+  customThemes: readonly NamedCustomThemeConfig[] = [],
+) {
+  return (
+    themeId === TERMINAL_THEME_ID ||
+    themeId === "auto" ||
+    customThemes.some((theme) => theme.id === themeId && theme.base === TERMINAL_THEME_ID)
+  );
 }
 
 /**

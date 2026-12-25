@@ -430,9 +430,37 @@ function autoTheme(themeMode?: TerminalThemeMode | null) {
   return builtInThemeById(autoId) ?? THEMES[0]!;
 }
 
-/** Build one named custom theme by inheriting from a Shiki-backed base palette. */
-function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
-  const baseTheme = builtInThemeById(customTheme.base) ?? autoTheme();
+/**
+ * Layer a custom theme's scopes after its base theme's own scopes.
+ *
+ * TextMate breaks specificity ties by declaration order, so a base rule the custom theme repeats
+ * moves to the custom theme's position instead of keeping its earlier slot.
+ */
+function layerSyntaxScopes(
+  baseScopes: Record<string, string> | undefined,
+  customScopes: Record<string, string> | undefined,
+) {
+  if (!baseScopes || !customScopes) return customScopes ?? baseScopes;
+  const inherited = Object.entries(baseScopes).filter(
+    ([scope]) => !Object.hasOwn(customScopes, scope),
+  );
+  return { ...Object.fromEntries(inherited), ...customScopes };
+}
+
+/**
+ * Build one named custom theme by inheriting from a built-in theme.
+ *
+ * A `terminal` base is derived again on every resolution, so the colors the custom theme leaves
+ * alone keep following the terminal.
+ */
+function buildCustomTheme(
+  customTheme: NamedCustomThemeConfig,
+  themeMode?: TerminalThemeMode | null,
+) {
+  const baseTheme =
+    customTheme.base === TERMINAL_THEME_ID
+      ? buildTerminalTheme(themeMode)
+      : (builtInThemeById(customTheme.base) ?? autoTheme());
   const themeBase: ThemeBase = {
     ...baseTheme,
     id: customTheme.id,
@@ -478,7 +506,10 @@ function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
     // The diff highlighter registers that derived palette with Pierre by content hash.
     syntaxTheme: baseTheme.syntaxTheme,
     // TOML config is normalized at parse time; repeat the adapter here for direct API callers.
-    syntaxScopeOverrides: resolveSyntaxScopeOverrides(customTheme.syntax, customTheme.syntaxScopes),
+    syntaxScopeOverrides: layerSyntaxScopes(
+      baseTheme.syntaxScopeOverrides,
+      resolveSyntaxScopeOverrides(customTheme.syntax, customTheme.syntaxScopes),
+    ),
   };
 
   return { ...themeBase, syntaxColors: baseTheme.syntaxColors };
@@ -509,7 +540,7 @@ export function availableThemes(
   return [
     buildTerminalTheme(themeMode),
     ...THEMES,
-    ...customThemes.map((customTheme) => buildCustomTheme(customTheme)),
+    ...customThemes.map((customTheme) => buildCustomTheme(customTheme, themeMode)),
   ];
 }
 
@@ -535,7 +566,7 @@ export function resolveTheme(
 
   const customTheme = requested ? customThemes.find((theme) => theme.id === requested) : undefined;
   if (customTheme) {
-    return buildCustomTheme(customTheme);
+    return buildCustomTheme(customTheme, themeMode);
   }
 
   const exact = builtInThemeById(requested);
