@@ -20,6 +20,14 @@ export interface ReviewStore {
   dispatch(action: ReviewAction): ReviewState;
 }
 
+/** Read what one state becomes once a replacement document is reconciled, without committing it. */
+export function previewDocumentReplacement(
+  state: ReviewState,
+  document: ReviewDocument,
+): ReviewState {
+  return reduceReviewState(state, { type: "document/reconcile", document });
+}
+
 /** Create one review store for a freshly loaded review document. */
 export function createReviewStore(
   document: ReviewDocument,
