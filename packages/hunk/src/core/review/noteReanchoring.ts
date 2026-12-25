@@ -151,6 +151,22 @@ function createSideTracker(previous: ShownLines, next: ShownLines, sameOldSide: 
     return countRepeats(previous, start) === countRepeats(next, start + offset);
   };
 
+  /**
+   * Compare how the code beside a range moved with the range's own offset, looking one way.
+   *
+   * Text can be unique among the changed lines of both versions and still be a different line:
+   * `return null;` fixed in one function and written in another. Answers undefined when no
+   * landmark on that side is in both versions.
+   */
+  const neighborAgrees = (from: number, step: 1 | -1, offset: number) => {
+    if (!previous.has(from)) return next.has(from + offset) ? undefined : true;
+    for (let line = from; previous.has(line); line += step) {
+      const other = landmarkOffset(line);
+      if (other !== undefined) return other === offset;
+    }
+    return undefined;
+  };
+
   return ([start, end]: ReviewLineRange): number | undefined => {
     const offsets = new Set<number>();
 
@@ -171,7 +187,11 @@ function createSideTracker(previous: ShownLines, next: ShownLines, sameOldSide: 
     }
 
     // Two answers mean the lines were duplicated or split apart; either would be a guess.
-    return offsets.size === 1 ? [...offsets][0] : undefined;
+    if (offsets.size !== 1) return undefined;
+    const offset = [...offsets][0]!;
+    // Code inserted directly above or below leaves one side behind, so one agreeing side is enough.
+    const beside = [neighborAgrees(start - 1, -1, offset), neighborAgrees(end + 1, 1, offset)];
+    return beside.includes(false) && !beside.includes(true) ? undefined : offset;
   };
 }
 

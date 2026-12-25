@@ -114,6 +114,24 @@ describe("createReviewAnchorTracker", () => {
     ).toBe(3);
   });
 
+  test("does not take the same statement in another function for the line that was fixed", () => {
+    const guard = (name: string, exit: string) => [
+      `function ${name}(value) {`,
+      `  if (!value) {`,
+      `    ${exit}`,
+      `  }`,
+      `  return value.${name};`,
+      `}`,
+    ];
+    const previous = createTestVersion([], guard("first", "return null;"));
+    const next = createTestVersion(
+      [],
+      [...guard("first", "throw new Error();"), ...guard("second", "return null;")],
+    );
+
+    expect(followTestLine(previous, next, 3, "new")).toBeUndefined();
+  });
+
   test("does not take a different unchanged line with the same text for the noted one", () => {
     const base = withTestEdits({ 10: ["return;"], 30: ["return;"] });
     const previous = createTestVersion(base, withTestEdits({ 11: ["edited"] }, base));
