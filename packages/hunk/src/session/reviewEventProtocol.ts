@@ -155,11 +155,6 @@ export function parseReviewEventId(
   };
 }
 
-/** Whether one value could be an event id a client is echoing back at us. */
-export function isReviewEventId(value: unknown): value is string {
-  return parseReviewEventId(value) !== undefined;
-}
-
 // -- Frame payloads ---------------------------------------------------------------------
 
 /** One whole event, small enough to send in a single frame. */
@@ -228,13 +223,22 @@ function isChunkCount(value: unknown): value is number {
   return isCount(value) && (value as number) >= 1 && (value as number) <= MAX_REVIEW_EVENT_CHUNKS;
 }
 
+/** Whether one frame's id names the same publication position its own fields state. */
+function eventIdMatchesFrame(
+  record: Record<string, unknown>,
+  fields: readonly (keyof ReviewPublicationAddress)[],
+): boolean {
+  const parsed = parseReviewEventId(record.eventId);
+  return parsed !== undefined && fields.every((field) => parsed.address[field] === record[field]);
+}
+
 /** Parse one single-frame event body. */
 export function parseReviewEventWhole(value: unknown): ReviewEventWhole | undefined {
   const record = asRecord(value);
   if (
     !record ||
     !hasExactKeys(record, ["eventId", "generation", "stateRevision", "payload"]) ||
-    !isReviewEventId(record.eventId) ||
+    !eventIdMatchesFrame(record, ["generation", "stateRevision"]) ||
     parseReviewGeneration(record.generation) === undefined ||
     !isCount(record.stateRevision)
   ) {
@@ -257,7 +261,7 @@ export function parseReviewEventBegin(value: unknown): ReviewEventBegin | undefi
       "contentDigest",
       "chunkCount",
     ]) ||
-    !isReviewEventId(record.eventId) ||
+    !eventIdMatchesFrame(record, ["generation", "stateRevision"]) ||
     parseReviewGeneration(record.generation) === undefined ||
     !isCount(record.stateRevision) ||
     record.encoding !== "base64" ||
@@ -286,7 +290,7 @@ export function parseReviewEventChunk(value: unknown): ReviewEventChunk | undefi
       "contentSize",
       "eof",
     ]) ||
-    !isReviewEventId(record.eventId) ||
+    !eventIdMatchesFrame(record, ["generation"]) ||
     parseReviewGeneration(record.generation) === undefined ||
     !isCount(record.offset) ||
     !isCount(record.byteLength) ||
@@ -314,7 +318,7 @@ export function parseReviewEventEnd(value: unknown): ReviewEventEnd | undefined 
       "contentDigest",
       "chunkCount",
     ]) ||
-    !isReviewEventId(record.eventId) ||
+    !eventIdMatchesFrame(record, ["generation"]) ||
     parseReviewGeneration(record.generation) === undefined ||
     !isPayloadSize(record.contentSize) ||
     !isReviewSha256Digest(record.contentDigest) ||
