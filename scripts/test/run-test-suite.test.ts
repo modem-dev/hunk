@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   buildTestShardCommand,
@@ -5,7 +6,9 @@ import {
   requiresSerialTestExecution,
   resolveTestGroupShardCount,
   resolveTestInvocation,
+  resolveShardCoverageArgs,
   resolveTestShardCount,
+  shardsCoverageOutput,
   TEST_PATTERN_GROUPS,
   terminateTestShardProcesses,
 } from "./run-test-suite";
@@ -89,8 +92,30 @@ describe("test suite sharding", () => {
     expect(requiresSerialTestExecution(["--test-name-pattern=one test"])).toBe(true);
     expect(requiresSerialTestExecution(["--coverage"])).toBe(true);
     expect(requiresSerialTestExecution(["--coverage-dir=coverage/custom"])).toBe(true);
+    expect(requiresSerialTestExecution(["--coverage", "--coverage-reporter=text"])).toBe(true);
     expect(requiresSerialTestExecution(["--reporter-outfile=reports/junit.xml"])).toBe(true);
     expect(requiresSerialTestExecution(["--reporter-outfile", "reports/junit.xml"])).toBe(true);
+  });
+
+  test("shards lcov-only coverage runs into one directory per shard", () => {
+    const lcovRun = ["--coverage", "--coverage-reporter=lcov", "--coverage-dir=coverage/bun"];
+    expect(shardsCoverageOutput(lcovRun)).toBe(true);
+    expect(requiresSerialTestExecution(lcovRun)).toBe(false);
+    expect(resolveShardCoverageArgs(lcovRun, 2)).toEqual([
+      "--coverage",
+      "--coverage-reporter=lcov",
+      `--coverage-dir=${join("coverage/bun", "shard-2")}`,
+    ]);
+
+    const textAndLcov = [...lcovRun, "--coverage-reporter=text"];
+    expect(shardsCoverageOutput(textAndLcov)).toBe(false);
+    expect(requiresSerialTestExecution(textAndLcov)).toBe(true);
+    expect(resolveShardCoverageArgs(textAndLcov, 2)).toEqual(textAndLcov);
+
+    expect(shardsCoverageOutput(["--coverage", "--coverage-reporter=lcov"])).toBe(false);
+    expect(
+      shardsCoverageOutput(["--coverage-reporter=lcov", "--coverage-dir", "coverage/bun"]),
+    ).toBe(false);
   });
 
   test("builds serial and sharded Bun commands", () => {

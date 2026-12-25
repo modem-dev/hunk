@@ -572,6 +572,43 @@ describe.skipIf(process.platform === "win32")("headless review session", () => {
     }
   }, 120_000);
 
+  // Agents write through the same model: a command parser bound smaller than a note refused any
+  // comment past 4,096 characters, and with it the whole batch, naming no reason.
+  test("accepts agent comments as large as a note and explains a larger one", async () => {
+    const dir = createTestFixture();
+    const port = await reserveLoopbackPort();
+    const { sessionId } = await startHeadlessReview(dir, port);
+    const target = { filePath: "values.ts", newLine: 2 };
+    const long = `Long: ${"é".repeat(20_000)}`;
+    const batch = (...comments: object[]) =>
+      session(port, ["comment", "apply", sessionId, "--stdin"], JSON.stringify({ comments }));
+
+    const applied = batch(
+      { ...target, summary: long },
+      { ...target, summary: "Short", rationale: long, markup: `<text>${long}</text>` },
+    );
+    expect(applied.stderr).toBe("");
+    expect(applied.exitCode).toBe(0);
+
+    const refused = batch(
+      { ...target, summary: "Not stored" },
+      { ...target, summary: "x".repeat(200_000), rationale: "y".repeat(200_000) },
+    );
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr).toContain("The review note exceeds the shared note size limit.");
+
+    const listed = await waitUntil("both long comments in the session snapshot", () => {
+      const { comments } = sessionJson<{
+        comments: Array<{ summary: string; rationale?: string }>;
+      }>(port, ["comment", "list", sessionId]);
+      return comments.length > 0 ? comments : null;
+    });
+    expect(listed.map(({ summary, rationale }) => [summary, rationale])).toEqual([
+      [long, undefined],
+      ["Short", long],
+    ]);
+  }, 120_000);
+
   // A URL is only worth printing once a daemon will serve it. Another program on the daemon
   // port means none ever will: the command says so and exits instead of serving nothing.
   test("exits with an error and prints no URL when another program holds the daemon port", async () => {

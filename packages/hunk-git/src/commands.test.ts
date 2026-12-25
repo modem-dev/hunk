@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -117,6 +125,8 @@ describe("git command helpers", () => {
       "diff.srcPrefix=a/",
       "-c",
       "diff.dstPrefix=b/",
+      "-c",
+      "diff.relative=false",
     ];
 
     expect(buildGitDiffArgs(input)).toEqual([
@@ -347,6 +357,53 @@ describe("resolveGitMetadata", () => {
     expect(normalizeComparablePath(linked.gitDir)).toContain("/worktrees/hunk-git-linked-");
     expect(linked.commonDir).toBe(normal.commonDir);
   });
+
+  test.skipIf(process.platform === "win32")("asks for all three directories in one process", () => {
+    const repoRoot = createTempRepo("hunk-git-metadata-once-");
+    const bin = createTempDir("hunk-git-metadata-bin-");
+    const log = join(bin, "calls.log");
+    const gitExecutable = join(bin, "git-counted");
+    // Answers as Git 2.31 and later do, so the test holds whatever Git is installed.
+    writeFileSync(
+      gitExecutable,
+      `#!/bin/sh\necho call >> "${log}"\nprintf '/repo\\n/repo/.git/worktrees/linked\\n/repo/.git\\n'\n`,
+    );
+    chmodSync(gitExecutable, 0o755);
+
+    expect(resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable })).toEqual({
+      repoRoot: "/repo",
+      gitDir: "/repo/.git/worktrees/linked",
+      commonDir: "/repo/.git",
+    });
+    expect(readFileSync(log, "utf8")).toBe("call\n");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "falls back to one process per directory when Git ignores the path format",
+    () => {
+      const repoRoot = createTempRepo("hunk-git-metadata-old-");
+      const bin = createTempDir("hunk-git-metadata-old-bin-");
+      const gitExecutable = join(bin, "git-old");
+      // Git before 2.31 prints an unknown rev-parse option instead of failing on it.
+      writeFileSync(
+        gitExecutable,
+        [
+          "#!/bin/sh",
+          'case "$*" in',
+          '  "rev-parse --path-format=absolute --git-common-dir") exit 129 ;;',
+          '  *--path-format=absolute*) echo "--path-format=absolute"; exec git rev-parse --git-common-dir ;;',
+          '  *) exec git "$@" ;;',
+          "esac",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(gitExecutable, 0o755);
+
+      expect(resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable })).toEqual(
+        resolveGitMetadata(makeGitInput(), { cwd: repoRoot }),
+      );
+    },
+  );
 });
 
 describe("resolveGitDiffEndpoints", () => {

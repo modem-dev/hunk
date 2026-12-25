@@ -3,7 +3,7 @@
  * loads the file a jump targets ahead of the rest, and jumps from the sidebar to the last file
  * quickly.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
 const FILE_COUNT = 2_000;

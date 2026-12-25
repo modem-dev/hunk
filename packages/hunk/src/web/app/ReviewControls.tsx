@@ -70,15 +70,14 @@ export interface ReviewActionsProps {
   sessionEnded?: boolean;
 }
 
-/** Shows the clipboard result briefly on the control that initiated the copy. */
-export function useCopyLinkFeedback(onCopyLink: ReviewActionsProps["onCopyLink"]) {
+/** Shows the clipboard result briefly on the control, named `label`, that initiated the copy. */
+export function useCopyFeedback(onCopy: () => Promise<boolean>, label = "Copy link") {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
-  const copyLabel =
-    copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy link";
+  const copyLabel = copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : label;
 
-  /** Copies the link and clears the result after two seconds. */
+  /** Copies and clears the result after two seconds. */
   async function copy() {
-    setCopied((await onCopyLink()) ? "copied" : "failed");
+    setCopied((await onCopy()) ? "copied" : "failed");
     setTimeout(() => setCopied("idle"), 2_000);
   }
 
@@ -87,7 +86,7 @@ export function useCopyLinkFeedback(onCopyLink: ReviewActionsProps["onCopyLink"]
 
 /** The refresh and copy-link icon buttons. */
 export function ReviewActions(props: ReviewActionsProps) {
-  const { copied, copyLabel, copy } = useCopyLinkFeedback(props.onCopyLink);
+  const { copied, copyLabel, copy } = useCopyFeedback(props.onCopyLink);
 
   return (
     <>

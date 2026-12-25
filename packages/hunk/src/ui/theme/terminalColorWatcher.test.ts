@@ -265,7 +265,9 @@ describe("terminal color watcher", () => {
 
   test("stops waiting for a fence the terminal never answers", async () => {
     const renderer = createTestColorRenderer();
-    const { changes, dispose } = startTestWatcher(renderer, { fenceExpiryMs: 40 });
+    // The expiry must comfortably outlast both debounce waits, or a loaded machine expires the
+    // fence before the test can observe that it holds the next probe back.
+    const { changes, dispose } = startTestWatcher(renderer, { fenceExpiryMs: 400 });
 
     renderer.deliver("\x1b[?997;1n");
     await waitForTestDebounce();
@@ -274,7 +276,7 @@ describe("terminal color watcher", () => {
     await waitForTestDebounce();
     expect(renderer.writes).toHaveLength(1);
 
-    await Bun.sleep(50);
+    await Bun.sleep(450);
     expect(renderer.writes).toHaveLength(2);
     renderer.deliver(...createTestColorReplies(LIGHT));
     expect(changes.map((colors) => colors.background)).toEqual([DARK.background, LIGHT.background]);

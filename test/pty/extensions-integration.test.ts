@@ -226,6 +226,22 @@ export default function (hunk) {
 }
 `;
 
+/** A pane whose `available` accepts every file, so each selection change asks it again. */
+const AVAILABLE_PANE_EXTENSION_SOURCE = `import { createElement } from "react";
+const pathOf = ({ files, selectedFileId }) =>
+  files.find((file) => file.id === selectedFileId)?.path;
+export default function (hunk) {
+  hunk.registerPane({
+    id: "available",
+    placement: "right",
+    width: { preferred: 32, min: 20 },
+    defaultOpen: true,
+    available: (context) => pathOf(context) !== undefined,
+    component: (props) => createElement("text", {}, "AVAILABLE " + pathOf(props)),
+  });
+}
+`;
+
 /** A named files-slot replacement beside an independently controlled pane. */
 const FILES_SLOT_EXTENSION_SOURCE = `import { createElement } from "react";
 export default function (hunk) {
@@ -960,6 +976,43 @@ export default function (hunk) {
         await Bun.sleep(20);
       }
       expect(readFileSync(activationLog, "utf8")).toBe("pane\n");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("an active pane stays active when it accepts the next file", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(AVAILABLE_PANE_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 240,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/AVAILABLE alpha\.ts/, { timeout: 20_000 });
+      const targetRow = lineIndexOf(frame, "AVAILABLE alpha.ts");
+      const targetStart = frame.split("\n")[targetRow]!.indexOf("AVAILABLE alpha.ts");
+      const dividerGlyph = (text: string) => text.split("\n")[targetRow]?.[targetStart - 1];
+      expect(dividerGlyph(frame)).toBe("│");
+      await harness.ensureKeyboardIsLive(session);
+
+      // Stay clear of the pane divider's intentional multi-cell resize hit area.
+      await session.clickAt(targetStart + 5, targetRow);
+      await harness.waitForSnapshot(session, (text) => dividerGlyph(text) === "┃", 5_000);
+
+      session.writeRaw("]");
+      const moved = await session.waitForText(/AVAILABLE beta\.ts/, { timeout: 20_000 });
+      expect(dividerGlyph(moved)).toBe("┃");
     } finally {
       session.close();
     }
