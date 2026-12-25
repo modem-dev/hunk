@@ -8,7 +8,10 @@
  * parallelism, digest verification, generation eviction — is exercised as it ships.
  */
 import { describe, expect, test } from "bun:test";
-import { measureRetainedSessionBytes } from "@hunk/session-broker-core";
+import {
+  DEFAULT_SESSION_BROKER_LIMITS,
+  measureRetainedSessionBytes,
+} from "@hunk/session-broker-core";
 import {
   connectReviewSession,
   createTestPatchFile,
@@ -416,5 +419,25 @@ describe("brokered resources of a large review", () => {
         (file) => readsFor(sent, reviewResourceId({ kind: "patch", fileKey: file.key })) > 0,
       );
     expect(read.length).toBeLessThan(files.length);
+  });
+
+  // Intent: the refusal has to cover the rest of the response, or a review whose patches alone
+  // just fit would fail later without an explanation.
+  test("counts the rest of the response against the patches", async () => {
+    const fileCount = 15;
+    // The selected file is sent twice, so sixteen copies come to just under the whole limit.
+    const patchBytes = DEFAULT_SESSION_BROKER_LIMITS.maxHttpResponseBytes / (fileCount + 1) - 16;
+    const emptyPatch = "@@ -0,0 +1 @@\n+\n";
+    const text = "x".repeat(patchBytes - JSON.stringify(emptyPatch).length);
+    const files = Array.from({ length: fileCount }, (_unused, index) => ({
+      ...createTestPatchFile(`file${index}`, 1),
+      patch: `@@ -0,0 +1 @@\n+${text}\n`,
+    }));
+    const { state, register } = connect(files);
+    register();
+
+    await expect(
+      state.getSessionReviewWithResources(SESSION, { includePatch: true }),
+    ).rejects.toThrow(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
   });
 });

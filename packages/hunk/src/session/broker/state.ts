@@ -96,6 +96,9 @@ import {
   type ReviewSharedState,
 } from "../reviewSharedState";
 
+/** Room kept in one review response for its wrapper and signature. */
+const REVIEW_RESPONSE_ENVELOPE_BYTES = 4 * 1024;
+
 const hunkSessionBrokerView: SessionBrokerViewAdapter<
   HunkSessionInfo,
   HunkSessionState,
@@ -450,16 +453,17 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     }
 
     // One response carries every patch, so stop reading as soon as they cannot fit in it rather
-    // than assembling the whole review only to refuse it. The selected file is sent twice.
-    let patchBytes = 0;
+    // than assembling the whole review only to refuse it. Everything else it carries, such as
+    // notes and hunk structure, takes its share first. The selected file is sent twice.
+    let responseBytes = utf8ByteLength(JSON.stringify(review)) + REVIEW_RESPONSE_ENVELOPE_BYTES;
     const loaded = await inBoundedParallel(
       pending,
       REVIEW_RESOURCE_LOAD_CONCURRENCY,
       async (file) => {
         const patch = await this.loadFilePatch(review.sessionId, publication, file);
         const copies = file.id === review.selectedFile?.id ? 2 : 1;
-        patchBytes += copies * utf8ByteLength(JSON.stringify(patch));
-        if (patchBytes > DEFAULT_SESSION_BROKER_LIMITS.maxHttpResponseBytes) {
+        responseBytes += copies * utf8ByteLength(`"patch":${JSON.stringify(patch)},`);
+        if (responseBytes > DEFAULT_SESSION_BROKER_LIMITS.maxHttpResponseBytes) {
           throw new Error(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
         }
         return patch;
