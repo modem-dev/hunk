@@ -390,6 +390,18 @@ export function createPtyHarness() {
     return { dir, before, after };
   }
 
+  /** Create two plain-text files, which only word diff can split into styled spans. */
+  function createTextFilePair(beforeText: string, afterText: string) {
+    const dir = makeTempDir("hunk-tuistory-text-");
+    const before = join(dir, "before.txt");
+    const after = join(dir, "after.txt");
+
+    writeText(before, beforeText);
+    writeText(after, afterText);
+
+    return { dir, before, after };
+  }
+
   function createDeletionOnlyFilePair() {
     const dir = makeTempDir("hunk-tuistory-deletion-");
     const before = join(dir, "before.ts");
@@ -1485,6 +1497,7 @@ end
     createSidebarJumpRepoFixture,
     createSmallMultiLanguageRepoFixture,
     createTabbedFilePair,
+    createTextFilePair,
     createTwoFileRepoFixture,
     createUnicodePathRepoFixture,
     createWatchFilePair,

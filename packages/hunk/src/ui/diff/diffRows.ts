@@ -12,7 +12,7 @@ import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile, DiffLineMoveKind } from "../../core/changeset/model";
 import { blendHex, hexColorDistance } from "../lib/color";
 import { measureTextWidth } from "../lib/text";
-import { sanitizeTerminalLine } from "../../lib/terminalText";
+import { sanitizeTerminalLine, sanitizeTerminalSpans } from "../../lib/terminalText";
 import { MIN_EMPHASIS_SEPARATION, TRANSPARENT_BACKGROUND, type AppTheme } from "../themes";
 import { expandDiffTabs } from "./codeColumns";
 import { diffRowBlocks } from "./diffRowBlocks";
@@ -34,6 +34,7 @@ import {
   remapSourceBackedHighlight,
   type SourceBackedHighlightPlan,
 } from "./sourceBackedHighlight";
+import { preserveCrossSpanGraphemes } from "./styledSpanLayout";
 import { syntaxHighlightThemeName, themeSupportsHighlightWorker } from "./syntaxHighlightTheme";
 import {
   highlightThemeAppearance,
@@ -76,10 +77,6 @@ export type {
   SplitLineCell,
   UnifiedLineCell,
 } from "./diffRowModel";
-/** Expand source tabs before terminal rendering so downstream geometry stays predictable. */
-function tabify(text: string, tabWidth: number, initialColumn = 0) {
-  return expandDiffTabs(sanitizeTerminalLine(text), tabWidth, initialColumn);
-}
 
 // The expensive part after highlighting is walking Pierre's HAST line tree and flattening it
 // into terminal spans. The same highlighted line objects are reused when files remount or when
@@ -179,6 +176,25 @@ function mergeSpan(target: RenderSpan[], next: RenderSpan) {
   target.push(next);
 }
 
+/**
+ * Turn one line's highlight runs into terminal spans with expanded tabs.
+ *
+ * Syntax and word-diff runs can start inside an emoji or combining cluster. Each cluster takes the
+ * colors it starts with, so every consumer can measure and paint the spans one by one.
+ */
+function spansFromHighlightRuns(runs: RenderSpan[], tabWidth: number) {
+  const spans: RenderSpan[] = [];
+  let codeColumn = 0;
+
+  for (const run of preserveCrossSpanGraphemes(sanitizeTerminalSpans(runs))) {
+    const text = expandDiffTabs(run.text, tabWidth, codeColumn);
+    mergeSpan(spans, { text, fg: run.fg, bg: run.bg });
+    codeColumn += measureTextWidth(text);
+  }
+
+  return spans;
+}
+
 /** Flatten one highlighted HAST line into terminal-friendly styled text spans. */
 function flattenHighlightedLine(
   node: HastNode | undefined,
@@ -202,18 +218,12 @@ function flattenHighlightedLine(
   // Cache hits here are what make revisiting/remounting already-highlighted files cheap:
   // we skip the full recursive walk and return the already-flattened terminal spans.
 
-  const spans: RenderSpan[] = [];
-  let codeColumn = 0;
-
-  for (const run of collectHastHighlightRuns(node, theme.appearance)) {
-    const text = tabify(run.text, tabWidth, codeColumn);
-    mergeSpan(spans, {
-      text,
-      fg: run.fg,
-      bg: run.wordDiff ? emphasisBg : undefined,
-    });
-    codeColumn += measureTextWidth(text);
-  }
+  const runs = collectHastHighlightRuns(node, theme.appearance).map((run) => ({
+    text: run.text,
+    fg: run.fg,
+    bg: run.wordDiff ? emphasisBg : undefined,
+  }));
+  const spans = spansFromHighlightRuns(runs, tabWidth);
 
   const nextCachedByTheme = cachedByTheme ?? new Map<string, RenderSpan[]>();
   nextCachedByTheme.set(cacheKey, spans);
@@ -232,24 +242,23 @@ function flattenCompactHighlightedLine(
   tabWidth: number,
 ) {
   const source = cleanLastNewline(rawLine ?? "");
-  const spans: RenderSpan[] = [];
+  const textRuns: RenderSpan[] = [];
   let sourceColumn = 0;
-  let codeColumn = 0;
-
-  const appendText = (text: string, fg?: string, bg?: string) => {
-    const tabified = tabify(text, tabWidth, codeColumn);
-    mergeSpan(spans, { text: tabified, fg, bg });
-    codeColumn += measureTextWidth(tabified);
-  };
 
   for (const run of runs) {
-    appendText(source.slice(sourceColumn, run.start));
-    appendText(source.slice(run.start, run.end), run.fg, run.wordDiff ? emphasisBg : undefined);
+    textRuns.push(
+      { text: source.slice(sourceColumn, run.start) },
+      {
+        text: source.slice(run.start, run.end),
+        fg: run.fg,
+        bg: run.wordDiff ? emphasisBg : undefined,
+      },
+    );
     sourceColumn = run.end;
   }
-  appendText(source.slice(sourceColumn));
+  textRuns.push({ text: source.slice(sourceColumn) });
 
-  return spans;
+  return spansFromHighlightRuns(textRuns, tabWidth);
 }
 
 /** Resolve the compact worker runs for one visible patch-side line when present. */
@@ -280,7 +289,7 @@ function compactRunsForHighlightedLine(
 
 /** Normalize one raw diff line before rendering. */
 export function cleanDiffLine(line: string | undefined, tabWidth: number) {
-  return tabify(cleanLastNewline(line ?? ""), tabWidth);
+  return expandDiffTabs(sanitizeTerminalLine(cleanLastNewline(line ?? "")), tabWidth);
 }
 
 /** Build the normalized render model for one split-view cell. */
@@ -652,24 +661,19 @@ export function spansForHighlightedSourceLine(
 ): RenderSpan[] {
   const source = cleanLastNewline(rawLine ?? "");
   const runs = documentHighlightRunsForLine(highlighted, sourceLineIndex);
-  const spans: RenderSpan[] = [];
+  const textRuns: RenderSpan[] = [];
   let sourceColumn = 0;
-  let codeColumn = 0;
-
-  /** Append one source slice after terminal sanitization and cumulative-column tab expansion. */
-  const appendText = (text: string, fg?: string) => {
-    const tabified = tabify(text, tabWidth, codeColumn);
-    mergeSpan(spans, { text: tabified, fg });
-    codeColumn += measureTextWidth(tabified);
-  };
 
   for (const run of runs) {
-    appendText(source.slice(sourceColumn, run.start));
-    appendText(source.slice(run.start, run.end), run.fg);
+    textRuns.push(
+      { text: source.slice(sourceColumn, run.start) },
+      { text: source.slice(run.start, run.end), fg: run.fg },
+    );
     sourceColumn = run.end;
   }
-  appendText(source.slice(sourceColumn));
+  textRuns.push({ text: source.slice(sourceColumn) });
 
+  const spans = spansFromHighlightRuns(textRuns, tabWidth);
   if (spans.length > 0) return spans;
   const fallbackText = cleanDiffLine(rawLine, tabWidth);
   return fallbackText.length > 0 ? [{ text: fallbackText }] : [];
