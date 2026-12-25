@@ -5,6 +5,7 @@ import type { DiffFile } from "../../core/changeset/model";
 import {
   buildSplitRows,
   buildUnifiedRows,
+  canSpeculateHighlight,
   highlightedDiffLineCount,
   loadHighlightedDiff,
   shouldOffloadHighlight,
@@ -17,6 +18,7 @@ import { expandDiffTabs, resolveSplitPaneWidths } from "./codeColumns";
 import { renderCodeOnlyPlannedRowText, renderDecoratedPlannedRowText } from "./plannedRowText";
 import { unifiedCellPalette } from "./rowStyle";
 import { buildReviewRenderPlan } from "./reviewRenderPlan";
+import { createTestDiffFile } from "../../../../../test/helpers/diff-helpers";
 import { measureTextWidth } from "../lib/text";
 import { TRANSPARENT_BACKGROUND, resolveTheme } from "../themes";
 import { createTestSourceFetcher } from "../../../../../test/helpers/diff-helpers";
@@ -274,6 +276,36 @@ describe("Pierre diff rows", () => {
         (span) => span.text.includes("export") && typeof span.fg === "string",
       ),
     ).toBe(true);
+  });
+
+  test("judges a small patch by the whole file that highlighting it covers", async () => {
+    expect(await canSpeculateHighlight(createLargeSourceBackedDiffFile(40))).toBe(true);
+
+    const largeSource = createLargeSourceBackedDiffFile(3_000);
+    expect(highlightedDiffLineCount(largeSource.metadata)).toBeLessThan(20);
+    expect(await canSpeculateHighlight(largeSource)).toBe(false);
+  });
+
+  test("counts lines both sides share once when judging a file", async () => {
+    const lines = Array.from(
+      { length: 600 },
+      (_, line) => `export const value${line} = ${line};\n`,
+    );
+    const before = lines.join("");
+    const oneEdit = createTestDiffFile({ before, after: before.replace("= 7;", "= 8;") });
+    const rewritten = createTestDiffFile({ before, after: before.replaceAll("value", "other") });
+
+    expect(before.length).toBeGreaterThan(12_500);
+    expect(await canSpeculateHighlight(oneEdit)).toBe(true);
+    expect(await canSpeculateHighlight(rewritten)).toBe(false);
+  });
+
+  test("leaves a small file with long lines until it is shown", async () => {
+    // A grammar's cost per character grows with the line, so such a file can take seconds.
+    const table = (cells: number) => `const row = [${"1234, ".repeat(cells)}];\n`;
+
+    expect(await canSpeculateHighlight(createTestDiffFile({ after: table(25) }))).toBe(true);
+    expect(await canSpeculateHighlight(createTestDiffFile({ after: table(40) }))).toBe(false);
   });
 
   test("renders a generated-scale diff as plain rows instead of highlighting it", async () => {
