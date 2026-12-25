@@ -98,8 +98,8 @@ describe("watched input lifecycle", () => {
       expect(setup.captureCharFrame()).toContain("observed");
       expect(setup.captureCharFrame()).toContain("filter:");
       expect(setup.captureCharFrame()).toContain("after");
-      expect(watch.sources).toHaveLength(2);
-      expect(watch.sources[0]?.closeCount).toBe(1);
+      expect(watch.sources).toHaveLength(1);
+      expect(watch.sources[0]?.closeCount).toBe(0);
 
       const lightTheme = resolveTheme("auto", "light");
       const renderedBackgrounds = setup
@@ -189,6 +189,13 @@ describe("watched input lifecycle", () => {
 
     try {
       await flush(setup);
+      // A reload whose plan differs needs an observer of its own.
+      watch.setPlan({
+        coverage: "hybrid",
+        targets: [
+          { kind: "directory-entries", directory: dir, entries: [right], sources: ["content"] },
+        ],
+      });
       const oldSource = watch.sources[0]!;
       writeFileSync(right, "second\n");
       watch.setSignature("signature:replacement");
