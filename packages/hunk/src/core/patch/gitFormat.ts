@@ -306,45 +306,75 @@ function decodeGitQuotedPath(path: string) {
   }
 }
 
-/** Normalize Git patch syntax and retain exact decoded paths separately from parser-safe text. */
-export function sanitizeGitPatch(patchText: string): SanitizedGitPatch {
-  const normalizedPatch = normalizeCombinedGitPatch(patchText);
-  if (!normalizedPatch.includes("diff --git ")) {
-    return { text: normalizedPatch, filePaths: [] };
+const GIT_BLOCK_MARKER = "diff --git ";
+
+/** Return where every `diff --git` block of a patch starts, in patch order. */
+export function gitPatchBlockStarts(patchText: string) {
+  const starts = patchText.startsWith(GIT_BLOCK_MARKER) ? [0] : [];
+  let newline = patchText.indexOf(`\n${GIT_BLOCK_MARKER}`);
+
+  while (newline >= 0) {
+    starts.push(newline + 1);
+    newline = patchText.indexOf(`\n${GIT_BLOCK_MARKER}`, newline + 1);
   }
 
-  const lines = normalizedPatch.split("\n");
-  const normalizedLines: string[] = [];
+  return starts;
+}
+
+/** Match a header that already names one unquoted, space-free path per side as `a/X b/Y`. */
+const canonicalGitHeader = /^diff --git a\/[^\s]* b\/[^\s]*$/;
+
+/**
+ * Return whether rewriting a block could change any of its lines.
+ *
+ * Only a non-canonical header leads to rewritten file headers, and only rename or copy lines name
+ * paths outside them, so a block with neither comes out as it went in.
+ */
+function gitPatchBlockNeedsRewrite(block: string) {
+  const headerEnd = block.indexOf("\n");
+  const header = headerEnd < 0 ? block : block.slice(0, headerEnd);
+  return (
+    !canonicalGitHeader.test(header) || block.includes("\nrename ") || block.includes("\ncopy ")
+  );
+}
+
+/**
+ * Normalize Git patch syntax and retain exact decoded paths separately from parser-safe text.
+ *
+ * Git's own output is already canonical apart from renamed and quoted paths, and a large review
+ * holds hundreds of thousands of lines, so only blocks that need it are split into lines. The rest
+ * are carried over as slices, and a patch with nothing to rewrite comes back as the same string.
+ */
+export function sanitizeGitPatch(patchText: string): SanitizedGitPatch {
+  const normalizedPatch = normalizeCombinedGitPatch(patchText);
+  const starts = gitPatchBlockStarts(normalizedPatch);
   const filePaths: Array<SanitizedGitPatchFilePaths | undefined> = [];
-  let blockLines: string[] = [];
+  const rewrittenParts: string[] = [];
+  let copiedTo = 0;
 
-  const flushBlock = () => {
-    if (blockLines.length === 0) {
-      return;
-    }
+  for (const [index, start] of starts.entries()) {
+    // The newline before the next header separates the two blocks and belongs to neither.
+    const nextStart = starts[index + 1];
+    const end = nextStart === undefined ? normalizedPatch.length : nextStart - 1;
+    const block = normalizedPatch.slice(start, end);
 
-    const rewritten = rewriteGitPatchBlock(blockLines);
-    normalizedLines.push(...rewritten.lines);
-    filePaths.push(rewritten.filePaths);
-    blockLines = [];
-  };
-
-  for (const line of lines) {
-    if (line.startsWith("diff --git ")) {
-      flushBlock();
-      blockLines.push(line);
+    if (!gitPatchBlockNeedsRewrite(block)) {
+      filePaths.push(undefined);
       continue;
     }
 
-    if (blockLines.length > 0) {
-      blockLines.push(line);
-    } else {
-      normalizedLines.push(line);
-    }
+    const rewritten = rewriteGitPatchBlock(block.split("\n"));
+    rewrittenParts.push(normalizedPatch.slice(copiedTo, start), rewritten.lines.join("\n"));
+    filePaths.push(rewritten.filePaths);
+    copiedTo = end;
   }
 
-  flushBlock();
-  return { text: normalizedLines.join("\n"), filePaths };
+  if (rewrittenParts.length === 0) {
+    return { text: normalizedPatch, filePaths };
+  }
+
+  rewrittenParts.push(normalizedPatch.slice(copiedTo));
+  return { text: rewrittenParts.join(""), filePaths };
 }
 
 /** Preserve the existing text-only sanitizer for callers that do not parse file metadata. */
@@ -352,7 +382,12 @@ export function sanitizeGitPatchText(patchText: string) {
   return sanitizeGitPatch(patchText).text;
 }
 
-/** Rewrite one `diff --git` block, keeping file-header rewrites out of hunk bodies. */
+/**
+ * Rewrite one `diff --git` block, keeping file-header rewrites out of hunk bodies.
+ *
+ * Blocks only get here when `gitPatchBlockNeedsRewrite` asks for it, so a new rule that changes
+ * other lines has to be added to that check too.
+ */
 function rewriteGitPatchBlock(blockLines: string[]) {
   const firstLine = blockLines[0];
   if (!firstLine?.startsWith("diff --git ")) {
