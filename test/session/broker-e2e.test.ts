@@ -132,6 +132,7 @@ function spawnHunkSession(fixture: FixtureFiles, port: number) {
     env: {
       ...process.env,
       XDG_CONFIG_HOME: testConfigHome,
+      XDG_DATA_HOME: testConfigHome,
       ...testRuntimeEnv,
       TERM: "xterm-256color",
       COLUMNS: "120",
@@ -200,6 +201,7 @@ function runSessionCli(args: string[], port: number) {
     env: {
       ...process.env,
       XDG_CONFIG_HOME: testConfigHome,
+      XDG_DATA_HOME: testConfigHome,
       ...testRuntimeEnv,
       HUNK_MCP_PORT: `${port}`,
     },

@@ -84,6 +84,7 @@ function testEnv(port: number) {
   return {
     ...process.env,
     XDG_CONFIG_HOME: testConfigHome,
+    XDG_DATA_HOME: testConfigHome,
     ...testRuntimeEnv,
     HUNK_MCP_PORT: String(port),
     HUNK_DISABLE_UPDATE_NOTICE: "1",

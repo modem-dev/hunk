@@ -185,6 +185,7 @@ function spawnTtySmokeProcess(command: string, cwd: string, transcript: string) 
     env: {
       ...process.env,
       XDG_CONFIG_HOME: testConfigHome,
+      XDG_DATA_HOME: testConfigHome,
       TERM: "xterm-256color",
       COLUMNS: "80",
       LINES: "24",

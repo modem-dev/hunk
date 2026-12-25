@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoverExtensions } from "../discovery";
@@ -11,7 +19,7 @@ import {
   updateExtension,
   type ExtensionManageContext,
 } from "./install";
-import { readInstallRecords } from "./records";
+import { readInstallRecords, writeInstallRecords } from "./records";
 import { parseExtensionInstallSource } from "./source";
 
 // Every test here spawns real Git processes — a fixture repo, usually a clone,
@@ -274,6 +282,143 @@ describe("hunk extension command runner", () => {
     expect(exitCode).toBe(1);
     expect(refused.out.join("")).toContain("full user permissions");
     expect(refused.out.join("")).toContain("Install cancelled.");
+  });
+});
+
+describe("installs from the legacy config directory", () => {
+  /** Drive the runner with separate data and legacy roots, optionally over one old install. */
+  function createUpgradeFixture(repo?: string) {
+    const root = createTempDir("hunk-manage-upgrade-");
+    const env = { XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data") };
+    const legacyRoot = join(env.XDG_CONFIG_HOME, "hunk", "extensions", "installed");
+    const dataRoot = join(env.XDG_DATA_HOME, "hunk", "extensions", "installed");
+    if (repo !== undefined) {
+      // A context rooted here writes exactly what an earlier Hunk version left behind.
+      installExtension(
+        { installedRoot: legacyRoot, log: () => {} },
+        parseExtensionInstallSource(repo),
+      );
+    }
+
+    const out: string[] = [];
+    const io = { env, stdout: (text: string) => out.push(text), stderr: () => {} };
+    return {
+      env,
+      legacyRoot,
+      dataRoot,
+      /** Run one command and return only what it printed. */
+      async run(input: { action: "list" } | { action: "update" | "remove"; name?: string }) {
+        out.length = 0;
+        await runExtensionManageCommand(
+          { kind: "extension-manage", ...input } as Parameters<typeof runExtensionManageCommand>[0],
+          io,
+        );
+        return out.join("");
+      },
+      install: (source: string) =>
+        runExtensionManageCommand(
+          { kind: "extension-manage", action: "install", source, yes: true },
+          io,
+        ),
+    };
+  }
+
+  test("installs into the data directory and leaves the legacy one untouched", async () => {
+    const fixture = createUpgradeFixture(createExtensionRepoFixture("older-ext"));
+    const legacyRecords = readFileSync(join(fixture.legacyRoot, "records.json"), "utf8");
+
+    expect(await fixture.install(createExtensionRepoFixture("newer-ext"))).toBe(0);
+
+    expect(Object.keys(readInstallRecords(fixture.dataRoot))).toEqual(["newer-ext"]);
+    expect(readFileSync(join(fixture.legacyRoot, "records.json"), "utf8")).toBe(legacyRecords);
+    expect(readdirSync(fixture.legacyRoot).sort()).toEqual(["older-ext", "records.json"]);
+    expect(await fixture.run({ action: "list" })).toMatch(/^newer-ext .*\nolder-ext .*\n$/);
+  });
+
+  test("updates and removes a legacy install where it is", async () => {
+    const repo = createExtensionRepoFixture("kept-ext");
+    const fixture = createUpgradeFixture(repo);
+    writeFileSync(join(repo, "index.ts"), "export default () => { /* v2 */ };\n");
+    runFixtureGit(repo, ["commit", "--quiet", "-am", "second"]);
+
+    expect(await fixture.run({ action: "update" })).toContain("Updated kept-ext");
+    expect(readFileSync(join(fixture.legacyRoot, "kept-ext", "index.ts"), "utf8")).toContain("v2");
+    expect(existsSync(fixture.dataRoot)).toBe(false);
+
+    expect(await fixture.run({ action: "remove", name: "kept-ext" })).toBe("Removed kept-ext.\n");
+    expect(existsSync(join(fixture.legacyRoot, "kept-ext"))).toBe(false);
+    expect(readInstallRecords(fixture.legacyRoot)).toEqual({});
+  });
+
+  test("refuses to install over or beside anything in either root", async () => {
+    const repo = createExtensionRepoFixture("taken-ext");
+    const recorded = createUpgradeFixture(repo);
+    await expect(recorded.install(repo)).rejects.toThrow(/already installed/);
+    expect(existsSync(recorded.dataRoot)).toBe(false);
+
+    for (const rootName of ["legacyRoot", "dataRoot"] as const) {
+      const unrecorded = createUpgradeFixture();
+      const file = join(unrecorded[rootName], "taken-ext", "mine.ts");
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, "hand written\n");
+
+      await expect(unrecorded.install(repo)).rejects.toThrow(/not a managed install/);
+      expect(readFileSync(file, "utf8")).toBe("hand written\n");
+    }
+  });
+
+  test("fails without touching the legacy install when the data directory is unusable", async () => {
+    const fixture = createUpgradeFixture(createExtensionRepoFixture("older-ext"));
+    writeFileSync(fixture.env.XDG_DATA_HOME, "blocks directory creation");
+
+    await expect(fixture.install(createExtensionRepoFixture("newer-ext"))).rejects.toThrow();
+
+    expect(readdirSync(fixture.legacyRoot).sort()).toEqual(["older-ext", "records.json"]);
+    expect(await fixture.run({ action: "list" })).toContain("older-ext  v1.0.0");
+  });
+
+  test("acts on the data directory's install first when both roots hold a name", async () => {
+    const repo = createExtensionRepoFixture("twice-ext");
+    const fixture = createUpgradeFixture(repo);
+    installExtension(
+      { installedRoot: fixture.dataRoot, log: () => {} },
+      parseExtensionInstallSource(repo),
+    );
+    const legacyCopy = join(fixture.legacyRoot, "twice-ext");
+
+    const [active, duplicate] = (await fixture.run({ action: "list" })).trimEnd().split("\n");
+    expect(active).not.toContain("duplicate");
+    expect(duplicate).toContain(`duplicate in ${legacyCopy}`);
+    expect((await fixture.run({ action: "update" })).match(/twice-ext/g)).toHaveLength(1);
+
+    expect(await fixture.run({ action: "remove", name: "twice-ext" })).toContain(
+      `Another install in ${legacyCopy} will load instead.`,
+    );
+    expect(existsSync(join(fixture.dataRoot, "twice-ext"))).toBe(false);
+    expect(existsSync(legacyCopy)).toBe(true);
+
+    expect(await fixture.run({ action: "remove", name: "twice-ext" })).toBe("Removed twice-ext.\n");
+    expect(existsSync(legacyCopy)).toBe(false);
+  });
+
+  test("prefers an exact legacy name over an npm alias in the data directory", async () => {
+    const fixture = createUpgradeFixture(createExtensionRepoFixture("same-name"));
+    const timestamp = new Date(0).toISOString();
+    writeInstallRecords(fixture.dataRoot, {
+      "npm-same-name": {
+        kind: "npm",
+        source: "npm:same-name",
+        packageName: "same-name",
+        version: "1.0.0",
+        installedAt: timestamp,
+        updatedAt: timestamp,
+      },
+    });
+
+    await fixture.run({ action: "remove", name: "same-name" });
+
+    expect(readInstallRecords(fixture.legacyRoot)).toEqual({});
+    expect(Object.keys(readInstallRecords(fixture.dataRoot))).toEqual(["npm-same-name"]);
   });
 });
 

@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { INSTALLED_EXTENSIONS_DIR_NAME, resolveGlobalExtensionsDir } from "../core/run/paths";
+import {
+  INSTALLED_EXTENSIONS_DIR_NAME,
+  resolveGlobalExtensionsDir,
+  resolveLegacyGlobalExtensionsDir,
+} from "../core/run/paths";
 import { findProjectRootCandidate } from "../core/process/projectRoot";
 import { deriveExtensionId, type ExtensionCandidate, type ExtensionOrigin } from "./types";
 
@@ -42,7 +46,7 @@ export interface DiscoverExtensionsOptions {
   configPaths?: readonly string[];
   /** Paths from the repo config layer's `[extensions] paths`; trust-gated like `.hunk/extensions`. */
   repoConfigPaths?: readonly string[];
-  /** Override the scanned global directory; discovery falls back to the XDG location. */
+  /** Scan only this global directory instead of the XDG data and legacy config locations. */
   globalExtensionsDir?: string;
 }
 
@@ -303,6 +307,22 @@ function scanInstalledExtensionsRoot(root: string): DiscoveredExtensionEntry[] {
 }
 
 /**
+ * Scan one global extensions directory, including the managed installs inside it.
+ *
+ * Managed installs live one level deeper so `hunk extension install` owns a
+ * directory hand-copied extensions never collide with; they load with the same
+ * global origin and trust posture.
+ */
+function scanGlobalExtensionsDir(dir: string | undefined): DiscoveredExtensionEntry[] {
+  return dir
+    ? [
+        ...scanExtensionsDir(dir),
+        ...scanInstalledExtensionsRoot(join(dir, INSTALLED_EXTENSIONS_DIR_NAME)),
+      ]
+    : [];
+}
+
+/**
  * Expand a leading `~` to the user's home directory.
  *
  * Config files are hand-written and documented with `~/dev/...` paths, but TOML
@@ -351,16 +371,22 @@ function expandExplicitPath(path: string, cwd: string): DiscoveredExtensionEntry
 /**
  * Discover extension entry files in a deterministic order.
  *
- * Groups run flag paths, user-config paths, the global directory, then
- * repo-local sources, alphabetically within each group. The first occurrence of
- * a resolved path wins, so a flag path keeps its `flag` origin (and its trust
- * exemption) even when the same file is also discovered repo-locally.
+ * Groups run flag paths, user-config paths, the global directory, its legacy
+ * config-directory location, then repo-local sources, alphabetically within
+ * each group. The two global locations stay separate groups so the host's
+ * first-id-wins rule always favors the current one, whatever the paths are.
+ *
+ * The first occurrence of a resolved path wins, so a flag path keeps its `flag`
+ * origin (and its trust exemption) even when the same file is also discovered
+ * repo-locally.
  */
 export function discoverExtensions(options: DiscoverExtensionsOptions = {}): ExtensionCandidate[] {
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
   const repoRoot = options.repoRoot ?? findProjectRootCandidate(cwd);
-  const globalExtensionsDir = options.globalExtensionsDir ?? resolveGlobalExtensionsDir(env);
+  const globalExtensionsDirs = options.globalExtensionsDir
+    ? [options.globalExtensionsDir]
+    : [resolveGlobalExtensionsDir(env), resolveLegacyGlobalExtensionsDir(env)];
 
   const groups: Array<{ origin: ExtensionOrigin; entries: DiscoveredExtensionEntry[] }> = [
     {
@@ -371,20 +397,10 @@ export function discoverExtensions(options: DiscoverExtensionsOptions = {}): Ext
       origin: "config",
       entries: (options.configPaths ?? []).flatMap((path) => expandExplicitPath(path, cwd)),
     },
-    {
-      origin: "global",
-      entries: globalExtensionsDir
-        ? [
-            ...scanExtensionsDir(globalExtensionsDir),
-            // Managed installs live one level deeper so `hunk extension
-            // install` owns a directory hand-copied extensions never collide
-            // with; they load with the same global origin and trust posture.
-            ...scanInstalledExtensionsRoot(
-              join(globalExtensionsDir, INSTALLED_EXTENSIONS_DIR_NAME),
-            ),
-          ]
-        : [],
-    },
+    ...globalExtensionsDirs.map((dir) => ({
+      origin: "global" as const,
+      entries: scanGlobalExtensionsDir(dir),
+    })),
     {
       origin: "repo",
       entries: [

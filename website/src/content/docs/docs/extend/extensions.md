@@ -6,7 +6,7 @@ description: Load plain TypeScript extensions, understand discovery and trust, a
 A Hunk extension is one TypeScript (or JavaScript) file that default-exports a function. Hunk imports it at startup and hands it an API object. No build step is required.
 
 ```ts
-// ~/.config/hunk/extensions/hello.ts
+// ~/.local/share/hunk/extensions/hello.ts
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 export default function (hunk: HunkExtensionAPI) {
@@ -28,12 +28,14 @@ Writing one with a coding agent? `hunk skill path hunk-extensions` prints a bund
 | ----- | ---------------------------------------------------- | --------------------- |
 | 1     | `--extension <path>` (repeatable)                    | immediately           |
 | 2     | `[extensions] paths` in your user config             | immediately           |
-| 3     | `~/.config/hunk/extensions/`                         | immediately           |
+| 3     | `~/.local/share/hunk/extensions/`                    | immediately           |
+| 3     | `~/.config/hunk/extensions/` (earlier location)      | immediately           |
 | 4     | `.hunk/extensions/` in the repo under review         | after [trust](#trust) |
 | 4     | `[extensions] paths` in the repo `.hunk/config.toml` | after [trust](#trust) |
 
 - Groups load in order; within a group, entries sort alphabetically by resolved path. The first occurrence of a path wins.
 - The two repo-local sources are one group: one trust decision, one sort order.
+- The global directory follows an absolute `$XDG_DATA_HOME`. Extensions that an earlier Hunk kept in the config directory stay there and load after it; if both offer the same id, the current directory's copy loads and a startup notice names the other. Older Hunk versions read only the config directory.
 - A directory source matches `*.ts`, `*.tsx`, `*.js`, `*.jsx`, `*.mjs` directly inside it, plus one level of folder extensions.
 - `--no-extensions` disables user extensions for one run; nothing on disk is read.
 - `[extensions] disabled` and `--disable-extension <id>` disable one exact extension before its module or factory runs; `--enable-extension <id>` overrides a configured disable for one run.
@@ -44,7 +46,7 @@ Writing one with a coding agent? `hunk skill path hunk-extensions` prints a bund
 A folder is an extension if its `package.json` declares entries under the `hunk` field, or failing that if it has an `index.{ts,tsx,js,jsx,mjs}` (in that preference order):
 
 ```text
-~/.config/hunk/extensions/my-ext/
+~/.local/share/hunk/extensions/my-ext/
   package.json          # {"hunk": {"extensions": ["./src/index.ts"]}}
   node_modules/         # bun install / npm install, right here
   src/
@@ -69,7 +71,7 @@ Ids start with a letter or digit, then letters, digits, `-`, or `_`. `hunk`, `gi
 
 ## Installing shared extensions
 
-Extensions are shared as Git repositories or npm packages. `hunk extension install` installs either source under `~/.config/hunk/extensions/installed/`, validates its entries, and records the requested source and resolved commit or package version:
+Extensions are shared as Git repositories or npm packages. `hunk extension install` installs either source under `~/.local/share/hunk/extensions/installed/`, validates its entries, and records the requested source and resolved commit or package version:
 
 ```bash
 hunk extension install acme/hunk-word-diff          # GitHub shorthand
@@ -84,7 +86,8 @@ hunk extension install npm:@acme/hunk-word-diff@next
 
 - `hunk extension list` shows every managed install with its version, commit, and source.
 - `hunk extension update [name]` refreshes one install (or all of them) from its recorded source. Git refs and exact npm versions stay pinned; npm ranges and tags are re-resolved.
-- `hunk extension remove <name>` deletes the install and its record. Hand-copied extensions in `~/.config/hunk/extensions/` are never touched.
+- `hunk extension remove <name>` deletes the install and its record. Hand-copied extensions are never touched.
+- Installs from an earlier Hunk under `~/.config/hunk/extensions/installed/` stay there, keep loading, and are covered by all three commands.
 
 Installing is the consent step: extensions run with your full user permissions, so a fresh install asks for confirmation (or takes `--yes`) after naming the source. Only install sources you trust. Managed installs then load through the global group above — same precedence, no further prompts.
 
@@ -169,7 +172,7 @@ some_key = "some value"
 Collapse lockfiles and generated output out of every review, and say how many files were hidden.
 
 ```ts
-// ~/.config/hunk/extensions/collapse-generated.ts
+// ~/.local/share/hunk/extensions/collapse-generated.ts
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 /** Match one path against a `*`-only glob, anchored at both ends. */
