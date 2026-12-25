@@ -1902,8 +1902,7 @@ export function DiffPane({
     overscanAnchor !== null &&
     (effectiveScrollTop !== renderScrollTop ||
       overscanAnchor.layout !== layout ||
-      overscanAnchor.paneHeight !== height ||
-      (wrapLines && draftNoteId !== null && overscanAnchor.rowStyle !== rowStyle));
+      overscanAnchor.paneHeight !== height);
   const overscanSettled =
     !viewportMoves &&
     overscanAnchor?.rowStyle === rowStyle &&
