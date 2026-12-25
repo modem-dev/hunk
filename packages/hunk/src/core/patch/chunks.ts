@@ -36,15 +36,17 @@ function isOverPromisedFileHeader(
 }
 
 /**
- * End one chunk with exactly one newline, reusing the chunk's own when it has one.
+ * End one chunk with exactly one newline.
  *
  * This drops only the empty separator lines between files. A blank context line is a lone space, so
- * trimming whitespace would shorten the last hunk below the counts its header promises.
+ * trimming whitespace would shorten the last hunk below the counts its header promises. Adding the
+ * newline with `join` copies the chunk out of the patch: a slice or a `+` would keep the whole patch
+ * in memory for as long as any one file is held.
  */
 function withOneTrailingNewline(chunk: string) {
   let contentLength = chunk.length;
   while (contentLength > 0 && chunk[contentLength - 1] === "\n") contentLength -= 1;
-  return contentLength < chunk.length ? chunk.slice(0, contentLength + 1) : `${chunk}\n`;
+  return [chunk.slice(0, contentLength), ""].join("\n");
 }
 
 /** Split a multi-file patch into per-file chunks so each diff file keeps its original patch text. */

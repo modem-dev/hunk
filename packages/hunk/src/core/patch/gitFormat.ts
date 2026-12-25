@@ -382,7 +382,12 @@ export function sanitizeGitPatchText(patchText: string) {
   return sanitizeGitPatch(patchText).text;
 }
 
-/** Rewrite one `diff --git` block, keeping file-header rewrites out of hunk bodies. */
+/**
+ * Rewrite one `diff --git` block, keeping file-header rewrites out of hunk bodies.
+ *
+ * Blocks only get here when `gitPatchBlockNeedsRewrite` asks for it, so a new rule that changes
+ * other lines has to be added to that check too.
+ */
 function rewriteGitPatchBlock(blockLines: string[]) {
   const firstLine = blockLines[0];
   if (!firstLine?.startsWith("diff --git ")) {

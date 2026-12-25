@@ -120,6 +120,13 @@ describe("sanitizeGitPatchText", () => {
     },
   );
 
+  // The header reads as `a/k b/k` at first sight, but the path is `a/k b/k` on both sides.
+  test("adds prefixes to a noprefix path that itself looks like a prefixed pair", () => {
+    expect(sanitizeGitPatchText("diff --git a/k b/k a/k b/k")).toBe(
+      "diff --git a/a/k b/k b/a/k b/k",
+    );
+  });
+
   test("adds prefixes to quoted noprefix paths containing spaces", () => {
     const input = patch('diff --git "foo bar.ts" "foo bar.ts"', "--- foo bar.ts", "+++ foo bar.ts");
     expect(sanitizeGitPatchText(input)).toBe(
