@@ -199,6 +199,8 @@ export interface TerminalReview {
   filter: string;
   draftNote: DraftReviewNote | null;
   liveCommentCount: number;
+  /** Every note this session holds, including those on files a reload took out of the review. */
+  storedNoteCount: number;
   liveCommentSummaries: SessionLiveCommentSummary[];
   liveCommentsByFileId: Record<string, LiveComment[]>;
   reviewNoteCount: number;
@@ -1289,6 +1291,7 @@ export function useTerminalReview({
     // from its list. A note on a file a reload retired stays in the store and returns to both
     // when a later reload brings the file back.
     liveCommentCount: liveCommentSummaries.length,
+    storedNoteCount: state.liveNotes.length + state.userNotes.length,
     liveCommentSummaries,
     liveCommentsByFileId,
     lineCursor,

@@ -561,10 +561,7 @@ export function App({
     closeSaveConfigPrompt,
   } = viewPreferenceQuit;
   /** Human notes, live comments, and open drafts exist only in memory and vanish on quit. */
-  const hasReviewWorkToLose =
-    review.liveCommentCount > 0 ||
-    review.draftNote !== null ||
-    Object.values(review.userNotesByFileId).some((notes) => notes.length > 0);
+  const hasReviewWorkToLose = review.storedNoteCount > 0 || review.draftNote !== null;
 
   /** Ask before quitting when in-memory review work would be lost, then continue the quit flow. */
   const requestQuit = useCallback(() => {
