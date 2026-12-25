@@ -9,6 +9,7 @@ import type { ReviewResourceCatalog } from "../reviewProtocol";
 import {
   assessSessionRegistration,
   describeOversizedSessionRegistration,
+  fitSessionRegistration,
   HUNK_SESSION_REGISTRATION_LIMITS,
 } from "./registrationAdmission";
 
@@ -129,6 +130,30 @@ describe("assessSessionRegistration", () => {
       expect(admit(messageBytes)).toBe(true);
       expect(admit(messageBytes - 1)).toBe(false);
     }
+  });
+});
+
+describe("fitSessionRegistration", () => {
+  const registration = createTestRegistrationWithFiles(20, createTestCatalogWithResources(60));
+  const snapshot = createTestSessionSnapshot();
+
+  test("returns a registration within the bounds unchanged", () => {
+    expect(fitSessionRegistration(registration, snapshot)).toBe(registration);
+  });
+
+  test("drops only the resource catalog of one that is too large", () => {
+    const limits = {
+      ...HUNK_SESSION_REGISTRATION_LIMITS,
+      maxRetainedBytes: measureRetainedSessionBytes(registration, snapshot) - 1,
+    };
+    const fitted = fitSessionRegistration(registration, snapshot, limits);
+    const { reviewCatalog, ...info } = registration.info;
+
+    expect(reviewCatalog).toBeDefined();
+    expect(fitted).toEqual({ ...registration, info });
+    expect(assessSessionRegistration(fitted, snapshot, limits)).toEqual({ ok: true });
+    // One object per original, so its size is measured once rather than on every snapshot.
+    expect(fitSessionRegistration(registration, snapshot, limits)).toBe(fitted);
   });
 });
 

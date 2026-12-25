@@ -64,6 +64,12 @@ The daemon listens on `127.0.0.1:47657` and refuses non-loopback addresses. Sess
 
 If a visible Hunk window does not appear in `session list`, an agent sandbox may be blocking loopback access. Grant the agent local network access and retry; don't expose the daemon remotely. `hunk daemon serve` starts the daemon in the foreground for debugging.
 
+### Very large reviews
+
+The daemon keeps a bounded amount of each review. When a review is too large to register with its raw patches on offer, usually at a few thousand files, it still registers: listing, navigation, comments, highlights, and reloads work, while `hunk session review --include-patch` and `hunk session open` report that it is too large. `--include-patch` also stops when a review's patches exceed one 8 MiB response.
+
+A review past 5,000 files, or with tens of thousands of hunks, cannot register. The window says so in its status bar, and `hunk session list` shows it as `Not registered` with the reason (`refused` under `--json`). Narrow it with `-- <pathspec>`.
+
 ## After upgrading Hunk
 
 A daemon from the previous build keeps running while any older Hunk window is open. Until it is replaced:

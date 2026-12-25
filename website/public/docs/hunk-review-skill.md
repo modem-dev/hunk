@@ -225,7 +225,7 @@ Guidelines:
 ## Common errors
 
 - **"No diff file matches ..."** -- the file is not in the loaded review. Check `context`, then `reload` if needed.
-- **"No active Hunk sessions"** -- ask the user to open Hunk if it is not running. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.
+- **"No active Hunk sessions"** -- ask the user to open Hunk if it is not running. If `list` prints a `Not registered` window (`refused` in `--json`), it is open but the daemon could not take its review; follow the printed reason. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.
 - **"Multiple active sessions match"** -- pass `<session-id>` explicitly.
 - **"No active session matches session path ..."** -- for advanced split-path reloads, verify the live window `Path` via `hunk session get` or `list`, then use `--session-path`.
 - **"Pass the replacement Hunk command after `--`"** -- include `--` before the nested `diff` / `show` command.
@@ -237,3 +237,4 @@ Guidelines:
 - **"Specify either --next-comment or --prev-comment, not both."** -- choose one comment-navigation direction.
 - **"The session daemon is ..."** -- a `daemon-build-mismatch` (the `--json` error carries `daemon`, `cli`, `attachedSessions`, and `recommendedAction`). Tell the user which build is newer and how many windows are attached, then **ask** before running `hunk daemon restart --yes`; never restart unprompted. After the restart, windows that failed to register attach on their own, so re-run `hunk session list` instead of relaunching anything. When `recommendedAction` is `use-newer-hunk`, the daemon is the newer build: use that Hunk instead.
 - **"Could not read the raw diff for ..."** -- the session reloaded or closed while `--include-patch` was reading it. Re-run `review`; drop `--include-patch` if you only need file and hunk structure.
+- **"This review's raw diff text is too large to export at once ..."** -- every other session command still works. Take the file list from `review --json`, then read one file at a time with your VCS.

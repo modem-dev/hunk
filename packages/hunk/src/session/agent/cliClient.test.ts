@@ -142,7 +142,7 @@ describe("HTTP Hunk session CLI client", () => {
     const client = createHttpHunkSessionCliClient({ caller: injectedCaller });
 
     expect(await client.getCapabilities()).toMatchObject({ version: HUNK_SESSION_API_VERSION });
-    expect(await client.listSessions()).toEqual([session]);
+    expect(await client.listSessions()).toEqual({ sessions: [session] });
     expect(await client.getSession(selector)).toEqual(session);
     expect(await client.getSelectedContext(selector)).toEqual(context);
     expect(
@@ -410,8 +410,8 @@ describe("HTTP Hunk session CLI client", () => {
 
     const client = createHttpHunkSessionCliClient({ caller: injectedCaller });
     const result = await client.listSessions();
-    expect(result).toEqual([session]);
-    expect(result[0]).not.toBe(session);
+    expect(result).toEqual({ sessions: [session] });
+    expect(result.sessions[0]).not.toBe(session);
   });
 
   test("throws daemon response errors with JSON messages or status text fallbacks", async () => {

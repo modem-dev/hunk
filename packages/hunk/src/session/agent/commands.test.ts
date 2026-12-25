@@ -76,7 +76,7 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
         "open",
       ],
     }),
-    listSessions: async () => [],
+    listSessions: async () => ({ sessions: [] }),
     getSession: async () => createTestListedSession("session-1"),
     getSelectedContext: async () => createTestSelectedSessionContext(),
     getSessionReview: async (input) => createTestSessionReview(input.includePatch),
@@ -224,7 +224,7 @@ describe("session command compatibility checks", () => {
           }),
           listSessions: async () => {
             listCalls += 1;
-            return [];
+            return { sessions: [] };
           },
         }),
       resolveDaemonAvailability: async () => true,
@@ -844,6 +844,39 @@ describe("session command compatibility checks", () => {
     expect(output).toBe("No active Hunk sessions.\n");
   });
 
+  // Intent: an open window the daemon turned away must not read as "nothing is running".
+  test("session list reports refused windows with the reason, in text and JSON", async () => {
+    const refused = [
+      {
+        sessionId: "session-9",
+        pid: 4321,
+        title: "vendor bump\u001b[31m",
+        cwd: "/repo",
+        repoRoot: "/repo",
+        reason: "This review has 6,000 files.",
+      },
+    ];
+    setSessionCommandTestHooks({
+      createClient: () => createClient({ listSessions: async () => ({ sessions: [], refused }) }),
+      resolveDaemonAvailability: async () => true,
+    });
+    const list = (output: "text" | "json") =>
+      runSessionCommand({ kind: "session", action: "list", output } satisfies SessionCommandInput);
+
+    expect(await list("text")).toBe(
+      [
+        "No active Hunk sessions.",
+        "",
+        "Not registered: vendor bump (pid 4321)",
+        "  path: /repo",
+        "  repo: /repo",
+        "  reason: This review has 6,000 files.",
+        "",
+      ].join("\n"),
+    );
+    expect(JSON.parse(await list("json"))).toEqual({ sessions: [], refused });
+  });
+
   // Intent: remaining command branches dispatch to the daemon and keep text output stable.
   test("routes remaining session actions through the daemon and formats text output", async () => {
     const selector: SessionSelectorInput = { sessionId: "session-1" };
@@ -1101,7 +1134,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [session],
+          listSessions: async () => ({ sessions: [session] }),
         }),
       resolveDaemonAvailability: async () => true,
     });
@@ -1122,7 +1155,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [createTestListedSession("session-1")],
+          listSessions: async () => ({ sessions: [createTestListedSession("session-1")] }),
         }),
       resolveDaemonAvailability: async () => true,
     });
@@ -1184,7 +1217,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [session],
+          listSessions: async () => ({ sessions: [session] }),
         }),
       resolveDaemonAvailability: async () => true,
     });

@@ -65,6 +65,10 @@ export function reviewResourceUnavailableMessage(filePath: string) {
   return `Could not read the raw diff for ${filePath} from the live session.`;
 }
 
+/** The review's raw diff text does not fit in what the daemon can hold or answer at once. */
+export const REVIEW_PATCHES_TOO_LARGE_MESSAGE =
+  "This review's raw diff text is too large to export at once. Re-run without --include-patch, then read individual files with your VCS or a review narrowed with `-- <pathspec>`.";
+
 /** One build as the mismatch error describes it: the hello revision and the package version. */
 export interface DaemonBuildMismatchBuild {
   daemonVersion: number;
@@ -162,7 +166,7 @@ export const AGENT_ERROR_DOCS: AgentErrorDoc[] = [
   {
     quote: "No active Hunk sessions",
     remedy:
-      "ask the user to open Hunk if it is not running. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.",
+      "ask the user to open Hunk if it is not running. If `list` prints a `Not registered` window (`refused` in `--json`), it is open but the daemon could not take its review; follow the printed reason. If it is already open, ask them to run `hunk session list --json` in their own terminal to check whether the window is registered.",
   },
   {
     quote: "Multiple active sessions match",
@@ -210,6 +214,11 @@ export const AGENT_ERROR_DOCS: AgentErrorDoc[] = [
     quote: "Could not read the raw diff for ...",
     remedy:
       "the session reloaded or closed while `--include-patch` was reading it. Re-run `review`; drop `--include-patch` if you only need file and hunk structure.",
+  },
+  {
+    quote: "This review's raw diff text is too large to export at once ...",
+    remedy:
+      "every other session command still works. Take the file list from `review --json`, then read one file at a time with your VCS.",
   },
 ];
 

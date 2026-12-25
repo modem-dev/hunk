@@ -21,6 +21,7 @@ import type {
   ListedSession,
   NavigatedSelectionResult,
   OpenedReviewResult,
+  RefusedSession,
   ReloadedSessionResult,
   RemovedCommentResult,
   SelectedSessionContext,
@@ -188,7 +189,8 @@ export type SessionDaemonRequest =
     };
 
 export interface SessionDaemonResponses {
-  list: { sessions: ListedSession[] };
+  /** `refused` is present only when an open window could not register. */
+  list: { sessions: ListedSession[]; refused?: RefusedSession[] };
   get: { session: ListedSession };
   context: { context: SelectedSessionContext };
   review: { review: SessionReview };
