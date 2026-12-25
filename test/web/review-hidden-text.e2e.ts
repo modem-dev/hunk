@@ -132,6 +132,28 @@ for (const layout of ["unified", "split"] as const) {
   });
 }
 
+test("copies the hidden characters of a selected line", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
+
+  const line = testCodeLine(testFileSection(page, HIDDEN_TEXT_PATHS.bidi), 2);
+  await expect(line.locator(".hidden-char")).toHaveCount(4);
+
+  // A real drag and copy: Chromium decides what a copy holds from how the text is drawn. The
+  // press lands on the line's leading spaces, just inside the edge that carries its sign.
+  await line.scrollIntoViewIfNeeded();
+  const box = (await line.boundingBox())!;
+  const middle = box.y + box.height / 2;
+  await page.mouse.move(box.x + 12, middle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, middle, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.press("ControlOrMeta+c");
+
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replace(/\r?\n$/, "")).toBe(TROJAN_SOURCE_LINE);
+});
+
 test("reveals a spoofed file name and warns on files with hidden characters", async ({ page }) => {
   await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
 
