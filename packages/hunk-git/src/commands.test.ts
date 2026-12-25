@@ -125,6 +125,8 @@ describe("git command helpers", () => {
       "diff.srcPrefix=a/",
       "-c",
       "diff.dstPrefix=b/",
+      "-c",
+      "diff.relative=false",
     ];
 
     expect(buildGitDiffArgs(input)).toEqual([

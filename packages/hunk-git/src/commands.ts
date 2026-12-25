@@ -97,6 +97,8 @@ function requireGitDiffRangeArg(input: ExtensionVcsDiffInput) {
 // @pierre/diffs currently assumes git-style a/ and b/ prefixes when parsing patch headers.
 // Force byte-safe path quoting and canonical prefixes so user/repo git config cannot replace raw
 // non-UTF-8 bytes during stdout decoding or break the shared parser's expected side prefixes.
+// Relative output is off because it drops files outside the current directory, and the path prefixes
+// that the repo-root source readers need.
 const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "-c",
   "core.quotePath=true",
@@ -108,9 +110,16 @@ const DIFF_PREFIX_NORMALIZATION_ARGS = [
   "diff.srcPrefix=a/",
   "-c",
   "diff.dstPrefix=b/",
+  "-c",
+  "diff.relative=false",
 ];
 
+// Pin ordinary line colors too: a user's cyan or magenta would read as a moved line.
 const GIT_MOVED_LINE_COLOR_CONFIG = [
+  "-c",
+  "color.diff.old=red",
+  "-c",
+  "color.diff.new=green",
   "-c",
   "color.diff.oldMoved=magenta bold",
   "-c",
@@ -193,7 +202,8 @@ export function buildGitDiffArgs(
     args.push(
       "--",
       ...(input.pathspecs ?? []),
-      ...excludedPathspecs.map((path) => `:(exclude)${path}`),
+      // Numstat paths start at the repository root, wherever Git runs, and are never patterns.
+      ...excludedPathspecs.map((path) => `:(top,exclude,literal)${path}`),
     );
   } else {
     appendGitPathspecs(args, input.pathspecs);
@@ -247,14 +257,18 @@ export function parseGitNumstat(text: string): GitNumstatFile[] {
 }
 
 /** Return whether tracked diff stats are too large to render by default. */
-export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, repoRoot: string) {
+export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, worktreeRoot: string | undefined) {
   if (file.additions + file.deletions > LARGE_DIFF_FILE_MAX_LINES) {
     return true;
+  }
+  // Without a worktree the same path could name one of Git's own files, such as `packed-refs`.
+  if (worktreeRoot === undefined) {
+    return false;
   }
 
   try {
     // lstat: a tracked symlink's content is its short link text, not the size of its target.
-    return fs.lstatSync(join(repoRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
+    return fs.lstatSync(join(worktreeRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
   } catch {
     return false;
   }
@@ -402,6 +416,20 @@ function createMissingRepoError(input: GitBackedInput) {
   );
 }
 
+/** Explain that a review of uncommitted changes has no working tree to read. */
+function createMissingWorktreeError(input: GitBackedInput) {
+  return new HunkExtensionUserError(
+    `\`${formatGitCommandLabel(input)}\` needs a working tree, and there is none here.`,
+    {
+      suggestions: [
+        "Run it from a checkout, or review commits instead:",
+        "  hunk show <ref>",
+        "  hunk diff <from> <to>",
+      ],
+    },
+  );
+}
+
 function createInvalidRevisionError(input: ExtensionVcsDiffInput | ExtensionVcsShowInput) {
   if (input.kind === "vcs") {
     const endpoints = input.rangeEndpoints;
@@ -486,6 +514,10 @@ function translateGitExitFailure(input: GitBackedInput, stderr: string) {
 
   if (input.kind === "stash-show" && input.ref && isUnknownRevisionMessage(stderr)) {
     return createMissingStashError(input);
+  }
+
+  if (stderr.includes("must be run in a work tree")) {
+    return createMissingWorktreeError(input);
   }
 
   return createGenericGitError(input, stderr);
@@ -876,7 +908,7 @@ export function resolveGitMetadata(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ): GitMetadata {
-  const combined = runGitText({
+  const combined = runGitCommand({
     input,
     args: [
       "rev-parse",
@@ -886,9 +918,15 @@ export function resolveGitMetadata(
       "--git-common-dir",
     ],
     ...options,
+    // Without a working tree Git refuses `--show-toplevel`; the separate queries handle that.
+    acceptedExitCodes: [0, 128],
   });
-  const directories = combined.replace(/\r?\n$/, "").split(/\r?\n/);
-  if (directories.length === 3 && directories.every((directory) => isAbsolute(directory))) {
+  const directories = combined.stdout.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (
+    combined.exitCode === 0 &&
+    directories.length === 3 &&
+    directories.every((directory) => isAbsolute(directory))
+  ) {
     const [repoRoot, gitDir, commonDir] = directories.map((directory) =>
       normalizePathForOS(directory),
     ) as [string, string, string];
@@ -925,16 +963,34 @@ function resolveGitMetadataSeparately(
   return { repoRoot, gitDir, commonDir };
 }
 
+/** Return whether an input can only name changes to an index or working tree. */
+function requiresGitWorktree(input: GitBackedInput) {
+  return (
+    input.kind === "stash-show" ||
+    (input.kind === "vcs" && (input.staged || !requireGitDiffRangeArg(input)))
+  );
+}
+
+/**
+ * Resolve the directory a review runs Git from: the worktree root, or the Git directory when a
+ * review of committed objects runs where there is no worktree, such as a bare repository.
+ */
 export function resolveGitRepoRoot(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ) {
-  const repoRoot = runGitText({
+  const worktree = runGitCommand({
     input,
     args: ["rev-parse", "--show-toplevel"],
     ...options,
-  }).trim();
-  return normalizePathForOS(repoRoot);
+    acceptedExitCodes: requiresGitWorktree(input) ? [0] : [0, 128],
+  });
+  // Outside any repository this second query fails with the usual missing-repository error.
+  const repoRoot =
+    worktree.exitCode === 0
+      ? worktree.stdout
+      : runGitText({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
+  return normalizePathForOS(repoRoot.trim());
 }
 
 /** Resolve one commit-ish ref to the exact commit object used for later blob reads. */
@@ -1132,14 +1188,33 @@ export function resolveGitDiffEndpoints(
   return null;
 }
 
-/** Resolve a Git repository root without blocking renderer input. */
+/**
+ * Resolve `resolveGitRepoRoot`'s directory without blocking renderer input, and say whether it is
+ * a worktree whose files belong to the review.
+ */
+export async function resolveGitReviewRootAsync(
+  input: GitBackedInput,
+  options: Omit<RunGitTextOptions, "input" | "args"> = {},
+) {
+  const worktree = await runGitCommandAsync({
+    input,
+    args: ["rev-parse", "--show-toplevel"],
+    ...options,
+    acceptedExitCodes: requiresGitWorktree(input) ? [0] : [0, 128],
+  });
+  const hasWorktree = worktree.exitCode === 0;
+  const repoRoot = hasWorktree
+    ? worktree.stdout
+    : await runGitTextAsync({ input, args: ["rev-parse", "--absolute-git-dir"], ...options });
+  return { repoRoot: normalizePathForOS(repoRoot.trim()), hasWorktree };
+}
+
+/** Resolve only the directory from `resolveGitReviewRootAsync`. */
 export async function resolveGitRepoRootAsync(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ) {
-  return normalizePathForOS(
-    (await runGitTextAsync({ input, args: ["rev-parse", "--show-toplevel"], ...options })).trim(),
-  );
+  return (await resolveGitReviewRootAsync(input, options)).repoRoot;
 }
 
 /** Resolve one exact commit ref without blocking renderer input. */

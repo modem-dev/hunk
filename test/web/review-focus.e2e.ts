@@ -6,7 +6,8 @@
  * held it is removed: composers, deleted notes, the sidebar, the side panel, the filter, and
  * Refresh.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
 let review: TestWebReview | undefined;

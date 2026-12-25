@@ -11,7 +11,8 @@
  * check of their own. Moderate violations fail too, since axe rates landmark and heading rules moderate.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   chooseTestTheme,
   openTestViewMenu,
