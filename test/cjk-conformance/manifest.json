@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "trees": {
+    "before": "f380c37bfeff5347ad4c722249668128d5f97e1e",
+    "after": "de732eae3857e1d77070c5dbc4c841653f81b85f"
+  },
+  "glyphs": [
+    { "text": "漢", "codePoints": "6f22", "width": 2 },
+    { "text": "字", "codePoints": "5b57", "width": 2 },
+    { "text": "仮", "codePoints": "4eee", "width": 2 },
+    { "text": "名", "codePoints": "540d", "width": 2 },
+    { "text": "説", "codePoints": "8aac", "width": 2 },
+    { "text": "明", "codePoints": "660e", "width": 2 },
+    { "text": "変", "codePoints": "5909", "width": 2 },
+    { "text": "数", "codePoints": "6570", "width": 2 },
+    { "text": "ひ", "codePoints": "3072", "width": 2 },
+    { "text": "ら", "codePoints": "3089", "width": 2 },
+    { "text": "が", "codePoints": "304c", "width": 2 },
+    { "text": "な", "codePoints": "306a", "width": 2 },
+    { "text": "ぱ", "codePoints": "3071", "width": 2 },
+    { "text": "カ", "codePoints": "30ab", "width": 2 },
+    { "text": "タ", "codePoints": "30bf", "width": 2 },
+    { "text": "ナ", "codePoints": "30ca", "width": 2 },
+    { "text": "コ", "codePoints": "30b3", "width": 2 },
+    { "text": "メ", "codePoints": "30e1", "width": 2 },
+    { "text": "ン", "codePoints": "30f3", "width": 2 },
+    { "text": "ト", "codePoints": "30c8", "width": 2 },
+    { "text": "한", "codePoints": "d55c", "width": 2 },
+    { "text": "국", "codePoints": "ad6d", "width": 2 },
+    { "text": "어", "codePoints": "c5b4", "width": 2 },
+    { "text": "Ａ", "codePoints": "ff21", "width": 2 },
+    { "text": "Ｂ", "codePoints": "ff22", "width": 2 },
+    { "text": "１", "codePoints": "ff11", "width": 2 },
+    { "text": "２", "codePoints": "ff12", "width": 2 },
+    { "text": "！", "codePoints": "ff01", "width": 2 },
+    { "text": "𠮷", "codePoints": "20bb7", "width": 2 },
+    { "text": "𠀋", "codePoints": "2000b", "width": 2 },
+    { "text": "🧪", "codePoints": "1f9ea", "width": 2 },
+    { "text": "ｱ", "codePoints": "ff71", "width": 1 },
+    { "text": "ｲ", "codePoints": "ff72", "width": 1 },
+    { "text": "ｳ", "codePoints": "ff73", "width": 1 },
+    { "text": "é", "codePoints": "e9", "width": 1 },
+    { "text": "①", "codePoints": "2460", "width": 1 },
+    { "text": "…", "codePoints": "2026", "width": 1 },
+    { "text": "°", "codePoints": "b0", "width": 1 },
+    { "text": "α", "codePoints": "3b1", "width": 1 },
+    { "text": "─", "codePoints": "2500", "width": 1 },
+    { "text": "한", "codePoints": "1112 1161 11ab", "width": 2 },
+    { "text": "가", "codePoints": "1100 1161", "width": 2 },
+    { "text": "ｶﾞ", "codePoints": "ff76 ff9e", "width": 2 },
+    { "text": "ｷﾞ", "codePoints": "ff77 ff9e", "width": 2 },
+    { "text": "ﾊﾟ", "codePoints": "ff8a ff9f", "width": 2 },
+    { "text": "が", "codePoints": "304b 3099", "width": 2 },
+    { "text": "ぱ", "codePoints": "306f 309a", "width": 2 },
+    { "text": "é", "codePoints": "65 301", "width": 1 },
+    { "text": "👍🏻", "codePoints": "1f44d 1f3fb", "width": 2 },
+    { "text": "👍🏽", "codePoints": "1f44d 1f3fd", "width": 2 },
+    { "text": "🇯🇵", "codePoints": "1f1ef 1f1f5", "width": 2 },
+    { "text": "🇯🇲", "codePoints": "1f1ef 1f1f2", "width": 2 },
+    { "text": "1️⃣", "codePoints": "31 fe0f 20e3", "width": 2 },
+    { "text": "❤︎", "codePoints": "2764 fe0e", "width": 1 },
+    { "text": "❤️", "codePoints": "2764 fe0f", "width": 2 },
+    { "text": "👩‍👩‍👧", "codePoints": "1f469 200d 1f469 200d 1f467", "width": 2 },
+    { "text": "👩‍👩‍👦", "codePoints": "1f469 200d 1f469 200d 1f466", "width": 2 },
+    { "text": "́", "codePoints": "301", "width": 0 }
+  ],
+  "cases": [
+    {
+      "id": "ascii",
+      "file": "clusters.txt",
+      "before": "[ascii] plain|a",
+      "after": "[ascii] plain|b"
+    },
+    {
+      "id": "han",
+      "file": "clusters.txt",
+      "before": "[han] 漢字仮名|a",
+      "after": "[han] 漢字仮名|b"
+    },
+    {
+      "id": "hiragana",
+      "file": "clusters.txt",
+      "before": "[hiragana] ひらがな|a",
+      "after": "[hiragana] ひらがな|b"
+    },
+    {
+      "id": "katakana",
+      "file": "clusters.txt",
+      "before": "[katakana] カタカナ|a",
+      "after": "[katakana] カタカナ|b"
+    },
+    {
+      "id": "hangul",
+      "file": "clusters.txt",
+      "before": "[hangul] 한국어|a",
+      "after": "[hangul] 한국어|b"
+    },
+    {
+      "id": "hangul-jamo",
+      "file": "clusters.txt",
+      "before": "[hangul-jamo] 한가|a",
+      "after": "[hangul-jamo] 한가|b"
+    },
+    {
+      "id": "fullwidth",
+      "file": "clusters.txt",
+      "before": "[fullwidth] ＡＢ１２！|a",
+      "after": "[fullwidth] ＡＢ１２！|b"
+    },
+    {
+      "id": "halfwidth-kana",
+      "file": "clusters.txt",
+      "before": "[halfwidth-kana] ｱｲｳ|a",
+      "after": "[halfwidth-kana] ｱｲｳ|b"
+    },
+    {
+      "id": "halfwidth-dakuten",
+      "file": "clusters.txt",
+      "before": "[halfwidth-dakuten] ｶﾞｷﾞ|a",
+      "after": "[halfwidth-dakuten] ｶﾞｷﾞ|b"
+    },
+    {
+      "id": "halfwidth-handakuten",
+      "file": "clusters.txt",
+      "before": "[halfwidth-handakuten] ﾊﾟ|a",
+      "after": "[halfwidth-handakuten] ﾊﾟ|b"
+    },
+    { "id": "nfc", "file": "clusters.txt", "before": "[nfc] がぱé|a", "after": "[nfc] がぱé|b" },
+    {
+      "id": "nfd",
+      "file": "clusters.txt",
+      "before": "[nfd] がぱé|a",
+      "after": "[nfd] がぱé|b"
+    },
+    {
+      "id": "leading-mark",
+      "file": "clusters.txt",
+      "before": "́[leading-mark] a",
+      "after": "́[leading-mark] b"
+    },
+    {
+      "id": "supplementary-han",
+      "file": "clusters.txt",
+      "before": "[supplementary-han] 𠮷𠀋|a",
+      "after": "[supplementary-han] 𠮷𠀋|b"
+    },
+    {
+      "id": "emoji-modifier",
+      "file": "clusters.txt",
+      "before": "[emoji-modifier] 👍🏽|a",
+      "after": "[emoji-modifier] 👍🏽|b"
+    },
+    { "id": "flag", "file": "clusters.txt", "before": "[flag] 🇯🇵|a", "after": "[flag] 🇯🇵|b" },
+    { "id": "keycap", "file": "clusters.txt", "before": "[keycap] 1️⃣|a", "after": "[keycap] 1️⃣|b" },
+    {
+      "id": "text-variation",
+      "file": "clusters.txt",
+      "before": "[text-variation] ❤︎|a",
+      "after": "[text-variation] ❤︎|b"
+    },
+    {
+      "id": "emoji-variation",
+      "file": "clusters.txt",
+      "before": "[emoji-variation] ❤️|a",
+      "after": "[emoji-variation] ❤️|b"
+    },
+    { "id": "zwj", "file": "clusters.txt", "before": "[zwj] 👩‍👩‍👧|a", "after": "[zwj] 👩‍👩‍👧|b" },
+    {
+      "id": "ambiguous",
+      "file": "clusters.txt",
+      "before": "[ambiguous] ①…°α─|a",
+      "after": "[ambiguous] ①…°α─|b"
+    },
+    {
+      "id": "tab-after-wide",
+      "file": "clusters.txt",
+      "before": "[tab-after-wide] 漢\tx|a",
+      "after": "[tab-after-wide] 漢\tx|b"
+    },
+    {
+      "id": "tab-after-zwj",
+      "file": "clusters.txt",
+      "before": "[tab-after-zwj] 👩‍👩‍👧\tx|a",
+      "after": "[tab-after-zwj] 👩‍👩‍👧\tx|b"
+    },
+    {
+      "id": "tab-after-mark",
+      "file": "clusters.txt",
+      "before": "[tab-after-mark] é\tx|a",
+      "after": "[tab-after-mark] é\tx|b"
+    },
+    {
+      "id": "change-nfc-nfd",
+      "file": "clusters.txt",
+      "before": "[change-nfc-nfd] が|",
+      "after": "[change-nfc-nfd] が|"
+    },
+    {
+      "id": "change-modifier",
+      "file": "clusters.txt",
+      "before": "[change-modifier] 👍🏻|",
+      "after": "[change-modifier] 👍🏽|"
+    },
+    {
+      "id": "change-zwj",
+      "file": "clusters.txt",
+      "before": "[change-zwj] 👩‍👩‍👧|",
+      "after": "[change-zwj] 👩‍👩‍👦|"
+    },
+    {
+      "id": "change-flag",
+      "file": "clusters.txt",
+      "before": "[change-flag] 🇯🇵|",
+      "after": "[change-flag] 🇯🇲|"
+    },
+    {
+      "id": "ascii_code",
+      "file": "mixed.ts",
+      "before": "[ascii_code] = [\"x\"]; // y|a",
+      "after": "[ascii_code] = [\"x\"]; // y|b"
+    },
+    {
+      "id": "mixed_code",
+      "file": "mixed.ts",
+      "before": "[mixed_code] = [\"漢字🧪\"]; // 説明コメント|a",
+      "after": "[mixed_code] = [\"漢字🧪\"]; // 説明コメント|b"
+    },
+    {
+      "id": "mixed_template",
+      "file": "mixed.ts",
+      "before": "[mixed_template] = [変数, `한국어${x}`]; // が|a",
+      "after": "[mixed_template] = [変数, `한국어${x}`]; // が|b"
+    },
+    {
+      "id": "ascii-long",
+      "file": "long.txt",
+      "before": "[ascii-long] 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789|a",
+      "after": "[ascii-long] 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789|b"
+    },
+    {
+      "id": "long-han",
+      "file": "long.txt",
+      "before": "[long-han] 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢|a",
+      "after": "[long-han] 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢|b"
+    },
+    {
+      "id": "long-han-odd",
+      "file": "long.txt",
+      "before": "[long-han-odd] x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢|a",
+      "after": "[long-han-odd] x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢|b"
+    },
+    {
+      "id": "long-zwj",
+      "file": "long.txt",
+      "before": "[long-zwj] 👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧|a",
+      "after": "[long-zwj] 👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧|b"
+    },
+    {
+      "id": "long-nfd",
+      "file": "long.txt",
+      "before": "[long-nfd] がががががががががががががががががががががががががががががががががががががががががががががががががががががががががががが|a",
+      "after": "[long-nfd] がががががががががががががががががががががががががががががががががががががががががががががががががががががががががががが|b"
+    },
+    {
+      "id": "very-long",
+      "file": "long.txt",
+      "before": "[very-long] 漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab|a",
+      "after": "[very-long] 漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab漢字ab|b"
+    },
+    {
+      "id": "fit-32",
+      "file": "long.txt",
+      "before": "[fit-32] a漢漢漢漢漢漢漢漢漢漢漢",
+      "after": "[fit-32] b漢漢漢漢漢漢漢漢漢漢漢"
+    },
+    {
+      "id": "fit-33",
+      "file": "long.txt",
+      "before": "[fit-33] a|漢漢漢漢漢漢漢漢漢漢漢",
+      "after": "[fit-33] b|漢漢漢漢漢漢漢漢漢漢漢"
+    },
+    {
+      "id": "fit-34",
+      "file": "long.txt",
+      "before": "[fit-34] a|x漢漢漢漢漢漢漢漢漢漢漢",
+      "after": "[fit-34] b|x漢漢漢漢漢漢漢漢漢漢漢"
+    }
+  ],
+  "paths": [
+    { "kind": "modified", "from": "国際化/日本語.txt", "to": "国際化/日本語.txt" },
+    { "kind": "modified", "from": "国際化/が.txt", "to": "国際化/が.txt" },
+    { "kind": "renamed", "from": "国際化/旧名.txt", "to": "国際化/한국어-🧪.txt" },
+    { "kind": "copied", "from": "国際化/日本語.txt", "to": "国際化/複製👩‍👩‍👧.txt" },
+    { "kind": "added", "to": "絵文字/🇯🇵.txt" },
+    { "kind": "deleted", "from": "絵文字/ｶﾞ.txt" }
+  ]
+}

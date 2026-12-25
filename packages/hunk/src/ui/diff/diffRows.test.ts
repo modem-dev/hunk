@@ -1011,6 +1011,40 @@ describe("Pierre diff rows", () => {
     );
   });
 
+  test.each([
+    ["modifier", "old 👍🏻\t|x", "new 👍🏽\t|x", "old 👍🏻  |x", "new 👍🏽  |x"],
+    ["joined", "old 👩‍💻\t|x", "new 👩‍🔬\t|x", "old 👩‍💻  |x", "new 👩‍🔬  |x"],
+  ])(
+    "keeps an emoji whole when word diff starts at its changed %s scalar",
+    async (_name, before, after, left, right) => {
+      const file = createDiffFile();
+      file.path = "emoji.txt";
+      file.language = "text";
+      file.metadata = parseDiffFromFile(
+        { name: "emoji.txt", contents: `${before}\n` },
+        { name: "emoji.txt", contents: `${after}\n` },
+        { context: 3 },
+        true,
+      );
+      const highlighted = await loadHighlightedDiff(file);
+      const rows = buildSplitRows(file, highlighted, resolveTheme("github-dark-default", null), 4);
+      const row = rows.find((candidate) => candidate.type === "split-line");
+      if (row?.type !== "split-line") throw new Error("Expected a split row");
+
+      for (const [spans, text] of [
+        [row.left.spans, left],
+        [row.right.spans, right],
+      ] as const) {
+        // Tab stops and widths come from whole clusters, however the colors split the line.
+        expect(spans.length).toBeGreaterThan(1);
+        expect(spans.map((span) => span.text).join("")).toBe(text);
+        expect(spans.reduce((width, span) => width + measureTextWidth(span.text), 0)).toBe(
+          measureTextWidth(text),
+        );
+      }
+    },
+  );
+
   test("applies distinct custom palettes to expanded-source highlighting", async () => {
     const file = createDiffFile();
     const text = "// expanded comment\nexport const hiddenMarker = true;\n";

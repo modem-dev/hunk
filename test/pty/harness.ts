@@ -379,6 +379,18 @@ export function createPtyHarness() {
     return { dir, before, after };
   }
 
+  /** Pair halfwidth kana that carry sound marks with a plain line of the same shape. */
+  function createHalfwidthSoundMarkFilePair() {
+    const dir = makeTempDir("hunk-tuistory-sound-marks-");
+    const before = join(dir, "before.txt");
+    const after = join(dir, "after.txt");
+
+    writeText(before, "marks ｶﾞｷﾞﾊﾟ before\nplain before\n");
+    writeText(after, "marks ｶﾞｷﾞﾊﾟ after\nplain after\n");
+
+    return { dir, before, after };
+  }
+
   function createTabbedFilePair() {
     const dir = makeTempDir("hunk-tuistory-tabs-");
     const before = join(dir, "before.txt");
@@ -386,6 +398,18 @@ export function createPtyHarness() {
 
     writeText(before, "a\tbefore\n");
     writeText(after, "a\tafter\n");
+
+    return { dir, before, after };
+  }
+
+  /** Create two plain-text files, which only word diff can split into styled spans. */
+  function createTextFilePair(beforeText: string, afterText: string) {
+    const dir = makeTempDir("hunk-tuistory-text-");
+    const before = join(dir, "before.txt");
+    const after = join(dir, "after.txt");
+
+    writeText(before, beforeText);
+    writeText(after, afterText);
 
     return { dir, before, after };
   }
@@ -1486,10 +1510,12 @@ end
     createSidebarJumpRepoFixture,
     createSmallMultiLanguageRepoFixture,
     createTabbedFilePair,
+    createTextFilePair,
     createTwoFileRepoFixture,
     createUnicodePathRepoFixture,
     createWatchFilePair,
     createWideCharacterFilePair,
+    createHalfwidthSoundMarkFilePair,
     ensureKeyboardIsLive,
     launchHunk,
     launchHunkWithFileBackedStdin,

@@ -157,9 +157,10 @@ ReviewIntent + caller facts -> planReviewIntent -> ReviewAction[] -> reducer -> 
   - `test/review-conformance/` for the shared review model's golden fixtures and per-consumer conformance suites.
   - `test/session-broker-node/` for real Node listener/adapter conformance.
   - `test/session-broker-runtime/` for shared Bun/Node broker fixtures.
+  - `test/cjk-conformance/` for the CJK/Unicode corpus and Hunk's cell-grid conformance to it.
   - `test/smoke/` for opt-in terminal transcript smoke coverage.
   - `test/web/` for Playwright browser tests of the daemon-served review page.
-- `bun run test` does not include review conformance, PTY, TTY smoke, browser (`test/web/`), or
+- `bun run test` does not include review conformance, PTY, CJK conformance, TTY smoke, browser (`test/web/`), or
   real-Node adapter conformance under `test/session-broker-node/`. Run the dedicated command
   documented in `test/README.md` when changing those areas.
 - CI fails below 90% line coverage of `packages/*/src`, merged from the default and browser suites
