@@ -12,6 +12,8 @@ export type HelpEntrySpec = {
   description: string;
   /** Behavior only the terminal has (its menu bar); other surfaces leave the row out. */
   terminalOnly?: true;
+  /** The browser page's words, where the row's commands do less, or something else, there. */
+  pageDescription?: string;
 } & ({ keys: string } | { commandIds: readonly string[] });
 
 export interface HelpSectionSpec {
@@ -26,6 +28,7 @@ export const HELP_SECTIONS: readonly HelpSectionSpec[] = [
       {
         commandIds: ["hunk.review.stepUp", "hunk.review.stepDown"],
         description: "move through lines and notes",
+        pageDescription: "scroll line by line",
       },
       { commandIds: ["hunk.review.pageDown"], description: "page down" },
       { commandIds: ["hunk.review.pageUp"], description: "page up" },
@@ -89,6 +92,7 @@ export const HELP_SECTIONS: readonly HelpSectionSpec[] = [
           "hunk.view.toggleMenuBar",
         ],
         description: "lines / wrap / metadata / menu",
+        pageDescription: "line numbers / wrap",
       },
       { commandIds: ["hunk.review.editSelectedFile"], description: "open file in $EDITOR" },
     ],

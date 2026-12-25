@@ -39,13 +39,15 @@ export function isRenderableStoredReviewNote(entry: ReviewStoredNote) {
 }
 
 /**
- * Decide one stored note's resolution after a reload replaced the document.
+ * Decide the resolution of one stored note whose lines a reload could not follow.
  *
- * A note whose file came back with different content is marked stale, whether or not the
- * hunk it hangs from still exists; the mark labels the note for surfaces that show it and
- * never hides or moves it. A note whose file content is unchanged, or whose file is absent
- * from the new document, keeps its verdict, so a later reload that brings the file back
- * shows the note again, as the terminal always has. The anchor itself is never rewritten.
+ * The reducer first tries to move the note with its unchanged lines (`noteReanchoring.ts`);
+ * a note it moved stays active and never reaches this policy. Any other note whose file came
+ * back with different content is marked stale, whether or not the hunk it hangs from still
+ * exists; the mark labels the note for surfaces that show it and never hides or moves it. A
+ * stale note is not followed again: the line it sits on is no longer known to be its own. A
+ * note whose file content is unchanged, or whose file is absent from the new document, keeps
+ * its verdict, so a later reload that brings the file back shows the note again.
  */
 export function reconcileReviewNoteResolution(
   entry: ReviewStoredNote,
