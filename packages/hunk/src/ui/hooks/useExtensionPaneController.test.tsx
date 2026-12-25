@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act, StrictMode, useLayoutEffect, useState } from "react";
+import { holdTestFrameClock, TEST_FRAME_MS } from "../../../../../test/helpers/frame-clock";
 import type {
   ExtensionPaneAvailabilityContext,
   ExtensionPanePlacement,
@@ -472,13 +473,15 @@ describe("useExtensionPaneController", () => {
       change: () => void,
     ) => {
       harness.presented.length = 0;
-      await act(async () => change());
-      const slideEnd = performance.now() + PANE_SLIDE_DURATION_MS + 60;
-      while (performance.now() < slideEnd) {
-        await act(async () => {
-          await Bun.sleep(10);
-          await harness.setup.renderOnce();
-        });
+      const clock = holdTestFrameClock();
+      try {
+        await act(async () => change());
+        for (let slid = 0; slid < PANE_SLIDE_DURATION_MS + 60; slid += TEST_FRAME_MS) {
+          clock.advance();
+          await act(async () => harness.setup.renderOnce());
+        }
+      } finally {
+        clock.release();
       }
       return [...new Set(harness.presented.map(({ reviewWidth }) => reviewWidth))];
     };

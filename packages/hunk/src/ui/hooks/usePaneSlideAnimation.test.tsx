@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act, useState } from "react";
+import { holdTestFrameClock } from "../../../../../test/helpers/frame-clock";
 import type { ExtensionPane } from "../../extension-api/types";
 import { buildSessionPanes, planExtensionPanes } from "../lib/extensionPanes";
 import { usePaneSlideAnimation } from "./usePaneSlideAnimation";
@@ -68,6 +69,7 @@ async function renderSlide() {
 
   const setup = await testRender(<Slide />, { width: 40, height: 1 });
   await act(async () => setup.renderOnce());
+  const clock = holdTestFrameClock();
   return {
     presented,
     update: (next: { bodyWidth: number; open: boolean }) => act(async () => update(next)),
@@ -75,18 +77,18 @@ async function renderSlide() {
     askPanes: () => act(async () => askPanes({})),
     /** Draw frames until one presents the given review width at rest. */
     settleAt: async (reviewWidth: number) => {
-      const deadline = Date.now() + 2_000;
       const settled = () =>
         !presented.at(-1)?.animating && presented.at(-1)?.reviewWidth === reviewWidth;
-      while (!settled() && Date.now() < deadline) {
+      for (let frame = 0; !settled() && frame < 60; frame += 1) {
+        clock.advance();
         // One act per frame: React holds updates back until the act that made them ends.
-        await act(async () => {
-          await Bun.sleep(10);
-          await setup.renderOnce();
-        });
+        await act(async () => setup.renderOnce());
       }
     },
-    destroy: () => act(async () => setup.renderer.destroy()),
+    destroy: async () => {
+      clock.release();
+      await act(async () => setup.renderer.destroy());
+    },
   };
 }
 
