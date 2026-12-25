@@ -133,8 +133,8 @@ Review and shared commands:
 | `hunk.review.editActiveNote`                   | Edit active review note                        | `E`                          |
 | `hunk.review.editSelectedFile`                 | Open the selected file in your editor          | `e`                          |
 | `hunk.review.focusFilter`                      | Focus the file filter                          | _(none)_                     |
-| `hunk.review.halfPageDown`                     | Scroll down half a page                        | `d`, `ctrl+d`                |
-| `hunk.review.halfPageUp`                       | Scroll up half a page                          | `u`, `ctrl+u`                |
+| `hunk.review.halfPageDown`                     | Move down half a page                          | `d`, `ctrl+d`                |
+| `hunk.review.halfPageUp`                       | Move up half a page                            | `u`, `ctrl+u`                |
 | `hunk.review.jumpToBottom`                     | Jump to end                                    | `G`, `end`                   |
 | `hunk.review.jumpToTop`                        | Jump to start                                  | `g`, `home`                  |
 | `hunk.review.nextAnnotatedFile`                | Next annotated file                            | _(none)_                     |

@@ -3586,7 +3586,8 @@ describe("App interactions", () => {
       try {
         await flush(setup);
         await act(async () => {
-          await setup.mockInput.typeText("G");
+          // Page down past the end, which leaves the current line at the top of the last screen.
+          await setup.mockInput.typeText(" ".repeat(160));
         });
         await flush(setup);
         await act(async () => {
