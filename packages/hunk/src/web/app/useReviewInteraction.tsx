@@ -62,6 +62,20 @@ function composerLocation(composer: NoteComposer) {
   );
 }
 
+/** How soon after a tap the browser sends the mouse events it makes up for it. */
+const TAP_MOUSE_EVENTS_MS = 100;
+
+/**
+ * Keep the focus a tap's composer takes. A line is picked when the finger lifts; the browser then
+ * sends a made-up `mousedown` at the same spot, which would move focus from the new composer to
+ * the stream. A real mouse has pressed already by then, so nothing of its own is cancelled.
+ */
+function keepFocusAfterTap() {
+  const keep = (event: MouseEvent) => event.preventDefault();
+  window.addEventListener("mousedown", keep, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("mousedown", keep, true), TAP_MOUSE_EVENTS_MS);
+}
+
 /** The drawn stream, as far as placing composers needs it. */
 export interface ComposerStream {
   controller: RefObject<ReviewStreamController | null>;
@@ -158,6 +172,7 @@ export function useReviewInteraction(
       if (!view) return;
       const pick = reviewNoteRangeTarget(view.file, view.plan.gaps, side, start, end);
       if (!pick) return;
+      keepFocusAfterTap();
       showFileDiff?.(fileKey);
       openComposer({
         kind: "new",

@@ -169,6 +169,39 @@ body {
   background: var(--hunk-accent-muted);
 }
 
+/* In a narrow window an open pane covers the stream, one at a time, and leaves a strip of scrim to
+   tap (`panel/usePaneOverlay.ts` decides when). */
+.review-main[data-overlay] {
+  position: relative;
+}
+
+.review-main[data-overlay] > .pane-landmark > .sidebar,
+.review-main[data-overlay] > .pane-landmark > .side-panel {
+  position: absolute;
+  inset-block: 0;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100% - 48px);
+  outline: none;
+  box-shadow: 0 0 24px rgb(0 0 0 / 35%);
+}
+
+.review-main[data-overlay] > .pane-landmark > .sidebar {
+  left: 0;
+}
+
+.review-main[data-overlay] > .pane-landmark > .side-panel {
+  right: 0;
+}
+
+.pane-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgb(0 0 0 / 45%);
+}
+
 .file-tree {
   flex: 1;
   min-height: 0;
@@ -1171,6 +1204,13 @@ body {
 .file-copy-path[data-state="copied"],
 .file-copy-path[data-state="failed"] {
   opacity: 1;
+}
+
+/* Touch has no hover to reveal it. */
+@media (hover: none) {
+  .file-copy-path {
+    opacity: 1;
+  }
 }
 
 .file-copy-path[data-state="copied"],

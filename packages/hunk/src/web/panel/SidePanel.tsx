@@ -8,7 +8,8 @@
  * `./panelPreferences.ts`). Tabs follow the ARIA tabs pattern: arrow keys move between them,
  * and the tool's region is a labelled tab panel. The resizer follows the window-splitter
  * pattern: focusable, with its width bounds, moved by the arrow keys, Home, and End as well as
- * by dragging; a drag the browser cancels ends like one released.
+ * by dragging; a drag the browser cancels ends like one released. In a narrow window the panel
+ * covers the stream (`./usePaneOverlay.ts`) and has no resizer.
  */
 import { ReturnFocusOnUnmount, SIDE_PANEL_TOGGLE_ID } from "../app/focusReturn";
 import { Icon } from "../icons/Icon";
@@ -38,6 +39,8 @@ export interface SidePanelProps {
   onWidth: (width: number, commit: boolean) => void;
   onClose: () => void;
   closeHint?: string;
+  /** Covers the stream in a narrow window, at a width of its own, instead of docking beside it. */
+  overlaid?: boolean;
 }
 
 /** The docked side panel. */
@@ -100,22 +103,34 @@ export function SidePanel(props: SidePanelProps) {
 
   return (
     <aside className="pane-landmark" aria-label="Review tools">
-      <ReturnFocusOnUnmount within=".side-panel, .side-panel-resizer" toId={SIDE_PANEL_TOGGLE_ID} />
+      {props.overlaid ? null : (
+        <ReturnFocusOnUnmount
+          within=".side-panel, .side-panel-resizer"
+          toId={SIDE_PANEL_TOGGLE_ID}
+        />
+      )}
+      {props.overlaid ? null : (
+        <div
+          className="side-panel-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize side panel"
+          aria-valuenow={props.width}
+          aria-valuemin={SIDE_PANEL_MIN_WIDTH}
+          aria-valuemax={SIDE_PANEL_MAX_WIDTH}
+          aria-controls="side-panel"
+          tabIndex={0}
+          data-testid="side-panel-resizer"
+          onPointerDown={startResize}
+          onKeyDown={onResizeKeyDown}
+        />
+      )}
       <div
-        className="side-panel-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize side panel"
-        aria-valuenow={props.width}
-        aria-valuemin={SIDE_PANEL_MIN_WIDTH}
-        aria-valuemax={SIDE_PANEL_MAX_WIDTH}
-        aria-controls="side-panel"
-        tabIndex={0}
-        data-testid="side-panel-resizer"
-        onPointerDown={startResize}
-        onKeyDown={onResizeKeyDown}
-      />
-      <div id="side-panel" className="side-panel" data-testid="side-panel">
+        id="side-panel"
+        className="side-panel"
+        data-testid="side-panel"
+        {...(props.overlaid ? { tabIndex: -1 } : {})}
+      >
         <h2 className="visually-hidden">Review tools</h2>
         <div className="side-panel-header">
           <div
