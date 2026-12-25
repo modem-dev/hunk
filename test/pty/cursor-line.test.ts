@@ -546,7 +546,7 @@ describe("PTY current line", () => {
       return { name, row: rows.findIndex((line) => line.includes(`const ${name} =`)), rows };
     };
     /** Press one key and read the current line after the view settles. */
-    const press = async (key: "g" | "u" | "d" | "G") => {
+    const press = async (key: "g" | "u" | "d" | "G" | "j" | "k") => {
       await session.press(key === "G" ? ["shift", "g"] : key);
       // Let the marker follow the view too, which is what used to drag it to the edge.
       await session.waitIdle({ timeout: 400 });
@@ -583,6 +583,13 @@ describe("PTY current line", () => {
       // Already at the end: neither key moves anything, and `u` still goes up by half a page.
       expect(await press("d")).toEqual(bottom);
       expect(await press("G")).toEqual(bottom);
+      expect((await press("u")).name).toBe(`omega${60 - steps[0]!}`);
+
+      // A jump cut short by the end is undone only while no other key has moved the line.
+      await press("j");
+      expect((await press("d")).name).toBe("omega60");
+      await press("k");
+      await press("j");
       expect((await press("u")).name).toBe(`omega${60 - steps[0]!}`);
 
       // The view already shows the end here, so only the line has to move.

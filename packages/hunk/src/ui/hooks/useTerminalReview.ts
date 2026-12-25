@@ -682,6 +682,11 @@ export function useTerminalReview({
     store.dispatch({ type: "selection/select", fileKey: first.fileKey, hunkIndex });
   }, [presentationScope, projectedNavigationFiles, store]);
 
+  // Lines left by consecutive row jumps, so reversing direction returns to each of them exactly
+  // even where notes, wrapping, or the end of the stream made the steps uneven. Moving the line any other
+  // way ends the trail.
+  const rowJumpTrailRef = useRef<{ from: LineCursor; rows: number }[]>([]);
+
   /**
    * Keep the current line on a row the review stream still renders.
    *
@@ -689,6 +694,7 @@ export function useTerminalReview({
    * first keypress.
    */
   const applyLineCursor = useCallback((next: LineCursor | null) => {
+    if (next !== lineCursorRef.current) rowJumpTrailRef.current = [];
     lineCursorRef.current = next;
     setLineCursor(next);
   }, []);
@@ -887,10 +893,6 @@ export function useTerminalReview({
     [currentReviewVerticalStop, focusReviewNoteStop, revealLineCursor],
   );
 
-  // Lines left by consecutive row jumps, so reversing direction returns to each of them exactly
-  // even where notes, wrapping, or the end of the stream made the steps uneven.
-  const rowJumpTrailRef = useRef<{ at: LineCursor; from: LineCursor; rows: number }[]>([]);
-
   /** Jump a number of rendered rows, reporting false when the caller should scroll instead. */
   const moveLineCursorByRows = useCallback(
     (rows: number, findLine: LineByRowsLookup) => {
@@ -899,18 +901,18 @@ export function useTerminalReview({
 
       const trail = rowJumpTrailRef.current;
       const last = trail.at(-1);
-      // Any other movement ends the trail.
-      if (last && last.at !== lineCursorRef.current) trail.length = 0;
-      else if (last?.rows === -rows && hasLineCursor(lineCursorsRef.current, last.from)) {
-        trail.pop();
+      if (last?.rows === -rows && hasLineCursor(lineCursorsRef.current, last.from)) {
         revealLineCursor(last.from);
+        rowJumpTrailRef.current = trail.slice(0, -1);
         return true;
       }
 
       const next = findLine(from, rows);
       if (!next) return false;
-      if (from.kind === "line") trail.push({ at: next, from: from.cursor, rows });
       revealLineCursor(next);
+      if (from.kind === "line") {
+        rowJumpTrailRef.current = [...trail, { from: from.cursor, rows }];
+      }
       return true;
     },
     [currentReviewVerticalStop, revealLineCursor],

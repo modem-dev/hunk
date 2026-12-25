@@ -420,6 +420,8 @@ describe("findLineCursorByRows", () => {
     expect(jump(lines, 0, 5)).toBe(3);
     expect(jump(lines, 5, 5)).toBe(4);
     expect(jump(lines, 13, -5)).toBe(3);
+    // The wrapped line starts exactly four rows up, although it ends below that row.
+    expect(jump(lines, 5, -4)).toBe(2);
   });
 
   test("stops at the ends and reports when no line lies further that way", () => {

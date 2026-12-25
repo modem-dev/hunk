@@ -278,6 +278,27 @@ function firstCursorFrom(
   return cursors.last();
 }
 
+/** Find the last cursor that starts above `edge` and whose rows do not reach past it. */
+function lastCursorBefore(
+  cursors: LineCursorList,
+  boundsOf: LineCursorBoundsLookup,
+  sectionBoundsOf: FileSectionBoundsLookup,
+  edge: number,
+  reachesPast: (bounds: VerticalBounds) => boolean,
+) {
+  const { fileIds } = cursors;
+  // Sections that start below the edge cannot hold it, so their rows are never measured.
+  let fileIndex = firstIndexWhere(fileIds, sectionBoundsOf, (bounds) => bounds.top >= edge) - 1;
+
+  for (; fileIndex >= 0; fileIndex -= 1) {
+    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
+    const index = firstIndexWhere(fileCursors, boundsOf, reachesPast);
+    if (index > 0) return fileCursors[index - 1];
+  }
+
+  return cursors.first();
+}
+
 /** Find the last cursor whose row ends at or above the viewport's bottom edge. */
 function lastCursorWithin(
   cursors: LineCursorList,
@@ -285,22 +306,13 @@ function lastCursorWithin(
   sectionBoundsOf: FileSectionBoundsLookup,
   viewportBottom: number,
 ) {
-  const { fileIds } = cursors;
-  // Sections that start below the edge cannot hold it, so their rows are never measured.
-  let fileIndex =
-    firstIndexWhere(fileIds, sectionBoundsOf, (bounds) => bounds.top >= viewportBottom) - 1;
-
-  for (; fileIndex >= 0; fileIndex -= 1) {
-    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
-    const index = firstIndexWhere(
-      fileCursors,
-      boundsOf,
-      (bounds) => bounds.top + bounds.height > viewportBottom,
-    );
-    if (index > 0) return fileCursors[index - 1];
-  }
-
-  return cursors.first();
+  return lastCursorBefore(
+    cursors,
+    boundsOf,
+    sectionBoundsOf,
+    viewportBottom,
+    (bounds) => bounds.top + bounds.height > viewportBottom,
+  );
 }
 
 /**
@@ -330,7 +342,14 @@ export function findLineCursorByRows({
   const cursor =
     rows > 0
       ? firstCursorFrom(cursors, boundsOf, sectionBoundsOf, targetTop)
-      : lastCursorWithin(cursors, boundsOf, sectionBoundsOf, targetTop + 1);
+      : // Where a line starts decides how far away it is, however many rows it wraps over.
+        lastCursorBefore(
+          cursors,
+          boundsOf,
+          sectionBoundsOf,
+          targetTop + 1,
+          (bounds) => bounds.top > targetTop,
+        );
   const bounds = cursor && boundsOf(cursor);
   if (!bounds) return null;
 
