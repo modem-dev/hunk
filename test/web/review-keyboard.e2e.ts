@@ -341,7 +341,7 @@ test("toggles the selected hunk's gap and collapses it in place", async ({ page 
   await expect(collapse).toHaveText("Hide 9 unchanged lines", { timeout: 15_000 });
   await collapse.click();
   await expect(collapse).toHaveCount(0);
-  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toHaveText(
+  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toContainText(
     "9 unchanged lines",
   );
 

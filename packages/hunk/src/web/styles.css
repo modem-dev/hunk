@@ -1048,6 +1048,16 @@ body {
   margin-right: 6px;
 }
 
+/* The function or section the next hunk is in. It gives way first when the row runs short. */
+.gap-context {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 14px;
+  overflow: hidden;
+  font-family: var(--code-font);
+  text-overflow: ellipsis;
+}
+
 /* The additions column's half of a split-view gap row: the same band with no words, so the two
    halves read as one row. It toggles the gap like the half that carries the count. */
 .gap-separator-fill {
