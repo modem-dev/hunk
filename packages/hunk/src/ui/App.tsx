@@ -665,6 +665,8 @@ export function App({
     endPaneResize,
     filesPaneVisible,
     onCurrentLinePaintChange,
+    paneAvailabilityAnswers,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     reportPaneRenderFailure,
@@ -697,6 +699,7 @@ export function App({
     bodyHeight,
     bodyWidth,
     enabled: bootstrap.input.options.animations !== false,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     resizing: resizingPaneKey !== null,
@@ -1725,6 +1728,8 @@ export function App({
       >
         <ExtensionPaneHost
           accepted={acceptedPanes.has(pane.registered)}
+          availabilityAnswers={paneAvailabilityAnswers}
+          availabilityRound={paneAvailabilityRound}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}

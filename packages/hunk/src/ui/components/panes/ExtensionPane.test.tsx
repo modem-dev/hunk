@@ -11,6 +11,7 @@ import type {
 } from "../../../extension-api/types";
 import { toReadOnlyFileViews } from "../../../extensions/events";
 import type { RegisteredPane } from "../../../extensions/types";
+import { createPaneAvailabilityAnswers } from "../../lib/paneAvailabilityAnswers";
 import { resolveTheme } from "../../themes";
 import { ExtensionPaneHost } from "./ExtensionPane";
 
@@ -157,6 +158,66 @@ describe("ExtensionPaneHost availability", () => {
       expect(seen.at(-1)).toBe("beta@20");
     });
   });
+
+  test("shows new facts once the pane accepts them, without its parent rendering again", async () => {
+    const files = createTestFiles();
+    const fileViews = toReadOnlyFileViews(files);
+    const answers = createPaneAvailabilityAnswers();
+    const rounds = [{}, {}, {}];
+    const seen: string[] = [];
+    let parentRenders = 0;
+    let setFrame!: (frame: { round: number; selectedFileId: string }) => void;
+    const registered = registeredView((props) => {
+      seen.push(String(props.selectedFileId));
+      return <text content={`pane ${props.selectedFileId}`} />;
+    });
+    registered.pane.available = () => true;
+    answers.publish(rounds[0]!, new Set([registered]));
+
+    function Harness() {
+      const [frame, updateFrame] = useState({ round: 0, selectedFileId: "alpha" });
+      setFrame = updateFrame;
+      parentRenders += 1;
+      return (
+        <ExtensionPaneHost
+          availabilityAnswers={answers}
+          availabilityRound={rounds[frame.round]}
+          registered={registered}
+          files={files}
+          fileViews={fileViews}
+          selectedFileId={frame.selectedFileId}
+          selectedHunkIndex={0}
+          theme={resolveTheme("github-dark-default", null)}
+          width={30}
+          height={10}
+          placement="left"
+          currentLine={null}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={() => {}}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />
+      );
+    }
+
+    await withPane(<Harness />, async () => {
+      expect(seen).toEqual(["alpha"]);
+
+      await act(async () => setFrame({ round: 1, selectedFileId: "beta" }));
+      expect(seen).toEqual(["alpha"]);
+
+      const rendersBeforeAnswer = parentRenders;
+      await act(async () => answers.publish(rounds[1]!, new Set([registered])));
+      expect(seen).toEqual(["alpha", "beta"]);
+      expect(parentRenders).toBe(rendersBeforeAnswer);
+
+      // Turned down: the pane keeps the last file it accepted until the host retires it.
+      await act(async () => setFrame({ round: 2, selectedFileId: "alpha" }));
+      await act(async () => answers.publish(rounds[2]!, new Set()));
+      expect(seen).toEqual(["alpha", "beta"]);
+    });
+  });
 });
 
 describe("ExtensionPaneHost actions", () => {
@@ -219,6 +280,52 @@ describe("ExtensionPaneHost actions", () => {
       expect(renders).toBe(2);
       await act(async () => setPresentation(presentationB));
       expect(renders).toBe(3);
+    });
+  });
+
+  test("calls the host's latest callbacks from a pane that had nothing to redraw", async () => {
+    const files = createTestFiles();
+    const fileViews = toReadOnlyFileViews(files);
+    const selected: string[] = [];
+    let views = 0;
+    let actions!: ExtensionPaneProps["actions"];
+    let setHostRender!: (render: string) => void;
+    const registered = registeredView((props) => {
+      views += 1;
+      actions = props.actions;
+      return <text content="pane" />;
+    });
+    const theme = resolveTheme("github-dark-default", null);
+
+    function Harness() {
+      const [hostRender, updateHostRender] = useState("first");
+      setHostRender = updateHostRender;
+      return (
+        <ExtensionPaneHost
+          registered={registered}
+          files={files}
+          fileViews={fileViews}
+          selectedFileId="alpha"
+          selectedHunkIndex={0}
+          theme={theme}
+          width={30}
+          height={10}
+          placement="left"
+          currentLine={null}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={(fileId) => selected.push(`${hostRender} ${fileId}`)}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />
+      );
+    }
+
+    await withPane(<Harness />, async () => {
+      await act(async () => setHostRender("second"));
+      expect(views).toBe(1);
+      actions.selectFile("beta");
+      expect(selected).toEqual(["second beta"]);
     });
   });
 

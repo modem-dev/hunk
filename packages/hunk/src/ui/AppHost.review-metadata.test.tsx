@@ -189,6 +189,17 @@ describe("review metadata reloads", () => {
         () => setup.captureCharFrame().split("\n")[4]?.includes("━") === true,
         "the fixed pane separator to activate",
       );
+
+      // Showing the sidebar asks the pane again whether it is available. It accepts, so it stays
+      // the active one.
+      await act(async () => setup.mockInput.pressKey("s"));
+      await flushUntil(
+        setup,
+        () => setup.captureCharFrame().includes("M example.txt"),
+        "the sidebar to open",
+      );
+      expect(setup.captureCharFrame()).toContain("OPEN · #123 · Metadata pane");
+      expect(setup.captureCharFrame().split("\n")[4]).toContain("━");
     } finally {
       await act(async () => setup.renderer.destroy());
       rmSync(fixture.directory, { recursive: true, force: true });

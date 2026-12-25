@@ -7,7 +7,8 @@
  */
 
 import type { BoxRenderable, CliRenderer, Renderable } from "@opentui/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useDistinctState } from "./useDistinctState";
 
 /** Resolve a focused renderable to its containing workspace surface, when it has one. */
 export function paneKeyFromFocusedRenderable(
@@ -33,7 +34,7 @@ export function useActivePaneController({
   renderer: CliRenderer;
   visiblePaneKeys: readonly string[];
 }) {
-  const [activePaneKey, setActivePaneKey] = useState<string | null>(null);
+  const [activePaneKey, setActivePaneKey] = useDistinctState<string | null>(null);
   const surfaceRootsRef = useRef(new Map<Renderable, string | null>());
   const paneRootsRef = useRef(new Map<string, BoxRenderable>());
   const paneRootCallbacksRef = useRef(
