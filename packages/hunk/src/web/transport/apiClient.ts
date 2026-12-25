@@ -12,6 +12,7 @@
  * superseding loads belong to the mirror (`../mirror/clientReviewMirror.ts`).
  */
 import {
+  isMaterializedReviewResource,
   REVIEW_RESOURCE_CHUNK_BYTES,
   REVIEW_RESOURCE_LOAD_CONCURRENCY,
   reviewResourceCeiling,
@@ -422,14 +423,15 @@ export class ReviewApiClient {
     // The HTTP surface carries no digest for an unmeasured resource, so the bytes' own
     // digest stands in and only the window rules are checked (see `readResource`). Those
     // same bytes then verify against it by construction, so they are hashed once.
-    const ownDigest =
-      descriptor.digest === undefined ? await this.digest(concatenate(windows, total)) : undefined;
-    const contentDigest = descriptor.digest ?? ownDigest!;
+    const measured = isMaterializedReviewResource(descriptor);
+    const contentDigest = measured
+      ? descriptor.digest
+      : await this.digest(concatenate(windows, total));
     const assembler = new ReviewChunkAssembler({
       resourceId: descriptor.id,
       generation: descriptor.generation,
       maxBytes: reviewResourceCeiling(descriptor.kind),
-      ...(descriptor.byteLength !== undefined && descriptor.digest !== undefined
+      ...(measured
         ? { expected: { byteLength: descriptor.byteLength, digest: descriptor.digest } }
         : {}),
     });
@@ -457,9 +459,7 @@ export class ReviewApiClient {
       offset += bytes.byteLength;
     }
 
-    const result = await assembler.finishAsync(
-      ownDigest === undefined ? this.digest : async () => ownDigest,
-    );
+    const result = await assembler.finishAsync(measured ? this.digest : async () => contentDigest);
     if (!result.ok) {
       throw new ReviewApiError(result.code, result.message);
     }
