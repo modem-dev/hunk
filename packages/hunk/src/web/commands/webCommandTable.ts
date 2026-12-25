@@ -69,6 +69,9 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.review.copySelection": terminalOnly("The browser copies a native selection itself."),
   // A native selection of the drawn rows carries no `+`/`-` signs, so the page copies the patch.
   "hunk.review.copySelectedHunk": IMPLEMENTED,
+  "hunk.review.copyReviewerNotes": terminalOnly(
+    "Copies through OSC 52; the review bar's Copy notes for agent button copies the page's notes.",
+  ),
   "hunk.review.clearSelection": terminalOnly("A native selection clears by clicking elsewhere."),
   "hunk.review.startNote": IMPLEMENTED,
   "hunk.review.editActiveNote": IMPLEMENTED,

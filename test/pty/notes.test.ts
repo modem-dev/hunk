@@ -50,6 +50,28 @@ describe("PTY notes", () => {
     }
   });
 
+  test("the File menu copies the reviewer's saved notes", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const session = await harness.launchHunk({ args: ["diff"], cwd: fixture.dir });
+    try {
+      await session.waitForText(/new content/);
+      await harness.pressAndWaitForText(session, "f10", /Copy all your notes/);
+      await session.click(/Copy all your notes/);
+      await session.waitForText(/You have no saved notes to copy/);
+
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Explain this");
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/);
+      await harness.pressAndWaitForText(session, "f10", /Copy all your notes/);
+      await session.click(/Copy all your notes/);
+      await session.waitForText(/Copied your notes to clipboard/);
+    } finally {
+      session.close();
+    }
+  });
+
   test("a watch reload already in flight waits for a newly opened draft", async () => {
     const fixture = harness.createGitRepoFixture([
       { path: "note.txt", before: "old content\n", after: "new content\n" },

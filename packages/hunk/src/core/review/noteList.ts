@@ -46,7 +46,9 @@ export interface ReviewNoteListFile {
 }
 
 /** Classify one note's author for filtering: an agent, the reviewer, or a browser tab. */
-export function reviewNoteListOrigin(note: ReviewNote): ReviewNoteListOrigin {
+export function reviewNoteListOrigin(
+  note: Pick<ReviewNote, "source" | "originalSource">,
+): ReviewNoteListOrigin {
   if (note.source !== "user") return "agent";
   return note.originalSource === "browser" ? "browser" : "reviewer";
 }
@@ -146,4 +148,25 @@ export function selectReviewNoteList(
     }
   }
   return result;
+}
+
+/**
+ * List every thread the reviewer at this terminal took part in: their own notes with all
+ * replies, and other threads they answered.
+ *
+ * This is what "all your notes" means when notes leave the review, so it ignores view state:
+ * a file filter or hidden agent notes never drop a comment. Threads only agents or browser
+ * visitors wrote are left out: anyone holding the review link may have written a browser note,
+ * so it does not count as the reviewer's. Notes on files a reload removed are not listed until
+ * the file returns.
+ */
+export function selectReviewerNoteThreads(state: NoteListState): ReviewNoteListFile[] {
+  return selectReviewNoteList({ ...state, filter: "", showAgentNotes: true })
+    .map((file) => ({
+      ...file,
+      threads: file.threads.filter((thread) =>
+        [thread.root, ...thread.replies].some((entry) => entry.origin === "reviewer"),
+      ),
+    }))
+    .filter((file) => file.threads.length > 0);
 }
