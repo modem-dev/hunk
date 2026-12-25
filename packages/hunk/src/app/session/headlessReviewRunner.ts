@@ -462,6 +462,7 @@ export async function runHeadlessReview(
       openReview: ({ open }) =>
         openSessionReview(hostClient.getRegistration().sessionId, {
           open,
+          offersReviewResources: hostClient.offersReviewResources(),
           env: deps.env,
           openUrl: deps.openUrl,
         }),

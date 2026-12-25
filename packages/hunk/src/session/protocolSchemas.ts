@@ -378,6 +378,14 @@ const listedSessionSchema = z.strictObject({
   files: z.array(fileSummarySchema),
   snapshot: snapshotSchema,
 });
+const refusedSessionSchema = z.strictObject({
+  sessionId: z.string(),
+  pid: positive,
+  title: z.string(),
+  cwd: z.string(),
+  repoRoot: z.string().optional(),
+  reason: z.string(),
+});
 const selectedContextSchema = z.strictObject({
   sessionId: z.string(),
   title: z.string(),
@@ -485,7 +493,10 @@ export const hunkCommandResultSchemas = {
 } as const;
 
 const daemonResponseSchemas = {
-  list: z.strictObject({ sessions: z.array(listedSessionSchema) }),
+  list: z.strictObject({
+    sessions: z.array(listedSessionSchema),
+    refused: z.array(refusedSessionSchema).optional(),
+  }),
   get: z.strictObject({ session: listedSessionSchema }),
   context: z.strictObject({ context: selectedContextSchema }),
   review: z.strictObject({ review: reviewSchema }),

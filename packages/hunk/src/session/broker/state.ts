@@ -34,6 +34,7 @@ import type {
   HunkSessionServerMessage,
   HunkSessionState,
   ListedSession,
+  RefusedSession,
   SelectedSessionContext,
   SessionLiveCommentSummary,
   SessionReview,
@@ -42,6 +43,7 @@ import type {
 import { SESSION_ACTION_DISPATCH_TIMEOUT_MS } from "../actionTimeouts";
 import { hunkSessionProtocolParsers } from "./protocolParsers";
 import { parseSessionRegistration, parseSessionSnapshot } from "./wire";
+import { describeRegistrationRefusal, RegistrationRefusals } from "./registrationRefusals";
 import { reportSessionWireRejection } from "./wireDiagnostics";
 import {
   ReviewMirror,
@@ -76,11 +78,16 @@ import {
   type ReviewResourceReadResult,
 } from "../reviewProtocol";
 import {
+  DEFAULT_SESSION_BROKER_LIMITS,
   SessionBrokerState,
+  utf8ByteLength,
   type SessionBrokerViewAdapter,
   type SessionTargetInput,
 } from "@hunk/session-broker-core";
-import { reviewResourceUnavailableMessage } from "../agent/errors";
+import {
+  REVIEW_PATCHES_TOO_LARGE_MESSAGE,
+  reviewResourceUnavailableMessage,
+} from "../agent/errors";
 import {
   MAX_REVIEW_SHARED_STATE_BYTES,
   parseReviewSharedState,
@@ -233,6 +240,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
   SessionLiveCommentSummary
 > {
   private readonly mirror = new ReviewMirror();
+  private readonly refusals = new RegistrationRefusals();
   private readonly resources: ReviewResourceCache;
   /**
    * One load per resource; concurrent callers await the same assembly. A load is abandoned
@@ -286,21 +294,32 @@ export class HunkSessionBrokerState extends SessionBrokerState<
         reportSessionWireRejection("snapshot", snapshotInput);
       }
     }
+    if (registered === "invalid" || registered === "capacity-exceeded") {
+      this.refusals.record(
+        registrationInput,
+        describeRegistrationRefusal(registrationInput, snapshotInput, registered),
+      );
+    }
     if (registered !== "registered") {
       return registered;
     }
 
     const sessionId = (registrationInput as { sessionId?: unknown })?.sessionId;
     if (typeof sessionId === "string") {
+      this.refusals.forget(registrationInput);
       const digest = readRegistrationReviewCapabilityDigest(registrationInput);
       if (digest) {
         this.capabilityDigests.set(sessionId, digest);
       } else {
         this.capabilityDigests.delete(sessionId);
       }
+      const catalog = readRegistrationReviewCatalog(registrationInput);
+      // The session dropped a catalog that no longer fits its budget, so the mirror's copy of it,
+      // which that budget does not charge, goes too.
+      if (!catalog) this.forgetPublication(sessionId);
       this.observePublication(
         sessionId,
-        readRegistrationReviewCatalog(registrationInput),
+        catalog,
         readSnapshotReviewPublication(snapshotInput),
         readSnapshotSharedStateRevision(snapshotInput),
       );
@@ -312,6 +331,11 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     const result = super.updateSnapshot(socket, sessionId, snapshotInput);
     if (result === "invalid") {
       reportSessionWireRejection("snapshot", snapshotInput, undefined, sessionId);
+    }
+    if (result === "invalid" || result === "capacity-exceeded") {
+      // The socket is about to close, and the window will not register this review again.
+      const session = this.listSessions().find((candidate) => candidate.sessionId === sessionId);
+      this.refusals.record(session && { ...session, info: { title: session.title } });
     }
     if (result === "updated") {
       // A snapshot carries no catalog, so only a further revision of the generation
@@ -351,10 +375,16 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     this.recentRefreshes.clear();
     this.refreshes.clear();
     this.capabilityDigests.clear();
+    this.refusals.clear();
     for (const sessionId of watched) {
       this.notifyPublicationWatchers({ kind: "retired", sessionId });
     }
     this.publicationWatchers.clear();
+  }
+
+  /** Open windows the daemon refused to register, with the reason for each. */
+  listRefusedSessions(): RefusedSession[] {
+    return this.refusals.list();
   }
 
   /** What the daemon believes one session is currently publishing. */
@@ -408,14 +438,32 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     options: { includePatch?: boolean; includeNotes?: boolean } = {},
   ): Promise<SessionReview> {
     const review = this.getSessionReview(selector, options);
-    const publication = options.includePatch ? this.mirror.get(review.sessionId) : undefined;
-    if (!publication) {
+    const pending = options.includePatch
+      ? review.files.filter((file) => file.patch === undefined)
+      : [];
+    if (pending.length === 0) {
       return review;
     }
+    const publication = this.mirror.get(review.sessionId);
+    if (!publication) {
+      throw new Error(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
+    }
 
-    const pending = review.files.filter((file) => file.patch === undefined);
-    const loaded = await inBoundedParallel(pending, REVIEW_RESOURCE_LOAD_CONCURRENCY, (file) =>
-      this.loadFilePatch(review.sessionId, publication, file),
+    // One response carries every patch, so stop reading as soon as they cannot fit in it rather
+    // than assembling the whole review only to refuse it. The selected file is sent twice.
+    let patchBytes = 0;
+    const loaded = await inBoundedParallel(
+      pending,
+      REVIEW_RESOURCE_LOAD_CONCURRENCY,
+      async (file) => {
+        const patch = await this.loadFilePatch(review.sessionId, publication, file);
+        const copies = file.id === review.selectedFile?.id ? 2 : 1;
+        patchBytes += copies * utf8ByteLength(JSON.stringify(patch));
+        if (patchBytes > DEFAULT_SESSION_BROKER_LIMITS.maxHttpResponseBytes) {
+          throw new Error(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
+        }
+        return patch;
+      },
     );
     const patchByFileId = new Map(pending.map((file, index) => [file.id, loaded[index]!]));
     const files = review.files.map((file) =>
@@ -679,12 +727,17 @@ export class HunkSessionBrokerState extends SessionBrokerState<
       if (!live.has(sessionId)) this.sharedStates.delete(sessionId);
     }
     for (const sessionId of this.mirror.sessionIds()) {
-      if (!live.has(sessionId)) {
-        this.mirror.forget(sessionId);
-        this.resources.evictSession(sessionId);
-        this.notifyPublicationWatchers({ kind: "retired", sessionId });
-      }
+      if (!live.has(sessionId)) this.forgetPublication(sessionId);
     }
+  }
+
+  /** Stop serving one session's review and tell its watchers. */
+  private forgetPublication(sessionId: string) {
+    if (!this.mirror.get(sessionId)) return;
+    this.mirror.forget(sessionId);
+    this.resources.evictSession(sessionId);
+    this.sharedStates.delete(sessionId);
+    this.notifyPublicationWatchers({ kind: "retired", sessionId });
   }
 
   /** Tell every watcher what one session's review just did, isolating their failures. */

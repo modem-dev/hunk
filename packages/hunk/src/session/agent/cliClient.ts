@@ -28,6 +28,7 @@ import type {
   ClearedCommentsResult,
   ClearedHighlightsResult,
   OpenedReviewResult,
+  RefusedSession,
   ListedSession,
   NavigatedSelectionResult,
   ReloadedSessionResult,
@@ -55,7 +56,7 @@ import { describeSessionSelector } from "@hunk/session-broker-core";
 
 export interface HunkSessionCliClient {
   getCapabilities(): Promise<SessionDaemonCapabilities | null>;
-  listSessions(): Promise<ListedSession[]>;
+  listSessions(): Promise<SessionDaemonResponses["list"]>;
   getSession(selector: SessionSelectorInput): Promise<ListedSession>;
   getSelectedContext(selector: SessionSelectorInput): Promise<SelectedSessionContext>;
   getSessionReview(input: SessionReviewCommandInput): Promise<SessionReview>;
@@ -169,7 +170,7 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
   }
 
   async listSessions() {
-    return (await this.request({ action: "list" })).sessions;
+    return this.request({ action: "list" });
   }
 
   async getSession(selector: SessionSelectorInput) {
@@ -389,28 +390,41 @@ function formatTerminalLines(
   ];
 }
 
-export function formatListOutput(sessions: ListedSession[]) {
-  if (sessions.length === 0) {
+/** Render one live session's identity, location, and review totals. */
+function formatListedSession(session: ListedSession) {
+  return [
+    `${session.sessionId}  ${formatSessionPath(session.title)}`,
+    `  path: ${formatSessionPath(session.cwd)}`,
+    `  repo: ${session.repoRoot ? formatSessionPath(session.repoRoot) : "-"}`,
+    ...formatTerminalLines(session.terminal, {
+      headerLabel: "  terminal",
+      locationLabel: "  location",
+    }),
+    `  focus: ${formatSelectedSummary(session)}`,
+    `  files: ${session.fileCount}`,
+    `  comments: ${session.snapshot.state.liveCommentCount}`,
+  ].join("\n");
+}
+
+/** Render one window the daemon refused, with the reason it is not controllable. */
+function formatRefusedSession(refused: RefusedSession) {
+  return [
+    `Not registered: ${formatSessionPath(refused.title)} (pid ${refused.pid})`,
+    `  path: ${formatSessionPath(refused.cwd)}`,
+    `  repo: ${refused.repoRoot ? formatSessionPath(refused.repoRoot) : "-"}`,
+    `  reason: ${formatSessionPath(refused.reason)}`,
+  ].join("\n");
+}
+
+/** Render the live sessions, then any open window the daemon could not register. */
+export function formatListOutput(sessions: ListedSession[], refused: RefusedSession[] = []) {
+  if (sessions.length === 0 && refused.length === 0) {
     return "No active Hunk sessions.\n";
   }
 
-  return `${sessions
-    .map((session) => {
-      const terminal = session.terminal;
-      return [
-        `${session.sessionId}  ${formatSessionPath(session.title)}`,
-        `  path: ${formatSessionPath(session.cwd)}`,
-        `  repo: ${session.repoRoot ? formatSessionPath(session.repoRoot) : "-"}`,
-        ...formatTerminalLines(terminal, {
-          headerLabel: "  terminal",
-          locationLabel: "  location",
-        }),
-        `  focus: ${formatSelectedSummary(session)}`,
-        `  files: ${session.fileCount}`,
-        `  comments: ${session.snapshot.state.liveCommentCount}`,
-      ].join("\n");
-    })
-    .join("\n\n")}\n`;
+  const listed =
+    sessions.length === 0 ? ["No active Hunk sessions."] : sessions.map(formatListedSession);
+  return `${[...listed, ...refused.map(formatRefusedSession)].join("\n\n")}\n`;
 }
 
 /** Keep exact session paths in JSON while neutralizing controls in human-readable output. */

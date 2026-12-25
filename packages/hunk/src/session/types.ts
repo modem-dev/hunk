@@ -339,6 +339,17 @@ export interface ListedSession {
   snapshot: HunkSessionSnapshot;
 }
 
+/** One open window the daemon refused to register, and why. */
+export interface RefusedSession {
+  sessionId: string;
+  pid: number;
+  title: string;
+  cwd: string;
+  repoRoot?: string;
+  /** The cause and the remedy, ready to show a person or an agent. */
+  reason: string;
+}
+
 export interface SelectedSessionContext {
   sessionId: string;
   title: string;

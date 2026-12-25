@@ -10,6 +10,7 @@ import {
   NO_ACTIVE_SESSIONS_MESSAGE,
   noDiffFileMatchesMessage,
   RELOAD_SEPARATOR_MESSAGE,
+  REVIEW_PATCHES_TOO_LARGE_MESSAGE,
   reviewResourceUnavailableMessage,
 } from "./errors";
 import {
@@ -124,6 +125,7 @@ describe("agent error messages", () => {
         recommendedAction: "restart-daemon",
       }).message,
       reviewResourceUnavailableMessage("src/App.tsx"),
+      REVIEW_PATCHES_TOO_LARGE_MESSAGE,
     ];
 
     // Quotes match messages by prefix rather than array position, so reordering

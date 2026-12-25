@@ -8,6 +8,7 @@
  * parallelism, digest verification, generation eviction — is exercised as it ships.
  */
 import { describe, expect, test } from "bun:test";
+import { measureRetainedSessionBytes } from "@hunk/session-broker-core";
 import {
   connectReviewSession,
   createTestPatchFile,
@@ -18,7 +19,9 @@ import {
   createInitialSessionSnapshot,
 } from "../../app/session/registration";
 import type { HunkSessionServerMessage } from "../types";
-import { ReviewGenerationRetiredError } from "./state";
+import { REVIEW_PATCHES_TOO_LARGE_MESSAGE } from "../agent/errors";
+import { ReviewGenerationRetiredError, type ReviewPublicationEvent } from "./state";
+import { fitSessionRegistration, HUNK_SESSION_REGISTRATION_LIMITS } from "./registrationAdmission";
 import { ReviewResourceCache } from "./reviewResourceCache";
 
 const SESSION = { sessionId: "session-1" } as const;
@@ -29,6 +32,30 @@ function connect(
   cache = new ReviewResourceCache(),
 ) {
   return connectReviewSession(files, { cache, sessionId: SESSION.sessionId });
+}
+
+/** Connect a session that can also register the way one too large for its catalog does. */
+function connectLargeReview() {
+  const session = connect([createTestPatchFile("alpha", 3)]);
+  const { bootstrap, producer, socket, state } = session;
+
+  /** Send the registration a client falls back to when the whole one passes a bound. */
+  function registerWithoutCatalog() {
+    const publication = producer.getPublication();
+    const snapshot = createInitialSessionSnapshot(bootstrap, publication);
+    const whole = createSessionRegistration(bootstrap, publication, "/repo", SESSION.sessionId);
+    const fitted = fitSessionRegistration(whole, snapshot, {
+      ...HUNK_SESSION_REGISTRATION_LIMITS,
+      maxRetainedBytes: measureRetainedSessionBytes(whole, snapshot) - 1,
+    });
+    return state.registerSession(
+      socket,
+      JSON.parse(JSON.stringify(fitted)),
+      JSON.parse(JSON.stringify(snapshot)),
+    );
+  }
+
+  return { ...session, registerWithoutCatalog };
 }
 
 /** How many resource reads the broker issued for one resource id. */
@@ -335,5 +362,59 @@ describe("brokered review actions", () => {
         filter: "alpha",
       }),
     ).rejects.toBeInstanceOf(ReviewGenerationRetiredError);
+  });
+});
+
+describe("brokered resources of a large review", () => {
+  // Intent: a review too large to register with its catalog still registers; asking for the
+  // patches it could not offer is refused by name instead of exported with patches missing.
+  test("refuses patch text for a session registered without a catalog", async () => {
+    const { state, registerWithoutCatalog } = connectLargeReview();
+
+    expect(registerWithoutCatalog()).toBe("registered");
+    expect(state.listSessions()).toHaveLength(1);
+    expect((await state.getSessionReviewWithResources(SESSION, {})).files).toHaveLength(1);
+    await expect(
+      state.getSessionReviewWithResources(SESSION, { includePatch: true }),
+    ).rejects.toThrow(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
+  });
+
+  // Intent: the mirror's copy of a catalog is not charged to the session, so it must go when the
+  // session drops the catalog to stay inside its budget.
+  test("retires the mirrored publication when a session re-registers without its catalog", () => {
+    const { state, register, registerWithoutCatalog } = connectLargeReview();
+    const events: ReviewPublicationEvent[] = [];
+    register();
+    expect(state.getReviewPublication(SESSION.sessionId)).toBeDefined();
+    state.subscribeReviewPublications((event) => events.push(event));
+
+    registerWithoutCatalog();
+    expect(state.getReviewPublication(SESSION.sessionId)).toBeUndefined();
+    expect(events).toEqual([{ kind: "retired", sessionId: SESSION.sessionId }]);
+
+    register();
+    expect(state.getReviewPublication(SESSION.sessionId)).toBeDefined();
+  });
+
+  // Intent: patches that cannot fit one response stop the export early, not after the daemon has
+  // assembled the whole review.
+  test("stops reading patches once they exceed one response", async () => {
+    const line = `+${"x".repeat(1_000_000)}\n`;
+    const files = Array.from({ length: 24 }, (_unused, index) => ({
+      ...createTestPatchFile(`file${index}`, 1),
+      patch: `@@ -0,0 +1 @@\n${line}`,
+    }));
+    const { state, register, sent, producer } = connect(files);
+    register();
+
+    await expect(
+      state.getSessionReviewWithResources(SESSION, { includePatch: true }),
+    ).rejects.toThrow(REVIEW_PATCHES_TOO_LARGE_MESSAGE);
+    const read = producer
+      .getPublication()
+      .document.files.filter(
+        (file) => readsFor(sent, reviewResourceId({ kind: "patch", fileKey: file.key })) > 0,
+      );
+    expect(read.length).toBeLessThan(files.length);
   });
 });

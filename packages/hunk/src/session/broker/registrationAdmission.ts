@@ -62,6 +62,34 @@ export type SessionRegistrationAdmission =
       estimatedMaxFiles: number;
     };
 
+/** The registration without its catalog, one object per original so its size is measured once. */
+const registrationsWithoutCatalog = new WeakMap<HunkSessionRegistration, HunkSessionRegistration>();
+
+/**
+ * Choose what a session sends so that a large review still registers.
+ *
+ * The resource catalog is most of a large registration and the wire already treats it as
+ * optional: a session without one is listed, navigated, and commented on as usual, and only the
+ * reads that need resources (raw patches, the browser page) are unavailable. So a registration
+ * over the daemon's bounds drops its catalog, and one within them is returned unchanged.
+ */
+export function fitSessionRegistration(
+  registration: HunkSessionRegistration,
+  snapshot: HunkSessionSnapshot,
+  limits: SessionRegistrationLimits = HUNK_SESSION_REGISTRATION_LIMITS,
+): HunkSessionRegistration {
+  if (!registration.info.reviewCatalog) return registration;
+  if (assessSessionRegistration(registration, snapshot, limits).ok) return registration;
+
+  let fitted = registrationsWithoutCatalog.get(registration);
+  if (!fitted) {
+    const { reviewCatalog: _reviewCatalog, ...info } = registration.info;
+    fitted = { ...registration, info };
+    registrationsWithoutCatalog.set(registration, fitted);
+  }
+  return fitted;
+}
+
 /** Round a positive count down to two significant digits, so an estimate does not read as exact. */
 function roundDownEstimate(count: number) {
   if (count < 100) return Math.max(0, Math.floor(count));

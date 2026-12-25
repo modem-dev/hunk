@@ -204,8 +204,10 @@ export async function runSessionCommand(input: SessionCommandInput) {
 
   switch (input.action) {
     case "list": {
-      const sessions = await client.listSessions();
-      return renderOutput(input.output, { sessions }, () => formatListOutput(sessions));
+      const listed = await client.listSessions();
+      return renderOutput(input.output, listed, () =>
+        formatListOutput(listed.sessions, listed.refused),
+      );
     }
     case "get": {
       const session = await client.getSession(normalizedSelector!);

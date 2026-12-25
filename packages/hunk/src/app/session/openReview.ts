@@ -34,6 +34,8 @@ export type ReviewUrlOpener = (url: string) => Promise<OpenUrlResult>;
 export interface OpenSessionReviewOptions {
   /** False returns the URL instead of launching a browser. */
   open: boolean;
+  /** False when the review was too large for the daemon to be offered its contents. */
+  offersReviewResources?: boolean;
   env?: NodeJS.ProcessEnv;
   openUrl?: ReviewUrlOpener;
   /** Where in the review the page starts; absent starts at its first hunk. */
@@ -55,11 +57,17 @@ export function sessionReviewUrl(
   return `${url}&${parameter}`;
 }
 
-/** Open this session's review in a browser, or return its URL when asked not to open it. */
+/**
+ * Open this session's review in a browser, or return its URL when asked not to open it. Rejects
+ * when the daemon does not have the review's contents, because its page would never load.
+ */
 export async function openSessionReview(
   sessionId: string,
   options: OpenSessionReviewOptions,
 ): Promise<OpenedReviewResult> {
+  if (options.offersReviewResources === false) {
+    throw new Error("This review is too large to open in a browser. Try a smaller review.");
+  }
   const url = sessionReviewUrl(sessionId, options.env, options.address);
   if (!options.open) {
     return { opened: false, url };

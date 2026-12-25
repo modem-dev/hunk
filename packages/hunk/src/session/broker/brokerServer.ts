@@ -464,9 +464,14 @@ export async function handleSessionApiRequest(
     let response: SessionDaemonResponse;
 
     switch (input.action) {
-      case "list":
-        response = { sessions: state.listSessions() };
+      case "list": {
+        const refused = state.listRefusedSessions();
+        response = {
+          sessions: state.listSessions(),
+          ...(refused.length > 0 ? { refused } : {}),
+        };
         break;
+      }
       case "get":
         response = { session: state.getSession(input.selector) };
         break;
