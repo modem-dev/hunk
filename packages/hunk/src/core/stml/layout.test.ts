@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { measureTextWidth } from "../text";
+import { measureTextWidth } from "../../lib/text";
 import { layoutStml, layoutStmlCached, type StmlLine } from "./layout";
 
 function lineText(line: StmlLine): string {
