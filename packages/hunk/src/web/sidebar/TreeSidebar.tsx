@@ -141,6 +141,9 @@ export function treeMarkStyles() {
     `[data-type="item"][data-item-selected="true"]::after { content: ""; position: absolute;` +
       ` left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 2px;` +
       ` background: var(--hunk-accent); }`,
+    // The page's forced-colors rules cannot reach in here either.
+    `@media (forced-colors: active) {` +
+      ` [data-type="item"][data-item-selected="true"]::after { background: Highlight; } }`,
   ];
 }
 

@@ -193,6 +193,8 @@ test("reveals hidden characters in agent notes and the Notes tab", async ({ page
   await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
 
   const card = page.locator(".note-card").first();
+  // `markerLabels` reads the page once, so the note has to be drawn first.
+  await expect(card).toBeVisible();
   expect(await markerLabels(card.locator(".note-author"))).toEqual(["U+200B"]);
   const summary = card.locator(".note-summary");
   expect(await markerLabels(summary)).toEqual(["U+202E"]);
@@ -202,6 +204,7 @@ test("reveals hidden characters in agent notes and the Notes tab", async ({ page
   await page.getByTestId("toggle-side-panel").click();
   await page.getByRole("tab", { name: "Notes" }).click();
   const row = page.getByTestId("notes-row").first();
+  await expect(row).toBeVisible();
   expect(await markerLabels(row.locator(".notes-summary"))).toEqual(["U+202E"]);
   expect(await markerLabels(row.locator(".notes-author"))).toEqual(["U+200B"]);
 });
