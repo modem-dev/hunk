@@ -22,6 +22,8 @@ export interface SplitLineCell {
   sign: string;
   lineNumber?: number;
   moveKind?: DiffLineMoveKind;
+  /** Set on both cells of a row that replaces one unmoved line with another. */
+  modified?: true;
   spans: RenderSpan[];
 }
 
@@ -31,6 +33,8 @@ export interface UnifiedLineCell {
   oldLineNumber?: number;
   newLineNumber?: number;
   moveKind?: DiffLineMoveKind;
+  /** Carried over when a split cell is repainted full width; unified rows never set it. */
+  modified?: true;
   spans: RenderSpan[];
 }
 

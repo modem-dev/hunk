@@ -142,6 +142,21 @@ describe("extension theme field validation", () => {
     );
   });
 
+  test("validates and normalizes modified-line colors like every other color", () => {
+    const valid = collectExtensionTheme({
+      id: "edits",
+      modifiedBg: "#25323E",
+      modifiedContentBg: "#385570",
+    });
+    expect(valid.themes).toEqual([
+      { id: "edits", modifiedBg: "#25323e", modifiedContentBg: "#385570" },
+    ]);
+
+    const invalid = collectExtensionTheme({ id: "edits", modifiedContentBg: "blue" });
+    expect(invalid.themes).toEqual([]);
+    expect(invalid.notices[0]?.message).toContain("modifiedContentBg must be a hex color");
+  });
+
   test("drops a theme whose color is a malformed hex string", () => {
     const result = collectExtensionTheme({ id: "bad-theme", accent: "#xyz" });
 

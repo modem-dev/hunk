@@ -167,7 +167,7 @@ function renderStaticUnifiedRow(
   }
 
   const { cell } = row;
-  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   return `${colorText(marker(), unifiedRailColor(cell.kind, theme, true), theme.panel)}${colorText(
     staticUnifiedGutterText(cell, lineNumberWidth, options.lineNumbers !== false),
     palette.numberColor,
@@ -184,7 +184,7 @@ function renderStaticSplitCell(
   options: CommonOptions,
   preserveFullLines: boolean,
 ) {
-  const palette = splitCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = splitCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   const { gutterWidth, contentWidth } = resolveSplitCellGeometry(
     width,
     lineNumberWidth,

@@ -204,7 +204,7 @@ function appendPlainSplitCellChunks(
   contentOffset: number,
   prefix: CellPrefix,
 ) {
-  const palette = splitCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = splitCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   chunks.push(
     {
       __isChunk: true,
@@ -240,7 +240,7 @@ function appendPlainUnifiedCellChunks(
   contentOffset: number,
   prefix: CellPrefix,
 ) {
-  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   chunks.push(
     {
       __isChunk: true,
@@ -536,7 +536,7 @@ function buildWrappedSplitCell(
   showLineNumbers: boolean,
   theme: AppTheme,
 ) {
-  const palette = splitCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = splitCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   const firstGutterText = splitGutterText(cell, lineNumberDigits, showLineNumbers).padEnd(
     geometry.gutterWidth,
   );
@@ -561,7 +561,7 @@ function buildWrappedUnifiedCell(
   showLineNumbers: boolean,
   theme: AppTheme,
 ) {
-  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind);
+  const palette = unifiedCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   const firstGutterText = unifiedGutterText(cell, lineNumberDigits, showLineNumbers).padEnd(
     geometry.gutterWidth,
   );
@@ -644,7 +644,7 @@ const SplitCellContent = memo(function SplitCellContent({
   highlight?: CodeCellHighlight;
   paneOffset: number;
 }) {
-  const basePalette = splitCellPalette(cell.kind, theme, cell.moveKind);
+  const basePalette = splitCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   const palette = highlightsWholeCell(highlight)
     ? applyHighlightPalette(basePalette, highlight!.bg)
     : basePalette;
@@ -745,7 +745,7 @@ const UnifiedCellContent = memo(function UnifiedCellContent({
   prefixWidth: number;
   highlight?: CodeCellHighlight;
 }) {
-  const basePalette = unifiedCellPalette(cell.kind, theme, cell.moveKind);
+  const basePalette = unifiedCellPalette(cell.kind, theme, cell.moveKind, cell.modified);
   const palette = highlightsWholeCell(highlight)
     ? applyHighlightPalette(basePalette, highlight!.bg)
     : basePalette;
@@ -946,7 +946,7 @@ function withSplitCellLineHighlights(
   if (!ranges) {
     return cell;
   }
-  const contentBg = splitCellPalette(cell.kind, theme, cell.moveKind).contentBg;
+  const contentBg = splitCellPalette(cell.kind, theme, cell.moveKind, cell.modified).contentBg;
   return {
     ...cell,
     spans: applyLineHighlightsToSpans(cell.spans, ranges, (tone) =>
@@ -992,7 +992,7 @@ function withRowLineHighlights(
     if (!ranges) {
       return row;
     }
-    const contentBg = unifiedCellPalette(cell.kind, theme, cell.moveKind).contentBg;
+    const contentBg = unifiedCellPalette(cell.kind, theme, cell.moveKind, cell.modified).contentBg;
     return {
       ...row,
       cell: {

@@ -116,25 +116,43 @@ export function splitRightRailColor(
   return selected ? color : dimRailColor(color, theme);
 }
 
+/** Pick a changed line's background: its move tint, then the modified tint, then its own side's. */
+function changedLineBg(
+  kind: "addition" | "deletion",
+  theme: AppTheme,
+  moveKind: SplitLineCell["moveKind"],
+  modified: SplitLineCell["modified"],
+) {
+  if (moveKind) {
+    return kind === "addition" ? theme.movedAddedBg : theme.movedRemovedBg;
+  }
+
+  const sideBg = kind === "addition" ? theme.addedBg : theme.removedBg;
+  return modified ? (theme.modifiedBg ?? sideBg) : sideBg;
+}
+
 /** Pick split-view colors from the semantic diff cell kind. */
 export function splitCellPalette(
   kind: SplitLineCell["kind"],
   theme: AppTheme,
   moveKind?: SplitLineCell["moveKind"],
+  modified?: SplitLineCell["modified"],
 ) {
   if (kind === "addition") {
+    const lineBg = changedLineBg(kind, theme, moveKind, modified);
     return {
-      gutterBg: moveKind ? theme.movedAddedBg : theme.addedBg,
-      contentBg: moveKind ? theme.movedAddedBg : theme.addedBg,
+      gutterBg: lineBg,
+      contentBg: lineBg,
       signColor: theme.addedSignColor,
       numberColor: theme.addedSignColor,
     };
   }
 
   if (kind === "deletion") {
+    const lineBg = changedLineBg(kind, theme, moveKind, modified);
     return {
-      gutterBg: moveKind ? theme.movedRemovedBg : theme.removedBg,
-      contentBg: moveKind ? theme.movedRemovedBg : theme.removedBg,
+      gutterBg: lineBg,
+      contentBg: lineBg,
       signColor: theme.removedSignColor,
       numberColor: theme.removedSignColor,
     };
@@ -162,20 +180,23 @@ export function unifiedCellPalette(
   kind: UnifiedLineCell["kind"],
   theme: AppTheme,
   moveKind?: UnifiedLineCell["moveKind"],
+  modified?: UnifiedLineCell["modified"],
 ) {
   if (kind === "addition") {
+    const lineBg = changedLineBg(kind, theme, moveKind, modified);
     return {
-      gutterBg: moveKind ? theme.movedAddedBg : theme.addedBg,
-      contentBg: moveKind ? theme.movedAddedBg : theme.addedBg,
+      gutterBg: lineBg,
+      contentBg: lineBg,
       signColor: theme.addedSignColor,
       numberColor: theme.addedSignColor,
     };
   }
 
   if (kind === "deletion") {
+    const lineBg = changedLineBg(kind, theme, moveKind, modified);
     return {
-      gutterBg: moveKind ? theme.movedRemovedBg : theme.removedBg,
-      contentBg: moveKind ? theme.movedRemovedBg : theme.removedBg,
+      gutterBg: lineBg,
+      contentBg: lineBg,
       signColor: theme.removedSignColor,
       numberColor: theme.removedSignColor,
     };
