@@ -13,6 +13,7 @@ import type { CursorHighlight } from "./cursorHighlight";
 import type { LineHighlightPaintIndex } from "./lineHighlightPaint";
 import type { CodeDiffRow, PlannedCodeReviewRow } from "./reviewRenderPlan";
 import {
+  cursorGutterMarker,
   cursorLineHighlightBg,
   diffRailMarker,
   selectionHighlightBg,
@@ -148,12 +149,21 @@ export function CodeRowView({
   const splitContextRow =
     row.type === "split-line" && row.left.kind === "context" && row.right.kind === "context";
   const onCursorRow = cursorHighlight !== undefined;
-  const cursorRowHighlight: CodeCellHighlight | undefined = onCursorRow
-    ? {
-        bg: (baseBg) => cursorLineHighlightBg(baseBg, theme),
-        colRange: cursorHighlight.style === "row" ? FULL_CODE_CELL_COL_RANGE : undefined,
-      }
-    : undefined;
+  const onLeftCursor = onCursorRow && (splitContextRow || cursorHighlight.side === "old");
+  const onRightCursor = onCursorRow && (splitContextRow || cursorHighlight.side === "new");
+  const showGutterMarker = cursorHighlight?.style === "gutter";
+  /** Build the rail cell, which the gutter cursor style takes over without adding a column. */
+  const railPrefix = (railColor: string, onCursor: boolean) =>
+    showGutterMarker && onCursor
+      ? { text: cursorGutterMarker(), fg: theme.accent, bg: theme.panel }
+      : { text: diffRailMarker(), fg: railColor, bg: theme.panel };
+  const cursorRowHighlight: CodeCellHighlight | undefined =
+    onCursorRow && !showGutterMarker
+      ? {
+          bg: (baseBg) => cursorLineHighlightBg(baseBg, theme),
+          colRange: cursorHighlight.style === "row" ? FULL_CODE_CELL_COL_RANGE : undefined,
+        }
+      : undefined;
   /** Resolve copy-selection boundaries separately for each wrapped visual line when needed. */
   const highlightsAtVisualLine = copySelectedRowRange
     ? (visualLineIndex: number) => {
@@ -168,13 +178,13 @@ export function CodeRowView({
             lineSelectionHighlight,
             cursorRowHighlight,
             lineHasSelection && copySelectedSide !== "right",
-            onCursorRow && (splitContextRow || cursorHighlight.side === "old"),
+            onLeftCursor,
           ),
           right: pickRowHighlight(
             lineSelectionHighlight,
             cursorRowHighlight,
             lineHasSelection && copySelectedSide !== "left",
-            onCursorRow && (splitContextRow || cursorHighlight.side === "new"),
+            onRightCursor,
           ),
           unified: pickRowHighlight(
             lineSelectionHighlight,
@@ -187,15 +197,9 @@ export function CodeRowView({
     : undefined;
   const firstLineHighlights = highlightsAtVisualLine?.(0);
   const leftHighlight =
-    firstLineHighlights?.left ??
-    (onCursorRow && (splitContextRow || cursorHighlight.side === "old")
-      ? cursorRowHighlight
-      : undefined);
+    firstLineHighlights?.left ?? (onLeftCursor ? cursorRowHighlight : undefined);
   const rightHighlight =
-    firstLineHighlights?.right ??
-    (onCursorRow && (splitContextRow || cursorHighlight.side === "new")
-      ? cursorRowHighlight
-      : undefined);
+    firstLineHighlights?.right ?? (onRightCursor ? cursorRowHighlight : undefined);
   const cellHighlight = firstLineHighlights?.unified ?? cursorRowHighlight;
 
   if (row.type === "split-line") {
@@ -205,16 +209,11 @@ export function CodeRowView({
     const addNoteTarget = resolveCodeRowNoteTarget(row);
 
     const addBadgeWidth = splitLayout.addNoteBadgeWidth;
-    const leftPrefix = {
-      text: diffRailMarker(),
-      fg: splitLeftRailColor(row.left.kind, theme, selected),
-      bg: theme.panel,
-    };
-    const rightPrefix = {
-      text: "▌",
-      fg: splitRightRailColor(row.right.kind, theme, selected),
-      bg: theme.panel,
-    };
+    const leftPrefix = railPrefix(splitLeftRailColor(row.left.kind, theme, selected), onLeftCursor);
+    const rightPrefix = railPrefix(
+      splitRightRailColor(row.right.kind, theme, selected),
+      onRightCursor,
+    );
 
     if (!wrapLines) {
       return (
@@ -332,11 +331,7 @@ export function CodeRowView({
   const hasRangeGuide = unifiedLayout.noteGuideSide !== undefined;
   const addNoteTarget = resolveCodeRowNoteTarget(row);
   const addBadgeWidth = unifiedLayout.addNoteBadgeWidth;
-  const prefix = {
-    text: diffRailMarker(),
-    fg: unifiedRailColor(row.cell.kind, theme, selected),
-    bg: theme.panel,
-  };
+  const prefix = railPrefix(unifiedRailColor(row.cell.kind, theme, selected), onCursorRow);
 
   if (!wrapLines) {
     return (

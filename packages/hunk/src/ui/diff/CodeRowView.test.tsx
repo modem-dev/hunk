@@ -1,12 +1,13 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { Children, act, isValidElement, type ReactNode } from "react";
 import { capturedTestColorToHex } from "../../../../../test/helpers/test-color-helpers";
 import { resolveTheme } from "../themes";
-import { CodeRowView } from "./CodeRowView";
+import { CodeRowView, type CodeRowViewProps } from "./CodeRowView";
 import { planCodeRowLayout } from "./codeRowLayout";
 import type { PlannedCodeReviewRow } from "./reviewRenderPlan";
 import {
+  cursorGutterMarker,
   cursorLineHighlightBg,
   selectionHighlightBg,
   unifiedCellPalette,
@@ -355,4 +356,163 @@ test("CodeRowView overlays the nowrap add-note badge instead of shifting the not
       setup.renderer.destroy();
     });
   }
+});
+
+describe("gutter cursor style", () => {
+  const theme = resolveTheme("github-dark-default", null);
+  const spans = [{ text: "abcdefghijklmnopqrstuvwxyz0123456789" }];
+  const planned = {
+    kind: "diff-row",
+    key: "diff-row:gutter",
+    stableKey: "line:0:new:1",
+    fileId: "paint",
+    hunkIndex: 0,
+  } as const;
+  const unifiedRow: PlannedCodeReviewRow = {
+    ...planned,
+    row: {
+      type: "unified-line",
+      key: "gutter",
+      fileId: "paint",
+      hunkIndex: 0,
+      cell: { kind: "addition", sign: "+", newLineNumber: 1, spans },
+    },
+  };
+
+  /** Build one split row whose halves are either a change pair or the same context line. */
+  function createTestSplitRow(kind: "change" | "context"): PlannedCodeReviewRow {
+    return {
+      ...planned,
+      row: {
+        type: "split-line",
+        key: "gutter",
+        fileId: "paint",
+        hunkIndex: 0,
+        left:
+          kind === "change"
+            ? { kind: "deletion", sign: "-", lineNumber: 1, spans }
+            : { kind: "context", sign: " ", lineNumber: 1, spans },
+        right:
+          kind === "change"
+            ? { kind: "addition", sign: "+", lineNumber: 1, spans }
+            : { kind: "context", sign: " ", lineNumber: 1, spans },
+      },
+    };
+  }
+
+  /** Render one row and flatten it into one text/foreground/background entry per character. */
+  async function paintedCells(
+    props: Partial<CodeRowViewProps> & { plannedRow: typeof unifiedRow },
+  ) {
+    const setup = await testRender(
+      <CodeRowView
+        width={40}
+        lineNumberDigits={1}
+        showLineNumbers
+        wrapLines={false}
+        codeHorizontalOffset={0}
+        theme={theme}
+        selected
+        {...props}
+      />,
+      { width: 40, height: 4 },
+    );
+    try {
+      await act(async () => {
+        await setup.renderOnce();
+      });
+      return setup.captureSpans().lines.map((line) =>
+        line.spans.flatMap((span) =>
+          [...span.text].map((text) => ({
+            text,
+            fg: capturedTestColorToHex(span.fg)?.toLowerCase(),
+            bg: capturedTestColorToHex(span.bg)?.toLowerCase(),
+          })),
+        ),
+      );
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  }
+
+  const split = { change: createTestSplitRow("change"), context: createTestSplitRow("context") };
+  const cases: Array<{
+    name: string;
+    plannedRow: PlannedCodeReviewRow;
+    side: "old" | "new";
+    options?: Partial<CodeRowViewProps>;
+    markers: Array<[line: number, column: number]>;
+  }> = [
+    { name: "unified", plannedRow: unifiedRow, side: "new", markers: [[0, 0]] },
+    {
+      name: "unified without line numbers",
+      plannedRow: unifiedRow,
+      side: "new",
+      options: { showLineNumbers: false },
+      markers: [[0, 0]],
+    },
+    {
+      name: "every line of a wrapped unified row",
+      plannedRow: unifiedRow,
+      side: "new",
+      options: { wrapLines: true, width: 24 },
+      markers: [
+        [0, 0],
+        [1, 0],
+        [2, 0],
+      ],
+    },
+    { name: "split old side", plannedRow: split.change, side: "old", markers: [[0, 0]] },
+    { name: "split new side", plannedRow: split.change, side: "new", markers: [[0, 20]] },
+    {
+      name: "both halves of split context",
+      plannedRow: split.context,
+      side: "new",
+      markers: [
+        [0, 0],
+        [0, 20],
+      ],
+    },
+    {
+      name: "every line of a wrapped split side",
+      plannedRow: split.change,
+      side: "new",
+      options: { wrapLines: true, showLineNumbers: false },
+      markers: [
+        [0, 20],
+        [1, 20],
+        [2, 20],
+      ],
+    },
+    {
+      name: "a copy-selected row",
+      plannedRow: unifiedRow,
+      side: "new",
+      options: { copySelectedRowRange: { startCol: 5, endCol: 9 } },
+      markers: [[0, 0]],
+    },
+  ];
+
+  test.each(cases)(
+    "replaces only the rail cell: $name",
+    async ({ plannedRow, side, options, markers }) => {
+      const unmarked = await paintedCells({ plannedRow, ...options });
+      const marked = await paintedCells({
+        plannedRow,
+        ...options,
+        cursorHighlight: { stableKey: plannedRow.stableKey, side, style: "gutter" },
+      });
+
+      const expected = unmarked.map((line) => [...line]);
+      for (const [line, column] of markers) {
+        expect(unmarked[line]![column]!.text).toBe("▌");
+        expected[line]![column] = {
+          ...unmarked[line]![column]!,
+          text: cursorGutterMarker(),
+          fg: theme.accent.toLowerCase(),
+        };
+      }
+      expect(marked).toEqual(expected);
+    },
+  );
 });

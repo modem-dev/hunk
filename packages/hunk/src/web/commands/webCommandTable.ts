@@ -97,6 +97,7 @@ export const WEB_COMMAND_SUPPORT = {
   ),
   "hunk.view.cursorLineRow": terminalOnly("Styles the terminal's line cursor."),
   "hunk.view.cursorLineNumber": terminalOnly("Styles the terminal's line cursor."),
+  "hunk.view.cursorLineGutter": terminalOnly("Styles the terminal's line cursor."),
   "hunk.view.cursorLineOff": terminalOnly("Styles the terminal's line cursor."),
   "hunk.view.layoutSplit": IMPLEMENTED,
   "hunk.view.layoutUnified": IMPLEMENTED,

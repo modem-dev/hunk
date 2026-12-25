@@ -162,6 +162,7 @@ Review and shared commands:
 | `hunk.search.next`                             | Next search match                              | `n`                          |
 | `hunk.search.previous`                         | Previous search match                          | `N`                          |
 | `hunk.view.applyFilePresentationToAllMatching` | Apply current file presentation to all matches | _(none)_                     |
+| `hunk.view.cursorLineGutter`                   | Mark the current line in the gutter            | _(none)_                     |
 | `hunk.view.cursorLineNumber`                   | Mark the current line number                   | _(none)_                     |
 | `hunk.view.cursorLineOff`                      | Hide the current-line marker                   | _(none)_                     |
 | `hunk.view.cursorLineRow`                      | Highlight the current row                      | _(none)_                     |

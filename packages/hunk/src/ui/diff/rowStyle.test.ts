@@ -1,10 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import { eastAsianWidth } from "get-east-asian-width";
 import { contrastRatio, hexColorDistance } from "../lib/color";
 import { THEMES, TRANSPARENT_BACKGROUND, withTransparentSurfaces } from "../themes";
-import { cursorLineHighlightBg, lineHighlightToneStyle, unifiedCellPalette } from "./rowStyle";
+import {
+  cursorGutterMarker,
+  cursorLineHighlightBg,
+  lineHighlightToneStyle,
+  unifiedCellPalette,
+} from "./rowStyle";
 
 const DARK = THEMES.find((theme) => theme.id === "github-dark-dimmed")!;
 const LIGHT = THEMES.find((theme) => theme.id === "github-light-default")!;
+
+test("the gutter cursor marker takes one cell under both ambiguous-width policies", () => {
+  const codePoint = cursorGutterMarker().codePointAt(0)!;
+
+  expect(cursorGutterMarker()).toHaveLength(1);
+  expect(eastAsianWidth(codePoint)).toBe(1);
+  expect(eastAsianWidth(codePoint, { ambiguousAsWide: true })).toBe(1);
+});
 
 describe("cursorLineHighlightBg", () => {
   test("marks context rows on transparent surfaces", () => {

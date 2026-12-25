@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { normalizeLayoutModeInput, type CliInput } from "../core/run/commandInputs";
+import {
+  CURSOR_LINE_VALUES,
+  normalizeLayoutModeInput,
+  type CliInput,
+} from "../core/run/commandInputs";
 import { EXPERIMENTAL_FEATURES } from "../core/run/experimental";
 import { parseExtensionReviewDescriptor } from "../core/reviewDescriptor";
 import type { ExtensionReviewDescriptor } from "../extension-api/types";
@@ -65,7 +69,7 @@ const layoutModeInputSchema = z
 
 const commonOptionsSchema = z.strictObject({
   mode: layoutModeInputSchema.optional(),
-  cursorLine: z.enum(["row", "number", "off"]).optional(),
+  cursorLine: z.enum(CURSOR_LINE_VALUES).optional(),
   vcs: z.string().optional(),
   theme: z.string().optional(),
   agentContext: z.string().optional(),

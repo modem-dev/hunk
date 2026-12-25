@@ -218,6 +218,35 @@ describe("current line highlight", () => {
     }
   });
 
+  test("gutter style moves a marker with the cursor and leaves the row's own colors", async () => {
+    const setup = await renderCursorLineApp("gutter");
+    const plain = await renderCursorLineApp("off");
+    /** List the rendered rows that carry the gutter marker. */
+    const markedRows = () =>
+      setup
+        .captureCharFrame()
+        .split("\n")
+        .filter((line) => line.includes("►"));
+
+    try {
+      expect(markedRows()).toEqual([expect.stringContaining("const alpha = 1;")]);
+
+      await act(async () => {
+        await setup.mockInput.typeText("j");
+      });
+      await flush(setup);
+      expect(markedRows()).toEqual([expect.stringContaining("const beta = 2;")]);
+      expect(rowBackground(setup, "beta = 2;")).toEqual(rowBackground(plain, "beta = 2;"));
+      expect(gutterBackground(setup, "beta = 2;")).toEqual(gutterBackground(plain, "beta = 2;"));
+      expect(setup.captureCharFrame().replaceAll("►", "▌")).toBe(plain.captureCharFrame());
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+        plain.renderer.destroy();
+      });
+    }
+  });
+
   test("marks both halves of a split context row", async () => {
     const setup = await renderCursorLineApp("row", "split");
 
