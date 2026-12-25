@@ -736,11 +736,10 @@ export async function serveSessionBrokerDaemon(
   });
   // One loopback process serves every attached review, rather than a port per terminal. Authorized
   // review actions join the daemon's shared finite-control and aggregate body budgets.
-  // Assigned once the listener exists; event streams opened before that cannot happen.
+  // Assigned once the listener exists; requests cannot arrive before that.
   let listener: { timeout(request: Request, seconds: number): void } | undefined;
   const browserReview = new BrowserReviewServer(state, {
-    // Only event streams lose the idle timeout: they are quiet between publications by design.
-    keepStreamOpen: (request) => listener?.timeout(request, 0),
+    setIdleTimeout: (request, seconds) => listener?.timeout(request, seconds),
     handleActionControl: (request, handler, payloadTooLarge) =>
       daemon.handleBoundedControl(request, handler, {
         maxBodyBytes: Math.min(MAX_HUNK_REVIEW_ENVELOPE_BYTES, MAX_HTTP_BODY_BYTES),

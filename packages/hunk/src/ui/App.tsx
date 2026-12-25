@@ -261,6 +261,7 @@ export function App({
     reviewVerticalStops,
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
+    reviewProducer,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
   });
@@ -697,7 +698,7 @@ export function App({
     [paneLayout.panes],
   );
   const { activePaneKey, activatePane, activateReview, paneSurfaceRef, reviewSurfaceRef } =
-    useActivePaneController({ renderer, visiblePaneKeys });
+    useActivePaneController({ paneLayoutSettled, renderer, visiblePaneKeys });
 
   useEffect(() => {
     if (resizingPaneKey === null) {

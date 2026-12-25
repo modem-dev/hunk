@@ -206,6 +206,9 @@ type HunkBrokerConnection = Parameters<HunkBrokerBase["registerSession"]>[0];
  */
 export const REVIEW_REFRESH_MIN_INTERVAL_MS = 2_000;
 
+/** How long the daemon waits for one session to finish reloading its review. */
+export const REVIEW_REFRESH_TIMEOUT_MS = 120_000;
+
 /** How long a read waits in line for an in-flight slot before it is refused. */
 const RESERVE_WAIT_MS = 10_000;
 
@@ -596,7 +599,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
       command: "refresh_review",
       input: { sessionId },
       timeoutMessage: "Timed out waiting for the session to reload its review.",
-      timeoutMs: 120_000,
+      timeoutMs: REVIEW_REFRESH_TIMEOUT_MS,
     })
       .then((result) => {
         this.recentRefreshes.set(sessionId, { settledAt: this.now(), result });
