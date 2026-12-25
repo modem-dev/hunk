@@ -508,6 +508,20 @@ describe("themes", () => {
     expect(resolveTheme("midnight", null).id).toBe("github-dark-dimmed");
   });
 
+  test("note cards follow a custom panel color until the theme names their own", () => {
+    const themeWith = (colors: Record<string, string>) =>
+      resolveTheme("mine", null, [{ id: "mine", base: "github-dark-default", ...colors }]);
+
+    expect(themeWith({ panel: "#101010" })).toMatchObject({
+      noteBackground: "#101010",
+      noteTitleBackground: "#101010",
+    });
+    expect(themeWith({ panel: "#101010", noteBackground: "#202020" })).toMatchObject({
+      noteBackground: "#202020",
+      noteTitleBackground: "#202020",
+    });
+  });
+
   test("withTransparentSurfaces keeps added/removed row tints", () => {
     const theme = resolveTheme("github-dark-default", null);
     const transparent = withTransparentSurfaces(theme);
@@ -518,6 +532,8 @@ describe("themes", () => {
       panelAlt: TRANSPARENT_BACKGROUND,
       contextBg: TRANSPARENT_BACKGROUND,
       contextContentBg: TRANSPARENT_BACKGROUND,
+      noteBackground: TRANSPARENT_BACKGROUND,
+      noteTitleBackground: TRANSPARENT_BACKGROUND,
       lineNumberBg: TRANSPARENT_BACKGROUND,
     });
     expect(transparent.addedBg).toBe(theme.addedBg);
