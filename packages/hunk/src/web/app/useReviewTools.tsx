@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatReviewAddress, type ReviewAddress } from "../../core/review/address";
 import { reviewFileChangeGlyph } from "../../core/review/fileLabels";
+import { webChangeKindLabel } from "../format/fileHeader";
 import { formatAddedBadge, formatRemovedBadge } from "../format/lineCounts";
 import { RevealedText } from "../format/RevealedText";
 import type { WebKeymap } from "../commands/keyboard";
@@ -539,7 +540,12 @@ export function useReviewTools(options: ReviewToolsOptions) {
           const glyph = reviewFileChangeGlyph(entry.changeKind, entry.flags.untracked);
           return (
             <>
-              <span className="file-glyph" data-role={glyph.role}>
+              <span
+                className="file-glyph"
+                data-role={glyph.role}
+                role="img"
+                aria-label={webChangeKindLabel(glyph.role)}
+              >
                 {glyph.glyph}
               </span>
               <span className="picker-title">

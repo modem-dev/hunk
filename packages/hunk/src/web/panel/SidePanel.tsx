@@ -11,6 +11,7 @@
  * by dragging; a drag the browser cancels ends like one released. In a narrow window the panel
  * covers the stream (`./usePaneOverlay.ts`) and has no resizer.
  */
+import { ReturnFocusOnUnmount, SIDE_PANEL_TOGGLE_ID } from "../app/focusReturn";
 import { Icon } from "../icons/Icon";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
@@ -101,7 +102,13 @@ export function SidePanel(props: SidePanelProps) {
   };
 
   return (
-    <>
+    <aside className="pane-landmark" aria-label="Review tools">
+      {props.overlaid ? null : (
+        <ReturnFocusOnUnmount
+          within=".side-panel, .side-panel-resizer"
+          toId={SIDE_PANEL_TOGGLE_ID}
+        />
+      )}
       {props.overlaid ? null : (
         <div
           className="side-panel-resizer"
@@ -118,13 +125,13 @@ export function SidePanel(props: SidePanelProps) {
           onKeyDown={onResizeKeyDown}
         />
       )}
-      <aside
+      <div
         id="side-panel"
         className="side-panel"
-        aria-label="Review tools"
         data-testid="side-panel"
         {...(props.overlaid ? { tabIndex: -1 } : {})}
       >
+        <h2 className="visually-hidden">Review tools</h2>
         <div className="side-panel-header">
           <div
             className="side-panel-tabs"
@@ -170,7 +177,7 @@ export function SidePanel(props: SidePanelProps) {
         >
           {active.render()}
         </div>
-      </aside>
-    </>
+      </div>
+    </aside>
   );
 }

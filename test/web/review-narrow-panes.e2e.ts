@@ -52,7 +52,7 @@ const storedPanes = (page: Page) =>
     panel: JSON.parse(localStorage.getItem("hunk.review.panel")!).open,
   }));
 
-const sidebar = (page: Page) => page.getByRole("navigation", { name: "Files sidebar" });
+const sidebar = (page: Page) => page.locator("#files-sidebar");
 
 for (const width of [390, 320]) {
   test(`panes cover the stream one at a time at ${width}px, and choosing closes them`, async ({
@@ -126,6 +126,13 @@ test("Escape, the scrim, and review keys close a pane with focus where it belong
   await page.getByTestId("pane-scrim").click({ position: { x: 385, y: 400 } });
   await expect(sidebar(page)).toHaveCount(0);
   await expect(toggle).toBeFocused();
+
+  // The skip link uncovers the review it goes to.
+  await toggle.click();
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(stream).toBeFocused();
 
   // Opened by key from the stream, Escape goes back there.
   await stream.focus();

@@ -9,7 +9,7 @@ import {
 import { LARGE_DIFF_FILE_MAX_BYTES, LARGE_DIFF_FILE_MAX_LINES } from "@hunk/vcs/large-file";
 import { normalizePathForOS } from "@hunk/vcs/path";
 import { describeDiffRange, describeDiffTargets } from "@hunk/vcs/diff-target";
-import { runAbortableCommand } from "@hunk/vcs/async-process";
+import { CommandOutputLimitError, runAbortableCommand } from "@hunk/vcs/async-process";
 
 /**
  * Every Git command Hunk runs, and the failures they translate into.
@@ -256,8 +256,21 @@ export function parseGitNumstat(text: string): GitNumstatFile[] {
     });
 }
 
-/** Return whether tracked diff stats are too large to render by default. */
-export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, worktreeRoot: string | undefined) {
+/** For large sources, check the patch itself with a bounded Git read. */
+export async function shouldSkipLargeTrackedDiff(
+  file: GitNumstatFile,
+  worktreeRoot: string | undefined,
+  input: ExtensionVcsDiffInput,
+  {
+    colorMoved = null,
+    gitExecutable = "git",
+    signal,
+  }: {
+    colorMoved?: GitColorMovedOptions | null;
+    gitExecutable?: string;
+    signal?: AbortSignal;
+  } = {},
+) {
   if (file.additions + file.deletions > LARGE_DIFF_FILE_MAX_LINES) {
     return true;
   }
@@ -268,9 +281,27 @@ export function shouldSkipLargeTrackedDiff(file: GitNumstatFile, worktreeRoot: s
 
   try {
     // lstat: a tracked symlink's content is its short link text, not the size of its target.
-    return fs.lstatSync(join(worktreeRoot, file.path)).size > LARGE_DIFF_FILE_MAX_BYTES;
+    if (fs.lstatSync(join(worktreeRoot, file.path)).size <= LARGE_DIFF_FILE_MAX_BYTES) return false;
   } catch {
     return false;
+  }
+
+  const args = buildGitDiffArgs(
+    { ...input, pathspecs: [`:(top,literal)${file.path}`] },
+    [],
+    colorMoved,
+  );
+  try {
+    const result = await runAbortableCommand([gitExecutable, ...args], {
+      cwd: worktreeRoot,
+      signal,
+      maxOutputBytes: LARGE_DIFF_FILE_MAX_BYTES,
+    });
+    if (result.exitCode !== 0) throw translateGitExitFailure(input, result.stderr);
+    return false;
+  } catch (error) {
+    if (error instanceof CommandOutputLimitError) return true;
+    throw error;
   }
 }
 

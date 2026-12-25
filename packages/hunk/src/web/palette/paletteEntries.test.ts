@@ -142,16 +142,29 @@ describe("help overlay parity", () => {
             entry.commandIds.some(
               (id) => isWebImplementedCommand(id) && webCommandChords(keymap, id).length > 0,
             ));
-        expect({ row: entry.description, shown: shownDescriptions.has(entry.description) }).toEqual(
-          {
-            row: entry.description,
-            shown: works,
-          },
-        );
+        const row = entry.pageDescription ?? entry.description;
+        expect({ row, shown: shownDescriptions.has(row) }).toEqual({ row, shown: works });
       }
     }
     expect(documented).toContain("hunk.app.quit");
     expect(shownDescriptions.has("quit")).toBe(false);
+  });
+
+  // Intent: a row's words describe every command it was written for, so a row the page only
+  // partly implements needs words of its own rather than naming a command that is not there.
+  test("words a partly implemented row for the commands the page has", () => {
+    for (const entry of HELP_SECTIONS.flatMap((section) => [...section.entries])) {
+      if (!("commandIds" in entry)) continue;
+      const implemented = entry.commandIds.filter(isWebImplementedCommand).length;
+      if (implemented === 0 || implemented === entry.commandIds.length) continue;
+      expect({ row: entry.description, page: typeof entry.pageDescription }).toEqual({
+        row: entry.description,
+        page: "string",
+      });
+    }
+    const rows = buildWebHelpSections(defaultWebKeymap()).flatMap((section) => section.rows);
+    expect(rows).toContainEqual({ keys: "l / w", description: "line numbers / wrap" });
+    expect(rows).toContainEqual({ keys: "Up / Down", description: "scroll line by line" });
   });
 
   test("adds the page's own chords under Browser", () => {
