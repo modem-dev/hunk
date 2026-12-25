@@ -11,6 +11,7 @@
  */
 import { forwardRef, useState } from "react";
 import { Icon } from "../icons/Icon";
+import { focusReviewStream } from "./focusReturn";
 
 export interface FilterFieldProps {
   filterText: string;
@@ -44,7 +45,7 @@ export const FilterField = forwardRef<HTMLInputElement, FilterFieldProps>(
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
-              (event.target as HTMLInputElement).blur();
+              focusReviewStream();
             }
           }}
         />
@@ -95,13 +96,15 @@ export function ReviewActions(props: ReviewActionsProps) {
         className="tool-button icon-button toolbar-action"
         data-testid="refresh"
         aria-busy={props.refreshing}
-        disabled={props.refreshing || props.sessionEnded}
+        // Not `disabled` while refreshing: that would drop the focus of whoever pressed it.
+        aria-disabled={props.refreshing || undefined}
+        disabled={props.sessionEnded}
         title={
           props.refreshKeyHint
             ? `Reload the review's input (${props.refreshKeyHint})`
             : "Reload the review's input"
         }
-        onClick={props.onRefresh}
+        onClick={props.refreshing ? undefined : props.onRefresh}
       >
         <Icon name="refresh" className={props.refreshing ? "spinning" : undefined} />
         <span className="visually-hidden">{props.refreshing ? "Refreshing…" : "Refresh"}</span>

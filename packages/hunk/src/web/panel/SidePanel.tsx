@@ -10,6 +10,7 @@
  * pattern: focusable, with its width bounds, moved by the arrow keys, Home, and End as well as
  * by dragging; a drag the browser cancels ends like one released.
  */
+import { ReturnFocusOnUnmount, SIDE_PANEL_TOGGLE_ID } from "../app/focusReturn";
 import { Icon } from "../icons/Icon";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
@@ -98,7 +99,8 @@ export function SidePanel(props: SidePanelProps) {
   };
 
   return (
-    <>
+    <aside className="pane-landmark" aria-label="Review tools">
+      <ReturnFocusOnUnmount within=".side-panel, .side-panel-resizer" toId={SIDE_PANEL_TOGGLE_ID} />
       <div
         className="side-panel-resizer"
         role="separator"
@@ -113,12 +115,8 @@ export function SidePanel(props: SidePanelProps) {
         onPointerDown={startResize}
         onKeyDown={onResizeKeyDown}
       />
-      <aside
-        id="side-panel"
-        className="side-panel"
-        aria-label="Review tools"
-        data-testid="side-panel"
-      >
+      <div id="side-panel" className="side-panel" data-testid="side-panel">
+        <h2 className="visually-hidden">Review tools</h2>
         <div className="side-panel-header">
           <div
             className="side-panel-tabs"
@@ -164,7 +162,7 @@ export function SidePanel(props: SidePanelProps) {
         >
           {active.render()}
         </div>
-      </aside>
-    </>
+      </div>
+    </aside>
   );
 }

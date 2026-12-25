@@ -116,7 +116,8 @@ export interface WebHelpSection {
  * Build the help overlay: the shared sections, keyed with this page's chords.
  *
  * A row lists only commands the page implements and binds; a row left with none, and a
- * terminal-only row, is dropped. `extraRows` are the page's own chords (its dialogs and the
+ * terminal-only row, is dropped. A row whose shared words name something the page lacks has
+ * words of its own (`pageDescription`). `extraRows` are the page's own chords (its dialogs and the
  * composer's save chord), shown last under "Browser".
  */
 export function buildWebHelpSections(
@@ -127,7 +128,8 @@ export function buildWebHelpSections(
     title: section.title,
     rows: section.entries.flatMap((entry): WebHelpRow[] => {
       if (entry.terminalOnly) return [];
-      if ("keys" in entry) return [{ keys: entry.keys, description: entry.description }];
+      const description = entry.pageDescription ?? entry.description;
+      if ("keys" in entry) return [{ keys: entry.keys, description }];
       const labels = entry.commandIds.flatMap((id) => {
         if (!isWebImplementedCommand(id)) return [];
         const chords = webCommandChords(keymap, id);
@@ -136,9 +138,7 @@ export function buildWebHelpSections(
           ? chords.map(formatKeyChord)
           : [formatKeyChord(chords[0]!)];
       });
-      return labels.length > 0
-        ? [{ keys: labels.join(" / "), description: entry.description }]
-        : [];
+      return labels.length > 0 ? [{ keys: labels.join(" / "), description }] : [];
     }),
   }));
   return [...shared, { title: "Browser", rows: [...extraRows] }].filter(
