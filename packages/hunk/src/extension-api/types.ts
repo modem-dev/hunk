@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -764,6 +764,12 @@ export type ExtensionVcsDiffInput =
       /** One revision or range expression in the selected backend's language. */
       range?: string;
       rangeEndpoints?: never;
+      /**
+       * True for `--merge-base`: the old side is the merge base of `range` and the checked-out
+       * revision, resolved again on every load, instead of `range` itself. `range` is always set.
+       * Reject the request when the backend cannot honor it. Added in extension API version 34.
+       */
+      mergeBase?: boolean;
       staged: boolean;
       pathspecs?: string[];
       options: ExtensionVcsReviewOptions;
@@ -773,6 +779,8 @@ export type ExtensionVcsDiffInput =
       range?: never;
       /** Two explicit revisions, kept separate so each backend can spell the comparison correctly. */
       rangeEndpoints: ExtensionVcsRangeEndpoints;
+      /** Never true here: `--merge-base` always arrives with a single `range`. */
+      mergeBase?: boolean;
       staged: boolean;
       pathspecs?: string[];
       options: ExtensionVcsReviewOptions;

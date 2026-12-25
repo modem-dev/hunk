@@ -197,6 +197,7 @@ describe("extension status boundary", () => {
     current.reviewActions = [{ id: "unstaged", label: "Working changes" }];
     for (const comparison of [
       { range: "base" },
+      { range: "base", mergeBase: true },
       { rangeEndpoints: { from: "base", to: "working" } },
     ]) {
       const capability = toInternalVcsStatus({

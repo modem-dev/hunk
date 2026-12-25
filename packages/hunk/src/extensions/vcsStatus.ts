@@ -295,6 +295,7 @@ export function toInternalVcsStatus(value: unknown): ExtensionVcsStatusCapabilit
               staged: z.boolean(),
               range: text.optional(),
               rangeEndpoints: z.object({ from: text, to: text }).optional(),
+              mergeBase: z.boolean().optional(),
               options: z.object({
                 excludeUntracked: z.boolean().optional(),
                 colorMoved: z.boolean().optional(),
@@ -306,16 +307,21 @@ export function toInternalVcsStatus(value: unknown): ExtensionVcsStatusCapabilit
           throw new Error("Status review must match its staged/unstaged action.");
         if (
           result.cwd !== inspectedPath ||
-          (result.input.range !== undefined && result.input.rangeEndpoints !== undefined)
+          (result.input.range !== undefined && result.input.rangeEndpoints !== undefined) ||
+          (result.input.mergeBase && result.input.range === undefined)
         ) {
           throw new Error("Status review must retain its inspected target and one comparison.");
         }
-        const { range, rangeEndpoints, ...input } = result.input;
+        const { range, rangeEndpoints, mergeBase, ...input } = result.input;
         return {
           cwd: result.cwd,
           input: rangeEndpoints
             ? { ...input, rangeEndpoints }
-            : { ...input, ...(range === undefined ? {} : { range }) },
+            : {
+                ...input,
+                ...(range === undefined ? {} : { range }),
+                ...(mergeBase ? { mergeBase } : {}),
+              },
         };
       }),
     ...(watchPlan

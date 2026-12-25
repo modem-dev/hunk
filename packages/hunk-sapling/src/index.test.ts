@@ -378,6 +378,15 @@ describe("SaplingVcsAdapter without the sl binary", () => {
     ).rejects.toThrow("Sapling has no staging area");
   });
 
+  test("rejects merge-base diffs before spawning sl", async () => {
+    await expect(
+      SaplingVcsAdapter.operations["working-tree-diff"]!.load(
+        { kind: "vcs", range: "main", mergeBase: true, staged: false, options: {} },
+        { cwd: tmpdir() },
+      ),
+    ).rejects.toThrow("`hunk diff --merge-base` requires Git VCS mode");
+  });
+
   test("does not expose a stash-show operation", () => {
     expect(slOperations["stash-show"]).toBeUndefined();
   });

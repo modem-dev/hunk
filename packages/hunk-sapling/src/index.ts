@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   buildSlDiffArgs,
   buildSlShowArgs,
+  createSlMergeBaseError,
   createSlStagedError,
   listSlUntrackedFiles,
   listSlUntrackedFilesAsync,
@@ -93,6 +94,9 @@ export function createSaplingVcsAdapter({
         async load(input, { cwd, signal }) {
           if (input.staged) {
             throw createSlStagedError(input);
+          }
+          if (input.mergeBase) {
+            throw createSlMergeBaseError();
           }
           const diffArgs = buildSlDiffArgs(input);
           const repoRoot = await resolveSlRepoRootAsync(input, { cwd, slExecutable, signal });

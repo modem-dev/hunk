@@ -400,6 +400,34 @@ describe("parseCli", () => {
     expect(parsed).not.toHaveProperty("range", "main..feature");
   });
 
+  test("parses --merge-base as a flag on one ref, wherever Git accepts it", async () => {
+    for (const args of [
+      ["--merge-base", "main"],
+      ["main", "--merge-base"],
+    ]) {
+      expect(await parseCli(["bun", "hunk", "diff", ...args])).toMatchObject({
+        kind: "vcs",
+        range: "main",
+        mergeBase: true,
+        staged: false,
+      });
+    }
+    expect(
+      await parseCli(["bun", "hunk", "diff", "--merge-base", "--cached", "main", "--", "src"]),
+    ).toMatchObject({ range: "main", mergeBase: true, staged: true, pathspecs: ["src"] });
+    expect(await parseCli(["bun", "hunk", "diff", "main"])).not.toHaveProperty("mergeBase");
+  });
+
+  test("rejects --merge-base without exactly one ref", async () => {
+    const diff = (...args: string[]) => parseCli(["bun", "hunk", "diff", "--merge-base", ...args]);
+
+    await expect(diff()).rejects.toThrow("needs a ref");
+    await expect(diff("--", "src")).rejects.toThrow("needs a ref");
+    await expect(diff("main", "feature")).rejects.toThrow("takes exactly one ref");
+    await expect(diff("main", "a.ts", "b.ts")).rejects.toThrow("takes exactly one ref");
+    await expect(diff("--files", "a.ts", "b.ts")).rejects.toThrow("exactly two file paths");
+  });
+
   test("keeps two revisions structured when pathspecs follow the separator", async () => {
     expect(
       await parseCli(["bun", "hunk", "diff", "main", "feature", "--", "src/app.ts"]),
