@@ -612,6 +612,44 @@ describe("ReviewSessionHost file replacement", () => {
     expect(host.getAnnotationIndex().annotatedFileKeys.has(host.fileKeyFor("beta")!)).toBe(true);
   });
 
+  test("a thread follows its shifted line on every reload until that line changes", () => {
+    /** Build a new file whose noted line has the given lines above it. */
+    const createTestVersion = (above: string[], noted = "function applyInterest() {}") =>
+      createTestDiffFile({
+        before: "",
+        after: lines(...above, "function getBalance() {}", noted),
+        id: "account",
+        path: "account.ts",
+      });
+    const host = createTestHost([createTestVersion([])]);
+    host.addLiveComment({ filePath: "account.ts", side: "new", line: 2, summary: "why?" }, "mcp:1");
+    host.addLiveComment({ replyTo: "mcp:1", summary: "because" }, "mcp:2");
+    const placements = () =>
+      host
+        .getSnapshot()
+        .liveNotes.map(({ note, resolution }) => [note.anchor.newRange?.[0], resolution]);
+
+    host.replaceFiles([createTestVersion(["// one", "// two"])]);
+    expect(placements()).toEqual([
+      [4, "active"],
+      [4, "active"],
+    ]);
+    host.replaceFiles([createTestVersion(["// one", "// two", "// three"])]);
+    expect(placements()).toEqual([
+      [5, "active"],
+      [5, "active"],
+    ]);
+
+    // Once the line itself changes, the note stays put for good instead of adopting its
+    // new neighbour as the line it was written on.
+    host.replaceFiles([createTestVersion(["// one"], "function addInterest() {}")]);
+    host.replaceFiles([createTestVersion([], "function addInterest() {}")]);
+    expect(placements()).toEqual([
+      [5, "stale"],
+      [5, "stale"],
+    ]);
+  });
+
   test("drops notes on a file a reload removed from the published summaries", () => {
     const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
     host.addLiveComment({ filePath: "beta.ts", hunkIndex: 0, summary: "on beta" }, "mcp:1");

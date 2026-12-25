@@ -15,6 +15,7 @@ import {
   HUNK_SESSION_API_VERSION,
   HUNK_SESSION_DAEMON_VERSION,
 } from "../protocol";
+import type { SessionReviewNoteSummary } from "../types";
 import {
   createHttpHunkSessionCliClient,
   formatClearCommentsOutput,
@@ -26,6 +27,7 @@ import {
   formatHighlightOutput,
   formatListOutput,
   formatNavigationOutput,
+  formatNoteListOutput,
   formatReloadOutput,
   formatRemoveCommentOutput,
   formatReviewOutput,
@@ -590,6 +592,7 @@ describe("Hunk session CLI formatters", () => {
       additions: 2,
       deletions: 1,
       hunkCount: 2,
+      patch: undefined,
       hunks: [
         createTestSessionReviewHunk({ index: 0, header: "@@ -1,1 +1,2 @@" }),
         createTestSessionReviewHunk({ index: 1, header: "@@ -10,1 +11,1 @@" }),
@@ -601,6 +604,7 @@ describe("Hunk session CLI formatters", () => {
       additions: 0,
       deletions: 1,
       hunkCount: 1,
+      patch: undefined,
     });
 
     expect(
@@ -635,6 +639,94 @@ describe("Hunk session CLI formatters", () => {
         "      hunk 1: @@ -1,1 +1,1 @@",
         "",
       ].join("\n"),
+    );
+  });
+
+  test("review and note formatters remove terminal controls from ids and hunk headers", () => {
+    // Sidecar files choose note ids, and the reviewed patch supplies the text after a hunk range.
+    const note = {
+      noteId: "note\u001b]0;title\u0007-1",
+      source: "ai",
+      filePath: "src/app.ts",
+      body: "Check this",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      editable: false,
+    } satisfies SessionReviewNoteSummary;
+    const file = createTestSessionReviewFile({
+      hunks: [createTestSessionReviewHunk({ index: 0, header: "@@ -1 +1 @@ \u001b[31mrun()" })],
+    });
+
+    const review = formatReviewOutput(
+      createTestSessionReview({ files: [file], reviewNotes: [note] }),
+    );
+    expect(review).toContain("  - note-1 [ai] src/app.ts: Check this\n");
+    expect(review).toContain("      hunk 1: @@ -1 +1 @@ run()\n");
+    expect(formatNoteListOutput(selector, [note])).toStartWith("note-1  src/app.ts [ai]\n");
+  });
+
+  test("review output includes resolved patch bodies without changing their diff lines", () => {
+    const output = formatReviewOutput(
+      createTestSessionReview({
+        files: [
+          createTestSessionReviewFile({
+            path: "added.txt",
+            patch: [
+              "diff --git a/added.txt b/added.txt",
+              "--- /dev/null",
+              "+++ b/added.txt",
+              "@@ -0,0 +1,2 @@",
+              "+first",
+              "+second",
+            ].join("\n"),
+          }),
+        ],
+      }),
+    );
+
+    expect(output).toContain(
+      "      patch:\ndiff --git a/added.txt b/added.txt\n--- /dev/null\n+++ b/added.txt\n@@ -0,0 +1,2 @@\n+first\n+second\n",
+    );
+  });
+
+  test("review output neutralizes patch controls while preserving diff layout", () => {
+    const output = formatReviewOutput(
+      createTestSessionReview({
+        files: [
+          createTestSessionReviewFile({
+            path: "unsafe.txt",
+            patch: "@@ -0,0 +1 @@\n+before\x1b[2Jafter\n+\tindented",
+          }),
+        ],
+      }),
+    );
+
+    expect(output).not.toContain("\x1b");
+    expect(output).toContain("@@ -0,0 +1 @@\n+beforeafter\n+\tindented\n");
+  });
+
+  test("review output renders populated notes but omits an empty Notes section", () => {
+    const withoutNotes = formatReviewOutput(createTestSessionReview({ reviewNotes: [] }));
+    const withNotes = formatReviewOutput(
+      createTestSessionReview({
+        reviewNoteCount: 1,
+        reviewNotes: [
+          {
+            noteId: "user:1",
+            source: "user",
+            filePath: "src/app.ts",
+            body: "Please simplify this.",
+            author: "user",
+            createdAt: "2026-05-10T00:00:00.000Z",
+            editable: true,
+          },
+        ],
+      }),
+    );
+
+    expect(withoutNotes).toContain("Review notes: 0\nFiles:");
+    expect(withoutNotes).not.toContain("Notes:");
+    expect(withNotes).toContain(
+      "Review notes: 1\nNotes:\n  - user:1 [user] src/app.ts: Please simplify this.\nFiles:",
     );
   });
 
@@ -723,6 +815,13 @@ describe("Hunk session CLI formatters", () => {
     ).toBe(
       "comment-3  src/app.ts:20 (new)\n  hunk: 2\n  summary: Check this branch\n  author: pi\n",
     );
+
+    // Comment text comes from other agents, so its terminal controls must not reach the terminal.
+    expect(
+      formatCommentListOutput(selector, [
+        createTestSessionLiveComment({ summary: "S\u001b[31mred\u001b]0;title\u0007" }),
+      ]),
+    ).toContain("  summary: Sred\n");
 
     expect(
       formatRemoveCommentOutput(selector, {

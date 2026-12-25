@@ -16,6 +16,8 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitReviewRootAsync,
+  resolveGitStashRevision,
   resolveGitSubmoduleLogAsync,
   runGitTextAsync,
   shouldSkipLargeTrackedDiff,
@@ -379,7 +381,11 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const repoRoot = await resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal });
+          const { repoRoot, hasWorktree } = await resolveGitReviewRootAsync(input, {
+            cwd,
+            gitExecutable,
+            signal,
+          });
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
           const comparison = await createGitComparisonReview(
@@ -435,9 +441,19 @@ export function createGitVcsAdapter({
             gitExecutable,
             signal,
           });
-          const largeTrackedFiles = parseGitNumstat(numstat).filter((file) =>
-            shouldSkipLargeTrackedDiff(file, repoRoot),
-          );
+          const largeTrackedFiles: ReturnType<typeof parseGitNumstat> = [];
+          for (const file of parseGitNumstat(numstat)) {
+            if (
+              await shouldSkipLargeTrackedDiff(
+                file,
+                hasWorktree ? repoRoot : undefined,
+                patchInput,
+                { colorMoved, gitExecutable, signal },
+              )
+            ) {
+              largeTrackedFiles.push(file);
+            }
+          }
 
           return {
             repoRoot,
@@ -568,7 +584,7 @@ export function createGitVcsAdapter({
           const { revisionId: _revisionId, ...sourceCapability } =
             await createGitRevisionSourceCapabilityAsync(
               input,
-              input.ref ?? "stash@{0}",
+              resolveGitStashRevision(input.ref),
               repoRoot,
               gitExecutable,
               signal,
