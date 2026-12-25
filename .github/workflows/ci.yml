@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+  # Exercise the real Ubuntu 24.04 binary check before merging changes to its setup.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ci.yml
+      - .github/scripts/configure-ubuntu-apt-mirror.sh
 
 env:
   SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
@@ -25,7 +32,7 @@ jobs:
       - name: Detect code changes
         id: detect
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: .github/scripts/detect-code-changes.sh "$BASE_SHA" "$HEAD_SHA"
 
@@ -41,10 +48,15 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.4
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
 
       - name: Install Jujutsu
-        uses: taiki-e/install-action@07b4745e0c39a41822af610387492e3e53aa222b # v2.83.4
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: jj-cli
 
@@ -81,8 +93,220 @@ jobs:
       - name: Test suite
         run: bun run test
 
+      - name: Real Node broker adapter tests
+        run: bun run test:session-broker-node
+
+  pty-integration:
+    name: PTY integration tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify terminal tools
+        run: |
+          command -v script
+          command -v timeout
+
       - name: PTY integration tests
         run: bun run test:integration
+
+  web-browser:
+    name: Browser review page tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HUNK_TEST_EXECUTABLE: ${{ github.workspace }}/dist/hunk
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        timeout-minutes: 10
+        # ubuntu-latest already carries Chromium's system libraries, so only the browser is fetched.
+        run: bunx playwright install chromium
+
+      - name: Build standalone Hunk with browser assets
+        run: bun run build:bin
+
+      - name: Verify syntax highlighting in the standalone binary
+        run: bun test ./test/pty/highlighting.test.ts
+
+      - name: Browser review page tests
+        run: bunx --no-install playwright test --config test/web/playwright.config.ts
+
+  coverage-bun:
+    name: Default suite coverage
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install Jujutsu
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: jj-cli
+
+      - name: Install Sapling
+        run: |
+          sudo apt-get install -y xz-utils
+          sudo mkdir -p /opt/sapling
+          SAPLING_URL="https://github.com/facebook/sapling/releases/download/0.2.20260317-201835%2B0234c21f/sapling-0.2.20260317-201835%2B0234c21f-linux-x64.tar.xz"
+          SAPLING_SHA256="2dca0b964a2f3e2e3ad3f4f01794dc7e829de4aedddb2798a7bae883ce6cd71f"
+          curl -fsSL "$SAPLING_URL" -o /tmp/sapling.tar.xz
+          echo "$SAPLING_SHA256  /tmp/sapling.tar.xz" | sha256sum --check
+          sudo tar -xJf /tmp/sapling.tar.xz -C /opt/sapling
+          sudo ln -s /opt/sapling/sl /usr/local/bin/sl
+          sl version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test suite with coverage
+        # Measurement only: the validation job runs the same suite uninstrumented and owns its
+        # result. Instrumentation slows execution, so a failure here is reported, not fatal; the
+        # coverage gate still sees what the run executed.
+        run: |
+          if ! bun run test:coverage; then
+            echo "::warning title=Instrumented default suite failed::Coverage reflects a partial run; see the validation job for the authoritative result."
+          fi
+
+      - name: Upload Bun test coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-bun
+          path: coverage/bun
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage-web:
+    name: Browser suite coverage
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        timeout-minutes: 10
+        # ubuntu-latest already carries Chromium's system libraries, so only the browser is fetched.
+        run: bunx playwright install chromium
+
+      - name: Browser review page tests with coverage
+        # Measurement only: the browser job runs the same suite uninstrumented and owns its
+        # result. Builds the page with external source maps, then runs the Playwright suite.
+        run: |
+          if ! bun run test:web:coverage; then
+            echo "::warning title=Instrumented browser suite failed::Coverage reflects a partial run; see the browser job for the authoritative result."
+          fi
+
+      - name: Upload browser coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-web
+          path: coverage/web/lcov
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage:
+    name: Line coverage
+    needs:
+      - changes
+      - coverage-bun
+      - coverage-web
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download Bun test coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-bun
+          path: coverage/bun
+
+      - name: Download browser coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-web
+          path: coverage/web/lcov
+
+      - name: Enforce line coverage
+        # Counts every runtime module under packages/*/src, including ones no test loads.
+        # Naming the shell turns on pipefail; without it, tee would hide a failed threshold.
+        shell: bash
+        run: bun run coverage:report --min 90 | tee coverage/report.txt
+
+      - name: Summarize line coverage
+        if: always()
+        run: |
+          if [[ -f coverage/report.txt ]]; then
+            {
+              echo '### Line coverage'
+              echo '```'
+              cat coverage/report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   tty-smoke:
     name: Terminal smoke tests
@@ -96,7 +320,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -121,10 +345,10 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.4
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
 
@@ -142,7 +366,7 @@ jobs:
           pkg_dir="$(mktemp -d)"
           install_dir="$(mktemp -d)"
           node_dir="$(dirname "$(command -v node)")"
-          npm pack --pack-destination "$pkg_dir" >/dev/null
+          npm pack ./packages/hunk --ignore-scripts --pack-destination "$pkg_dir" >/dev/null
           pkg="$(find "$pkg_dir" -maxdepth 1 -name 'hunkdiff-*.tgz' | head -n1)"
           npm install -g --prefix "$install_dir" "$pkg"
           PATH="$install_dir/bin:$node_dir:/usr/bin:/bin"
@@ -174,10 +398,10 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.4
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
 
@@ -202,7 +426,9 @@ jobs:
     name: Build compiled binary
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # Ubuntu 26.04 cloud libraries require x86-64-v3 and SIGILL under Nehalem even for /bin/true.
+    # Keep the emulated process's userland compatible with the CPU this job verifies.
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -210,7 +436,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.14
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -222,10 +448,12 @@ jobs:
       # Emulating a pre-AVX CPU here catches a dropped baseline target on main rather than
       # after a release ships a binary that cannot start.
       - name: Verify the binary starts without AVX2
+        timeout-minutes: 10
         run: |
+          sudo bash .github/scripts/configure-ubuntu-apt-mirror.sh
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user-static
-          qemu-x86_64-static -cpu Nehalem dist/hunk --version
+          sudo apt-get install -y --no-install-recommends qemu-user
+          qemu-x86_64 -cpu Nehalem dist/hunk --version
 
       - name: Verify compiled binary watch mode
         run: bun test ./test/pty/watch.test.ts
@@ -233,7 +461,7 @@ jobs:
           HUNK_TEST_EXECUTABLE: ${{ github.workspace }}/dist/hunk
 
       - name: Upload binary artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hunk-linux-binary
           path: dist/hunk

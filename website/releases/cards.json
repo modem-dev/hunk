@@ -3,17 +3,71 @@
     "slug": "index",
     "title": "Changelog",
     "tagline": "Every Hunk release, grouped by minor series.",
-    "meta": "20 release series · March 2026 – August 2026",
-    "chips": ["0.20", "0.19", "0.18", "0.17", "0.16", "…"],
-    "alt": "Hunk changelog — 20 release series · March 2026 – August 2026"
+    "meta": "27 release series · March 2026 – December 2026",
+    "chips": ["0.27", "0.26", "0.25", "0.24", "0.23", "…"],
+    "alt": "Hunk changelog — 27 release series · March 2026 – December 2026"
+  },
+  {
+    "slug": "0.27",
+    "title": "Hunk 0.27",
+    "tagline": "Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and…",
+    "meta": "Prerelease · December 23, 2026 · 1 release · 17 changes",
+    "alt": "Hunk 0.27 release notes — Prerelease · December 23, 2026 · 1 release · 17 changes"
+  },
+  {
+    "slug": "0.26",
+    "title": "Hunk 0.26",
+    "tagline": "Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back…",
+    "meta": "December 7, 2026 – December 14, 2026 · 3 releases · 64 changes",
+    "chips": ["0.26.0", "0.26.0-beta.1", "0.26.0-beta.0"],
+    "latest": true,
+    "alt": "Hunk 0.26 release notes — December 7, 2026 – December 14, 2026 · 3 releases · 64 changes"
+  },
+  {
+    "slug": "0.25",
+    "title": "Hunk 0.25",
+    "tagline": "Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a…",
+    "meta": "November 11, 2026 · 1 release · 23 changes",
+    "alt": "Hunk 0.25 release notes — November 11, 2026 · 1 release · 23 changes"
+  },
+  {
+    "slug": "0.24",
+    "title": "Hunk 0.24",
+    "tagline": "Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and…",
+    "meta": "October 13, 2026 – October 24, 2026 · 4 releases · 123 changes",
+    "chips": ["0.24.1", "0.24.0", "0.24.0-beta.1", "0.24.0-beta.0"],
+    "alt": "Hunk 0.24 release notes — October 13, 2026 – October 24, 2026 · 4 releases · 123 changes"
+  },
+  {
+    "slug": "0.23",
+    "title": "Hunk 0.23",
+    "tagline": "Hunk 0.23 brings diff search, bundled GitHub review, an inline status line, and a default theme that follows your terminal, while making…",
+    "meta": "September 30, 2026 · 1 release · 18 changes",
+    "alt": "Hunk 0.23 release notes — September 30, 2026 · 1 release · 18 changes"
+  },
+  {
+    "slug": "0.22",
+    "title": "Hunk 0.22",
+    "tagline": "Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections…",
+    "meta": "September 8, 2026 – September 10, 2026 · 3 releases · 81 changes",
+    "chips": ["0.22.0", "0.22.0-beta.1", "0.22.0-beta.0"],
+    "alt": "Hunk 0.22 release notes — September 8, 2026 – September 10, 2026 · 3 releases · 81 changes"
+  },
+  {
+    "slug": "0.21",
+    "title": "Hunk 0.21",
+    "tagline": "Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and…",
+    "meta": "August 30, 2026 – September 4, 2026 · 4 releases · 77 changes",
+    "chips": ["0.21.1", "0.21.0", "0.21.0-beta.1", "0.21.0-beta.0"],
+    "alt": "Hunk 0.21 release notes — August 30, 2026 – September 4, 2026 · 4 releases · 77 changes"
   },
   {
     "slug": "0.20",
     "title": "Hunk 0.20",
-    "tagline": "Hunk 0.20 adds a checksum-verified one-line installer and self-updates, launches a directory of 12 community extensions, and makes…",
-    "meta": "August 25, 2026 · 1 release · 11 changes",
-    "latest": true,
-    "alt": "Hunk 0.20 release notes — August 25, 2026 · 1 release · 11 changes"
+    "tagline": "Hunk 0.20 adds a one-line installer with conditional checksum verification and self-updates, launches a directory of 12 community…",
+    "meta": "August 25, 2026 – August 29, 2026 · 2 releases · 14 changes",
+    "chips": ["0.20.1", "0.20.0"],
+    "alt": "Hunk 0.20 release notes — August 25, 2026 – August 29, 2026 · 2 releases · 14 changes"
   },
   {
     "slug": "0.19",
@@ -27,9 +81,9 @@
     "slug": "0.18",
     "title": "Hunk 0.18",
     "tagline": "Hunk 0.18.0 makes reviews more precise, customizable, and extensible—while improving performance and reliability across large repositories…",
-    "meta": "August 8, 2026 – August 14, 2026 · 3 releases · 52 changes",
-    "chips": ["0.18.2", "0.18.1", "0.18.0"],
-    "alt": "Hunk 0.18 release notes — August 8, 2026 – August 14, 2026 · 3 releases · 52 changes"
+    "meta": "August 1, 2026 – August 14, 2026 · 4 releases · 90 changes",
+    "chips": ["0.18.2", "0.18.1", "0.18.0", "0.18.0-beta.0"],
+    "alt": "Hunk 0.18 release notes — August 1, 2026 – August 14, 2026 · 4 releases · 90 changes"
   },
   {
     "slug": "0.17",

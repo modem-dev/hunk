@@ -19,13 +19,13 @@
 import type {
   ReviewPublicationAddress,
   ReviewPublicationOrder,
-} from "../../src/core/review/generationOrder";
-import type { ReviewIntent } from "../../src/core/review/intents";
-import type { ReviewSelectionScope } from "../../src/core/review/navigation";
-import type { ReviewState } from "../../src/core/review/state";
-import type { ReviewNoteV1 } from "../../src/core/review/types";
-import type { HunkReviewPublicationBodyV1 } from "../../src/session/reviewHttpProtocol";
-import type { DiffFile } from "../../src/core/changeset/model";
+} from "../../packages/hunk/src/core/review/generationOrder";
+import type { ReviewIntent } from "../../packages/hunk/src/core/review/intents";
+import type { ReviewSelectionScope } from "../../packages/hunk/src/core/review/navigation";
+import type { ReviewState } from "../../packages/hunk/src/core/review/state";
+import type { ReviewNote } from "../../packages/hunk/src/core/review/types";
+import type { ReviewPublicationBody } from "../../packages/hunk/src/session/reviewHttpProtocol";
+import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
 
 export interface ConformanceGap {
   gapId: string;
@@ -110,8 +110,11 @@ export interface ReviewSnapshotProjection {
   files: Array<{ fileKey: string; contentIdentity: string }>;
   notes: Array<{
     id: string;
+    parentId?: string;
     fileKey: string;
     resolution: "active" | "stale" | "orphaned";
+    oldRange?: [number, number];
+    newRange?: [number, number];
     preferred?: ConformanceLineAddress;
     intersectingHunkIndices: number[];
     ownerHunkIndex?: number;
@@ -245,7 +248,7 @@ export interface ReviewWireConsumer {
   name: string;
   phase: string;
   parseAction: (action: Record<string, unknown>) => ReviewWireParseOutcome;
-  acceptsNote: (note: ReviewNoteV1) => boolean;
+  acceptsNote: (note: ReviewNote) => boolean;
 }
 
 /**
@@ -271,7 +274,7 @@ export interface ReviewEventFixture {
   findings: string[];
   /** What makes this payload worth stating, in one line. */
   description: string;
-  body: HunkReviewPublicationBodyV1;
+  body: ReviewPublicationBody;
   /**
    * Window size, either in bytes or relative to the payload.
    *

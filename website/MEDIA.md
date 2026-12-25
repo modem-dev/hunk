@@ -2,7 +2,7 @@
 
 ## Feature showcase captures
 
-`public/feature-*.{webp,mp4,webm}` are captured from the real TUI by `scripts/capture-media.ts`: it drives `bun run src/main.tsx` inside a PTY (tuistory), renders styled terminal frames to retina images at devicePixelRatio 2 (ghostty-opentui), composites a synthetic mouse pointer where the storyboard moves one (`scripts/assets/pointer.png`), and assembles clips into looping mp4 + webm with ffmpeg. Regenerate after user-visible changes to the review stream, layouts, mouse affordances, or themes:
+`public/feature-*.{webp,mp4,webm}` are captured from the real TUI by `scripts/capture-media.ts`: it drives `bun run packages/hunk/src/main.tsx` inside a PTY (tuistory), renders styled terminal frames to retina images at devicePixelRatio 2 (ghostty-opentui), composites a synthetic mouse pointer where the storyboard moves one (`scripts/assets/pointer.png`), and assembles clips into looping mp4 + webm with ffmpeg. Regenerate after user-visible changes to the review stream, layouts, mouse affordances, or themes:
 
 ```bash
 bun run website/scripts/capture-media.ts            # everything
@@ -13,10 +13,10 @@ bun run website/scripts/capture-media.ts mouse      # one asset: stream|agent|mo
 
 Video assets need an ffmpeg with libx264 and libvpx-vp9 on PATH (or pointed at via `FFMPEG=`). Like the other rituals in this file it is optional and Unix-oriented; website builds and tests never run it.
 
-The two workflow captures in `public/docs/images/` are optimized copies of the current product screenshots embedded in the repository README:
+The two workflow captures in `public/docs/images/` are current product screenshots used by the docs and repository README:
 
-- `review-stream.webp` — `https://github.com/user-attachments/assets/35605618-be3f-479e-b6e0-edb089910651`
-- `agent-comments.webp` — `https://github.com/user-attachments/assets/92eb8993-f044-436d-a038-8139da5ad8de`
+- `review-stream.webp` — `https://raw.githubusercontent.com/modem-dev/hunk/refs/heads/main/website/public/docs/images/review-stream.webp`
+- `agent-comments.webp` — `https://raw.githubusercontent.com/modem-dev/hunk/refs/heads/main/website/public/docs/images/agent-comments.webp`
 
 They teach the full review stream and inline agent-note workflows rather than serving as decorative art. Refresh them when those workflows visibly change.
 
@@ -27,7 +27,13 @@ magick source.png -resize '1400x>' -strip -quality 82 public/docs/images/review-
 magick source.png -resize '960x>' -strip -quality 82 public/docs/images/agent-comments.webp
 ```
 
-`public/og.png` is the shared 1200×630 social card for the landing page and documentation. Keep it aligned with the site metadata and paper/green theme.
+## Social cards
+
+`scripts/generate-og.ts` (`bun run generate:og` from the repository root) draws every social card from the logo SVGs in `public/brand/`:
+
+- `public/og.png`: the site-wide 1200×630 card for the landing page, docs, and /brand. The review window on its right is `scripts/assets/og-review-window.png`; replace that capture to refresh the product shot.
+- `assets/github-social-preview.png`: the same layout at 1280×640 for the repository. GitHub does not read it from the repo, so upload it by hand under Settings → General → Social preview after redrawing it.
+- Page cards for the changelog series, /extensions, the /compare pages, and the VCS guides. Comparison and VCS cards take their copy from `src/data/comparisons.ts` and `src/data/vcsLandingPages.ts`, so rerun the script after editing those.
 
 ## Community video thumbnails
 

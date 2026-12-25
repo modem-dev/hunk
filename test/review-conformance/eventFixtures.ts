@@ -13,9 +13,12 @@
  * byte count; how many chunks a payload needs is arithmetic, and pinning it would only
  * make the corpus brittle about sizes it is not about.
  */
-import { REVIEW_PATCH_CONTENT_TYPE, reviewResourceId } from "../../src/core/review/resources";
-import { HUNK_REVIEW_PROTOCOL_VERSION } from "../../src/session/reviewProtocol";
-import type { HunkReviewPublicationBodyV1 } from "../../src/session/reviewHttpProtocol";
+import {
+  REVIEW_PATCH_CONTENT_TYPE,
+  reviewResourceId,
+} from "../../packages/hunk/src/core/review/resources";
+import { HUNK_REVIEW_PROTOCOL_VERSION } from "../../packages/hunk/src/session/reviewProtocol";
+import type { ReviewPublicationBody } from "../../packages/hunk/src/session/reviewHttpProtocol";
 import type { ReviewEventFixture } from "./types";
 
 export const EVENT_FIXTURE_SESSION_ID = "session-conformance";
@@ -23,7 +26,7 @@ export const EVENT_FIXTURE_SESSION_ID = "session-conformance";
 const GENERATION = "generation:conformance:1";
 
 /** One publication body naming the given number of patch resources. */
-function publicationBody(resourceCount: number, stateRevision = 4): HunkReviewPublicationBodyV1 {
+function publicationBody(resourceCount: number, stateRevision = 4): ReviewPublicationBody {
   const fileKeys = Array.from(
     { length: resourceCount },
     (_unused, index) => `file:${index.toString(16).padStart(16, "0")}`,

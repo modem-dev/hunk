@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPtyHarness, dragMouse, lineIndexOf } from "./harness";
@@ -18,12 +18,38 @@ const VIM_NAVIGATION_EXTENSION = resolve(
   fileURLToPath(new URL("../../examples/extensions/vim-navigation", import.meta.url)),
 );
 
+/** An external-event workflow that changes a reviewed file and requests a host reload. */
+const REVIEW_RELOAD_EXTENSION_SOURCE = `
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export default function (hunk) {
+  hunk.events.on("reload-fixture:changed", async (_payload, ctx) => {
+    const result = await ctx.review.requestReload();
+    if (!result.ok) ctx.notify(result.detail, "error");
+  });
+
+  hunk.on("startup", (_event, ctx) => {
+    writeFileSync(join(ctx.cwd, "alpha.ts"), "export const agentReloaded = 3;\\n");
+    hunk.events.emit("reload-fixture:changed", {});
+  });
+}
+`;
+
 /** Give PTY-backed startup, reloads, and redraws headroom on slower CI machines. */
 setDefaultTimeout(30_000);
 
 afterEach(() => {
   harness.cleanup();
 });
+
+/**
+ * The key Hunk records a repo's trust under: its canonical path. A macOS temp dir reads as
+ * /var/folders/… and resolves to /private/var/folders/….
+ */
+function trustKey(repoDir: string) {
+  return realpathSync.native(repoDir);
+}
 
 /** Read the persisted repo-trust decisions from one isolated config home. */
 function readTrustState(configHome: string): Record<string, string> {
@@ -48,6 +74,46 @@ const TRANSFORM_EXTENSION_SOURCE = `export default function (hunk) {
     title: "REPO EXTENSION ACTIVE",
     files: changeset.files.filter((file) => !file.path.includes("beta")),
   }));
+}
+`;
+
+/** A delegated patch command with fixed metadata for an end-to-end pane proof. */
+const DELEGATED_REVIEW_EXTENSION_SOURCE = `import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+let patchPath;
+export default function (hunk) {
+  hunk.registerCliCommand({ name: "delegated-review", summary: "Open a delegated review" }, (_args, ctx) => {
+    patchPath = join(ctx.cwd, "delegated-review.diff");
+    writeFileSync(patchPath, [
+      "diff --git a/probe.txt b/probe.txt",
+      "--- a/probe.txt",
+      "+++ b/probe.txt",
+      "@@ -1 +1 @@",
+      "-before",
+      "+after",
+      "",
+    ].join("\\n"));
+    return {
+      kind: "delegate",
+      argv: ["patch", patchPath],
+      review: {
+        kind: "change-request",
+        provider: "GitHub",
+        title: "Delegated pane proof",
+        url: "https://github.com/modem-dev/hunk/pull/123",
+        id: "#123",
+        repository: "modem-dev/hunk",
+        author: "octocat",
+        base: "main",
+        head: "feature/pane",
+        state: "open",
+        draft: false,
+      },
+    };
+  });
+  hunk.on("shutdown", () => {
+    if (patchPath) rmSync(patchPath, { force: true });
+  });
 }
 `;
 
@@ -90,8 +156,63 @@ export default function (hunk) {
       });
     },
   });
-  hunk.registerCommand({ id: "toggle-fixture", title: "Toggle fixture", key: "y" }, (ctx) => {
+  hunk.registerCommand({ id: "toggle-fixture", title: "Toggle fixture", key: "X" }, (ctx) => {
     ctx.sidebars.toggle("fixture-sidebar");
+  });
+}
+`;
+
+/** Toggle rendered guide visibility while retaining the files pane's responsive state. */
+const INDEPENDENT_GUIDE_EXTENSION_SOURCE = `import { createElement } from "react";
+export default function (hunk) {
+  hunk.registerPane({
+    id: "guide",
+    placement: "right",
+    defaultOpen: true,
+    width: { preferred: 24, min: 16 },
+    component: () => createElement("text", { content: "INDEPENDENT GUIDE" }),
+  });
+  hunk.registerCommand({ id: "toggle", title: "Toggle guide", key: "X" }, (ctx) => {
+    if (ctx.panes.isVisible("guide")) ctx.panes.close("guide");
+    else ctx.panes.open("guide");
+  });
+}
+`;
+
+/** A scrollable pane that records host activation from its buffered content. */
+const PANE_ACTIVATION_EXTENSION_SOURCE = `import { appendFileSync } from "node:fs";
+import { createElement } from "react";
+export default function (hunk) {
+  hunk.registerPane({
+    id: "activation",
+    placement: "right",
+    defaultOpen: true,
+    onActivate: () => appendFileSync(".hunk-pane-activation.log", "pane\\n"),
+    component: () => createElement(
+      "scrollbox",
+      { width: "100%", height: "100%", scrollY: true, focused: false },
+      createElement(
+        "box",
+        { style: { width: "100%", height: 30 } },
+        createElement("text", { content: "PANE ACTIVATE TARGET" }),
+      ),
+    ),
+  });
+}
+`;
+
+/** A pane whose `available` accepts every file, so each selection change asks it again. */
+const AVAILABLE_PANE_EXTENSION_SOURCE = `import { createElement } from "react";
+const pathOf = ({ files, selectedFileId }) =>
+  files.find((file) => file.id === selectedFileId)?.path;
+export default function (hunk) {
+  hunk.registerPane({
+    id: "available",
+    placement: "right",
+    width: { preferred: 32, min: 20 },
+    defaultOpen: true,
+    available: (context) => pathOf(context) !== undefined,
+    component: (props) => createElement("text", {}, "AVAILABLE " + pathOf(props)),
   });
 }
 `;
@@ -135,7 +256,7 @@ export default function (hunk) {
       }),
     });
   }
-  hunk.registerCommand({ id: "toggle-edges", title: "Toggle edge panes", key: "y" }, (ctx) => {
+  hunk.registerCommand({ id: "toggle-edges", title: "Toggle edge panes", key: "X" }, (ctx) => {
     ctx.panes.toggle("top");
     ctx.panes.toggle("bottom");
   });
@@ -150,7 +271,7 @@ export default function (hunk) {
  * that the refresh controls route: a valid refresh answers with the fixture's
  * own toast, an unknown id with the host's attribution warning. The paint
  * decisions themselves (columns, tones, backgrounds) are unit-tested in
- * src/ui/diff/lineHighlightPaint.test.ts and rowStyle.test.ts.
+ * packages/hunk/src/ui/diff/lineHighlightPaint.test.ts and rowStyle.test.ts.
  */
 const LINE_HIGHLIGHT_EXTENSION_SOURCE = `export default function (hunk) {
   hunk.registerLineHighlighter({
@@ -245,7 +366,7 @@ export default function (hunk) {
 `;
 
 const DIALOG_EXTENSION_SOURCE = `export default function (hunk) {
-  hunk.registerCommand({ id: "ask", title: "Ask", key: "y" }, async (ctx) => {
+  hunk.registerCommand({ id: "ask", title: "Ask", key: "X" }, async (ctx) => {
     const proceed = await ctx.dialogs.confirm({
       title: "Reformat the changeset?",
       body: "Nothing is written to disk. This deliberately long explanation wraps across many terminal rows while the actions remain pinned below it.",
@@ -256,12 +377,155 @@ const DIALOG_EXTENSION_SOURCE = `export default function (hunk) {
 }
 `;
 
+/**
+ * A repo-local extension driving the status line: `ctrl+g` asks for a line on the prompt row
+ * and reports the answer as a persistent item; `ctrl+t` fills the row with items of different
+ * priorities so overflow is visible.
+ */
+const STATUS_LINE_EXTENSION_SOURCE = `export default function (hunk) {
+  hunk.registerCommand({ id: "ask", title: "Ask", key: "ctrl+g" }, async (ctx) => {
+    const answer = await ctx.prompts.line({ prefix: ">", placeholder: "say something" });
+    ctx.statusLine.set({
+      id: "answer",
+      spans: [{ text: "answer=" + String(answer), tone: "accent" }],
+      priority: 1,
+    });
+  });
+  hunk.registerCommand({ id: "fill", title: "Fill", key: "ctrl+t" }, (ctx) => {
+    ctx.statusLine.set({ id: "keep", spans: [{ text: "KEEP-ME" }], priority: 5 });
+    ctx.statusLine.set({ id: "drop", spans: [{ text: "DROP-ME-FIRST-" + "x".repeat(70) }], priority: 0 });
+    ctx.statusLine.set({ id: "right", spans: [{ text: "RIGHT" }], alignment: "right", priority: 3 });
+  });
+}
+`;
+
 describe("PTY extensions", () => {
+  test("an extension event reloads agent changes without watch mode", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(REVIEW_RELOAD_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+        "diff",
+        "--mode",
+        "unified",
+      ],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/agentReloaded/, { timeout: 20_000 });
+      expect(frame).toContain("alpha.ts");
+      expect(frame).not.toContain("alphaValue");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("shows delegated change-request info above the review beside the files pane", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(DELEGATED_REVIEW_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+        "delegated-review",
+      ],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("OPEN · #123 · Delegated pane proof") && text.includes("after"),
+        20_000,
+      );
+      expect(frame).toContain("octocat · GitHub · modem-dev/hunk · main ← feature/pane");
+      const infoLine = lineIndexOf(frame, "OPEN · #123");
+      expect(frame.split("\n")[infoLine + 2]).toContain("─");
+      expect(infoLine).toBeLessThan(lineIndexOf(frame, "after"));
+    } finally {
+      session.close();
+    }
+  });
+
+  test("does not reserve review-info rows for an ordinary patch", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(NOTIFY_EXTENSION_SOURCE);
+    const patch = join(fixture.dir, "ordinary.diff");
+    writeFileSync(
+      patch,
+      "diff --git a/probe.txt b/probe.txt\\n--- a/probe.txt\\n+++ b/probe.txt\\n@@ -1 +1 @@\\n-before\\n+ordinary\\n",
+    );
+    const session = await harness.launchHunk({
+      args: ["patch", patch, "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/ordinary/, { timeout: 20_000 });
+      expect(frame).not.toContain("OPEN · #123");
+      expect(frame).not.toContain("Review info");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("upgrading migrates remembered trust without prompting or moving global extensions", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const stateHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
+    mkdirSync(join(configHome, "hunk"), { recursive: true });
+    const legacyPath = join(configHome, "hunk", "state.json");
+    const legacy = JSON.stringify({ extensionTrust: { [trustKey(fixture.dir)]: "trusted" } });
+    writeFileSync(legacyPath, legacy);
+    const globalDir = join(configHome, "hunk", "extensions");
+    mkdirSync(globalDir);
+    writeFileSync(
+      join(globalDir, "global.ts"),
+      `export default function (hunk) {
+  hunk.on("startup", (_event, ctx) => ctx.notify("GLOBAL CONFIG EXTENSION ACTIVE"));
+}`,
+    );
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome, XDG_STATE_HOME: stateHome },
+    });
+
+    try {
+      const snapshot = await harness.waitForSnapshot(
+        session,
+        (text) =>
+          text.includes("REPO EXTENSION ACTIVE") && text.includes("GLOBAL CONFIG EXTENSION ACTIVE"),
+        20_000,
+      );
+      expect(snapshot).not.toContain("Run this repository's extensions?");
+      expect(readTrustState(stateHome)[trustKey(fixture.dir)]).toBe("trusted");
+      expect(readFileSync(legacyPath, "utf8")).toBe(legacy);
+      expect(existsSync(join(stateHome, "hunk", "extensions"))).toBe(false);
+    } finally {
+      session.close();
+    }
+  });
+
   test("trust prompt runs repo extensions after the user trusts the repository", async () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack"],
+      args: ["diff", "--mode", "unified"],
       cwd: fixture.dir,
       cols: 140,
       rows: 24,
@@ -289,7 +553,7 @@ describe("PTY extensions", () => {
       expect(reloaded).not.toContain("beta.ts");
       expect(reloaded).toContain("alpha.ts");
 
-      expect(readTrustState(configHome)[fixture.dir]).toBe("trusted");
+      expect(readTrustState(configHome)[trustKey(fixture.dir)]).toBe("trusted");
     } finally {
       session.close();
     }
@@ -300,7 +564,7 @@ describe("PTY extensions", () => {
     const fixture = harness.createRepoExtensionFixture(INTERRUPT_SHUTDOWN_EXTENSION_SOURCE);
     const shutdownLog = join(fixture.dir, ".hunk-shutdown.log");
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack"],
+      args: ["diff", "--mode", "unified"],
       cwd: fixture.dir,
       cols: 120,
       rows: 24,
@@ -309,8 +573,9 @@ describe("PTY extensions", () => {
 
     try {
       await session.waitForText(/Run this repository's extensions\?/, { timeout: 20_000 });
-      await session.press("t");
-      await session.waitForText(/INTERRUPT FIXTURE READY/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "t", /INTERRUPT FIXTURE READY/, {
+        timeout: 20_000,
+      });
 
       session.sendKey(["ctrl", "c"]);
       const deadline = Date.now() + 5_000;
@@ -327,7 +592,7 @@ describe("PTY extensions", () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack"],
+      args: ["diff", "--mode", "unified"],
       cwd: fixture.dir,
       cols: 140,
       rows: 24,
@@ -347,7 +612,7 @@ describe("PTY extensions", () => {
       expect(dismissed).toContain("beta.ts");
       expect(dismissed).not.toContain("REPO EXTENSION ACTIVE");
 
-      expect(readTrustState(configHome)[fixture.dir]).toBeUndefined();
+      expect(readTrustState(configHome)[trustKey(fixture.dir)]).toBeUndefined();
     } finally {
       session.close();
     }
@@ -358,7 +623,7 @@ describe("PTY extensions", () => {
     const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
     const launch = async () =>
       await harness.launchHunk({
-        args: ["diff", "--mode", "stack"],
+        args: ["diff", "--mode", "unified"],
         cwd: fixture.dir,
         cols: 140,
         rows: 24,
@@ -379,7 +644,7 @@ describe("PTY extensions", () => {
       expect(denied).toContain("beta.ts");
       expect(denied).not.toContain("REPO EXTENSION ACTIVE");
 
-      expect(readTrustState(configHome)[fixture.dir]).toBe("denied");
+      expect(readTrustState(configHome)[trustKey(fixture.dir)]).toBe("denied");
     } finally {
       session.close();
     }
@@ -407,7 +672,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -431,11 +696,89 @@ describe("PTY extensions", () => {
       await session.click(/Extensions/);
       // The dropdown names the command by its title and advertises its key.
       const menu = await session.waitForText(/Toggle fixture/, { timeout: 20_000 });
-      expect(menu).toMatch(/Toggle fixture\s+y/);
+      expect(menu).toMatch(/Toggle fixture\s+X/);
 
-      await session.click(/Toggle fixture/);
-      const opened = await session.waitForText(/EXTSIDEBAR 2 FILES/, { timeout: 20_000 });
+      const opened = await harness.clickAndWaitForText(
+        session,
+        /Toggle fixture/,
+        /EXTSIDEBAR 2 FILES/,
+        { timeout: 20_000 },
+      );
       expect(opened).toContain("alpha.ts");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("presentation scopes render sparse hunks, keep file navigation visible, and restore the review", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const before = Array.from({ length: 32 }, (_, index) => `scope line ${index + 1}\n`).join("");
+    const after = before
+      .replace("scope line 5\n", "SCOPE_FIRST_CHANGE\n")
+      .replace("scope line 25\n", "SCOPE_LAST_CHANGE\n");
+    const fixture = harness.createRepoExtensionFixture(
+      `
+export default function (hunk) {
+  hunk.registerCommand({ id: "focus", title: "Focus last hunk", key: "f7" }, (ctx) => {
+    const review = ctx.review.snapshot();
+    const file = review?.files[0];
+    if (file) ctx.review.setPresentationScope({
+      generation: review.generation,
+      files: [{ fileId: file.runtimeId, hunkIndexes: [1] }],
+    });
+  });
+  hunk.registerCommand({ id: "select", title: "Select scoped file", key: "f8" }, (ctx) => {
+    const file = ctx.review.snapshot()?.files[0];
+    if (file) ctx.navigation.selectFile(file.runtimeId);
+    ctx.notify("SCOPED_FILE_SELECTED");
+  });
+  hunk.registerCommand({ id: "clear", title: "Clear focus", key: "f9" }, (ctx) => {
+    ctx.review.clearPresentationScope();
+    const file = ctx.review.snapshot()?.files[0];
+    if (file) ctx.navigation.selectFile(file.runtimeId);
+  });
+}
+`,
+      "fixture.ts",
+      [{ path: "scope.ts", before, after }],
+    );
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 40,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+    try {
+      await harness.waitForSnapshot(session, (text) => text.includes("SCOPE_FIRST_CHANGE"), 20_000);
+      await harness.ensureKeyboardIsLive(session);
+      const scoped = await harness.pressAndWaitForSnapshot(
+        session,
+        "f7",
+        (text) => text.includes("SCOPE_LAST_CHANGE") && !text.includes("SCOPE_FIRST_CHANGE"),
+        20_000,
+      );
+      expect(scoped).not.toContain("SCOPE_FIRST_CHANGE");
+      const selected = await harness.pressAndWaitForSnapshot(
+        session,
+        "f8",
+        (text) => text.includes("SCOPED_FILE_SELECTED") && text.includes("SCOPE_LAST_CHANGE"),
+        20_000,
+      );
+      expect(selected).not.toContain("SCOPE_FIRST_CHANGE");
+      const restored = await harness.pressAndWaitForSnapshot(
+        session,
+        "f9",
+        (text) => text.includes("SCOPE_FIRST_CHANGE") && text.includes("SCOPE_LAST_CHANGE"),
+        20_000,
+      );
+      expect(restored).toContain("SCOPE_FIRST_CHANGE");
     } finally {
       session.close();
     }
@@ -448,7 +791,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         // Load the fixture through the dev flag so it is trusted without a prompt.
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
@@ -475,13 +818,135 @@ describe("PTY extensions", () => {
 
       // The registered key dispatches through the shared command table and
       // opens the extension's right-hand pane beside the built-in one.
-      await session.press("y");
+      session.writeRaw("X");
       const opened = await session.waitForText(/EXTSIDEBAR 2 FILES/, { timeout: 20_000 });
       expect(opened).toContain("alpha.ts");
 
       // The same key toggles it away again.
-      await session.press("y");
+      session.writeRaw("X");
       await harness.waitForSnapshot(session, (text) => !text.includes("EXTSIDEBAR"), 20_000);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a guide visibility toggle leaves the responsively hidden files pane alone", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(INDEPENDENT_GUIDE_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+    try {
+      const before = await session.waitForText(/alpha.ts/, { timeout: 20_000 });
+      expect(before).not.toContain("INDEPENDENT GUIDE");
+      const fileOccurrences = (text: string) => (text.match(/alpha\.ts/g) ?? []).length;
+      const initialOccurrences = fileOccurrences(before);
+      await harness.ensureKeyboardIsLive(session);
+
+      session.writeRaw("X");
+      const opened = await session.waitForText(/INDEPENDENT GUIDE/, { timeout: 20_000 });
+      expect(fileOccurrences(opened)).toBe(initialOccurrences);
+
+      session.writeRaw("X");
+      const closed = await harness.waitForSnapshot(
+        session,
+        (text) => !text.includes("INDEPENDENT GUIDE"),
+        20_000,
+      );
+      expect(fileOccurrences(closed)).toBe(initialOccurrences);
+
+      session.writeRaw("X");
+      await session.waitForText(/INDEPENDENT GUIDE/, { timeout: 20_000 });
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a scrollbox body press activates its pane in a real PTY", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(PANE_ACTIVATION_EXTENSION_SOURCE);
+    const activationLog = join(fixture.dir, ".hunk-pane-activation.log");
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 240,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/PANE ACTIVATE TARGET/, { timeout: 20_000 });
+      const targetRow = lineIndexOf(frame, "PANE ACTIVATE TARGET");
+      const targetStart = frame.split("\n")[targetRow]!.indexOf("PANE ACTIVATE TARGET");
+      const targetColumn = targetStart + 5;
+      expect(frame.split("\n")[targetRow]![targetStart - 1]).toBe("│");
+      // Stay clear of the pane divider's intentional multi-cell resize hit area.
+      await session.clickAt(targetColumn, targetRow);
+
+      await harness.waitForSnapshot(
+        session,
+        (text) => text.split("\n")[targetRow]?.[targetStart - 1] === "┃",
+        5_000,
+      );
+
+      const deadline = Date.now() + 5_000;
+      while (!existsSync(activationLog) && Date.now() < deadline) {
+        await Bun.sleep(20);
+      }
+      expect(readFileSync(activationLog, "utf8")).toBe("pane\n");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("an active pane stays active when it accepts the next file", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(AVAILABLE_PANE_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 240,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/AVAILABLE alpha\.ts/, { timeout: 20_000 });
+      const targetRow = lineIndexOf(frame, "AVAILABLE alpha.ts");
+      const targetStart = frame.split("\n")[targetRow]!.indexOf("AVAILABLE alpha.ts");
+      const dividerGlyph = (text: string) => text.split("\n")[targetRow]?.[targetStart - 1];
+      expect(dividerGlyph(frame)).toBe("│");
+      await harness.ensureKeyboardIsLive(session);
+
+      // Stay clear of the pane divider's intentional multi-cell resize hit area.
+      await session.clickAt(targetStart + 5, targetRow);
+      await harness.waitForSnapshot(session, (text) => dividerGlyph(text) === "┃", 5_000);
+
+      session.writeRaw("]");
+      const moved = await session.waitForText(/AVAILABLE beta\.ts/, { timeout: 20_000 });
+      expect(dividerGlyph(moved)).toBe("┃");
     } finally {
       session.close();
     }
@@ -494,7 +959,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -512,16 +977,17 @@ describe("PTY extensions", () => {
       );
       await harness.ensureKeyboardIsLive(session);
 
-      await session.press("s");
-      const closed = await harness.waitForSnapshot(
+      const closed = await harness.pressAndWaitForSnapshot(
         session,
+        "s",
         (text) => !text.includes("FILES SLOT RIGHT") && text.includes("AUX PANE LEFT"),
         20_000,
       );
       expect(closed).toContain("alpha.ts");
 
-      await session.click(/View/);
-      const menu = await session.waitForText(/Files pane/, { timeout: 20_000 });
+      const menu = await harness.clickAndWaitForText(session, /View/, /Files pane/, {
+        timeout: 20_000,
+      });
       expect(menu).toContain("[ ] Files pane");
 
       await session.click(/Files pane/);
@@ -543,7 +1009,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -554,7 +1020,7 @@ describe("PTY extensions", () => {
     });
     try {
       await harness.ensureKeyboardIsLive(session);
-      await session.press("y");
+      session.writeRaw("X");
       const frame = await harness.waitForSnapshot(
         session,
         (text) =>
@@ -569,7 +1035,7 @@ describe("PTY extensions", () => {
       await dragMouse(session, 70, 4, 70, 6);
       await session.waitForText(/PANE TOP 138x4/, { timeout: 5_000 });
 
-      await session.press("y");
+      session.writeRaw("X");
       await harness.waitForSnapshot(
         session,
         (text) => !text.includes("PANE TOP") && !text.includes("PANE BOTTOM"),
@@ -587,7 +1053,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         // Load the fixture through the dev flag so it is trusted without a prompt.
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
@@ -607,7 +1073,7 @@ describe("PTY extensions", () => {
       expect(before).not.toContain("Reformat the changeset?");
       await harness.ensureKeyboardIsLive(session);
 
-      await session.press("y");
+      session.writeRaw("X");
       const prompt = await harness.waitForSnapshot(
         session,
         (text) => text.includes("Reformat the changeset?"),
@@ -636,7 +1102,7 @@ describe("PTY extensions", () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createBottomClampedRepoFixture();
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack", "--extension", REVIEW_NOTE_NAVIGATOR_EXTENSION],
+      args: ["diff", "--mode", "unified", "--extension", REVIEW_NOTE_NAVIGATOR_EXTENSION],
       cwd: fixture.dir,
       cols: 140,
       rows: 22,
@@ -646,25 +1112,26 @@ describe("PTY extensions", () => {
     try {
       await session.waitForText(/first\.ts/, { timeout: 20_000 });
       await harness.ensureKeyboardIsLive(session);
-      await session.press("f8");
-      await session.waitForText(/This review has no saved notes/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "f8", /This review has no saved notes/, {
+        timeout: 5_000,
+      });
 
-      await session.press("c");
-      await session.waitForText(/Draft note/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
       await session.type("Navigate to this exact note.");
-      await session.type("\x13");
-      await session.waitForText(/Your note/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/, {
+        timeout: 5_000,
+      });
 
-      await session.press("]");
-      await harness.waitForSnapshot(
+      await harness.pressAndWaitForSnapshot(
         session,
+        "]",
         (text) => text.includes("second.ts") && !text.includes("Navigate to this exact note."),
         5_000,
       );
 
-      await session.press("f8");
-      const picker = await harness.waitForSnapshot(
+      const picker = await harness.pressAndWaitForSnapshot(
         session,
+        "f8",
         (text) =>
           text.includes("Navigate saved review note") &&
           text.includes("[active]") &&
@@ -674,9 +1141,9 @@ describe("PTY extensions", () => {
       expect(picker).toContain("first.ts");
       expect(picker).toMatch(/\((?:old|new)\)/);
 
-      await session.press("enter");
-      const revealed = await harness.waitForSnapshot(
+      const revealed = await harness.pressAndWaitForSnapshot(
         session,
+        "enter",
         (text) =>
           !text.includes("Navigate saved review note") &&
           text.includes("first.ts") &&
@@ -694,7 +1161,7 @@ describe("PTY extensions", () => {
     const fixture = harness.createTwoFileRepoFixture();
     const outputPath = join(fixture.dir, "review-snapshot.json");
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack", "--extension", REVIEW_SNAPSHOT_EXPORT_EXTENSION],
+      args: ["diff", "--mode", "unified", "--extension", REVIEW_SNAPSHOT_EXPORT_EXTENSION],
       cwd: fixture.dir,
       cols: 140,
       rows: 30,
@@ -704,17 +1171,19 @@ describe("PTY extensions", () => {
     try {
       await session.waitForText(/alpha\.ts/, { timeout: 20_000 });
       await harness.ensureKeyboardIsLive(session);
-      await session.press("c");
-      await session.waitForText(/Draft note/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
       await session.type("Publish this exact note.");
-      await session.type("\x13");
-      await session.waitForText(/Your note/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/, {
+        timeout: 5_000,
+      });
 
-      await session.press("f9");
-      await session.waitForText(/Export review snapshot/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "f9", /Export review snapshot/, {
+        timeout: 5_000,
+      });
       await session.type(outputPath);
-      await session.press("enter");
-      await session.waitForText(/Exported 1 saved note/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "enter", /Exported 1 saved note/, {
+        timeout: 5_000,
+      });
 
       const snapshot = JSON.parse(readFileSync(outputPath, "utf8")) as {
         generation: string;
@@ -741,7 +1210,7 @@ describe("PTY extensions", () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack", "--extension", REVIEW_TRIAGE_EXTENSION],
+      args: ["diff", "--mode", "unified", "--extension", REVIEW_TRIAGE_EXTENSION],
       cwd: fixture.dir,
       cols: 140,
       rows: 30,
@@ -774,7 +1243,7 @@ describe("PTY extensions", () => {
         }
       }
       expect(menu).not.toBeNull();
-      expect(menu!).toMatch(/Toggle review triage\s+y/);
+      expect(menu!).toMatch(/Toggle review triage\s+T/);
       expect(menu).toMatch(/Mark selected hunk…\s+x/);
       expect(menu).toContain("Center current review line");
       expect(menu).toContain("Set review focus…");
@@ -789,7 +1258,7 @@ describe("PTY extensions", () => {
     // Enough changed rows that top/bottom navigation has an observable viewport effect.
     const fixture = harness.createPinnedHeaderRepoFixture();
     const session = await harness.launchHunk({
-      args: ["diff", "--mode", "stack", "--extension", VIM_NAVIGATION_EXTENSION],
+      args: ["diff", "--mode", "unified", "--extension", VIM_NAVIGATION_EXTENSION],
       cwd: fixture.dir,
       cols: 140,
       rows: 24,
@@ -803,8 +1272,9 @@ describe("PTY extensions", () => {
         20_000,
       );
       await harness.ensureKeyboardIsLive(session);
-      await session.press("f6");
-      await session.waitForText(/Vim navigation.*Esc exits/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "f6", /Vim navigation.*Esc exits/, {
+        timeout: 20_000,
+      });
 
       // The host contributes a mouse-accessible exit independently of the extension command.
       await session.clickAt(33, 0);
@@ -815,25 +1285,36 @@ describe("PTY extensions", () => {
         (text) => !/Vim navigation.*Esc exits/.test(text),
         20_000,
       );
-      await session.press("f6");
-      await session.waitForText(/Vim navigation.*Esc exits/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "f6", /Vim navigation.*Esc exits/, {
+        timeout: 20_000,
+      });
 
       // A passed `c` exposes the host-owned current line through note placement,
       // giving counted movement and alignment observable terminal effects.
-      await session.press("c");
-      const initialDraft = await session.waitForText(/Draft note/, { timeout: 20_000 });
+      const initialDraft = await harness.pressAndWaitForText(session, "c", /Draft note/, {
+        timeout: 20_000,
+      });
       const initialDraftRow = lineIndexOf(initialDraft, "Draft note");
-      await session.press("escape");
-      await harness.waitForSnapshot(session, (text) => !text.includes("Draft note"), 20_000);
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "escape",
+        (text) => !text.includes("Draft note"),
+        20_000,
+      );
 
       await session.press("1");
       await session.press("0");
       await session.press("j");
-      await session.press("c");
-      const countedDraft = await session.waitForText(/Draft note/, { timeout: 20_000 });
+      const countedDraft = await harness.pressAndWaitForText(session, "c", /Draft note/, {
+        timeout: 20_000,
+      });
       expect(lineIndexOf(countedDraft, "Draft note")).toBeGreaterThan(initialDraftRow);
-      await session.press("escape");
-      await harness.waitForSnapshot(session, (text) => !text.includes("Draft note"), 20_000);
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "escape",
+        (text) => !text.includes("Draft note"),
+        20_000,
+      );
 
       await session.press("z");
       await session.press("t");
@@ -845,35 +1326,42 @@ describe("PTY extensions", () => {
       const centered = await session.text({ immediate: true });
       expect(lineIndexOf(centered, "export const line11 = 11;")).toBeGreaterThan(topAlignedRow);
 
-      // `:` passes into the registered command, whose focused host dialog owns even mode keys.
-      await session.press(":");
-      await session.waitForText(/Vim command \(:\)/, { timeout: 20_000 });
+      // `:` passes into the registered command, whose focused status-line prompt owns even
+      // mode keys. Escape clears the typed buffer first and closes the prompt second, leaving
+      // the mode itself running.
+      await harness.pressAndWaitForText(session, ":", /ext vim-navigation : top or bottom/, {
+        timeout: 20_000,
+      });
       await session.type("j-owned");
-      await session.waitForText(/j-owned/, { timeout: 20_000 });
+      await session.waitForText(/: j-owned/, { timeout: 20_000 });
       await session.press("escape");
-      await harness.waitForSnapshot(
+      await session.waitForText(/ext vim-navigation : top or bottom/, { timeout: 20_000 });
+      await harness.pressAndWaitForSnapshot(
         session,
-        (text) => !text.includes("Vim command (:)") && /Vim navigation.*Esc exits/.test(text),
+        "escape",
+        (text) => !text.includes("top or bottom") && /Vim navigation.*Esc exits/.test(text),
         20_000,
       );
 
-      await session.press(":");
-      await session.waitForText(/Vim command \(:\)/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, ":", /ext vim-navigation : top or bottom/, {
+        timeout: 20_000,
+      });
       await session.type("bottom");
-      await session.press("enter");
-      const commandBottom = await harness.waitForSnapshot(
+      const commandBottom = await harness.pressAndWaitForSnapshot(
         session,
+        "enter",
         (text) => text.includes("second.ts") && !text.includes("first.ts"),
         20_000,
       );
       expect(commandBottom).toContain("second.ts");
 
-      await session.press(":");
-      await session.waitForText(/Vim command \(:\)/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, ":", /ext vim-navigation : top or bottom/, {
+        timeout: 20_000,
+      });
       await session.type("top");
-      await session.press("enter");
-      const commandTop = await harness.waitForSnapshot(
+      const commandTop = await harness.pressAndWaitForSnapshot(
         session,
+        "enter",
         (text) =>
           text.includes("first.ts") &&
           text.includes("export const line01 = 1;") &&
@@ -882,33 +1370,33 @@ describe("PTY extensions", () => {
       );
       expect(commandTop).toContain("first.ts");
 
-      await session.press(["ctrl", "d"]);
-      const controlDown = await harness.waitForSnapshot(
+      const controlDown = await harness.pressAndWaitForSnapshot(
         session,
+        ["ctrl", "d"],
         (text) => text.includes("first.ts") && !text.includes("export const line01 = 1;"),
         20_000,
       );
       expect(controlDown).toContain("first.ts");
-      await session.press(["ctrl", "u"]);
-      await harness.waitForSnapshot(
+      await harness.pressAndWaitForSnapshot(
         session,
+        ["ctrl", "u"],
         (text) => text.includes("export const line01 = 1;"),
         20_000,
       );
 
       // Both normal-mode absolute forms visibly move between the two long files.
-      await session.press(["shift", "g"]);
-      const bottom = await harness.waitForSnapshot(
+      const bottom = await harness.pressAndWaitForSnapshot(
         session,
+        ["shift", "g"],
         (text) => text.includes("second.ts") && !text.includes("first.ts"),
         20_000,
       );
       expect(bottom).toContain("second.ts");
 
       await session.press("g");
-      await session.press("g");
-      const top = await harness.waitForSnapshot(
+      const top = await harness.pressAndWaitForSnapshot(
         session,
+        "g",
         (text) => text.includes("first.ts") && !text.includes("second.ts"),
         20_000,
       );
@@ -918,9 +1406,9 @@ describe("PTY extensions", () => {
       });
       expect(active).toContain("Vim navigation");
 
-      await session.press("escape");
-      await harness.waitForSnapshot(
+      await harness.pressAndWaitForSnapshot(
         session,
+        "escape",
         (text) => !/Vim navigation.*Esc exits/.test(text),
         20_000,
       );
@@ -936,7 +1424,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -961,15 +1449,17 @@ describe("PTY extensions", () => {
       // app subscribes its handler; prove the keyboard is live first.
       await harness.ensureKeyboardIsLive(session);
 
-      await session.press("f7");
-      const refreshed = await session.waitForText(/marks refreshed/, { timeout: 20_000 });
+      const refreshed = await harness.pressAndWaitForText(session, "f7", /marks refreshed/, {
+        timeout: 20_000,
+      });
       // The valid refresh raised only the fixture's own toast, no host warning.
       expect(refreshed).not.toContain("unknown line highlighter");
       // The re-derived marks still leave the reviewed text untouched.
       expect(refreshed).toContain("export const alphaValue = 2;");
 
-      await session.press("f8");
-      const warned = await session.waitForText(/unknown line highlighter/, { timeout: 20_000 });
+      const warned = await harness.pressAndWaitForText(session, "f8", /unknown line highlighter/, {
+        timeout: 20_000,
+      });
       expect(warned).toContain('Extension fixture targeted unknown line highlighter "nope"');
     } finally {
       session.close();
@@ -985,7 +1475,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -1005,9 +1495,9 @@ describe("PTY extensions", () => {
       expect(review).not.toContain(REVEAL_LINE_TOKEN);
       await harness.ensureKeyboardIsLive(session);
 
-      await session.press("f7");
-      const revealed = await harness.waitForSnapshot(
+      const revealed = await harness.pressAndWaitForSnapshot(
         session,
+        "f7",
         (text) => text.includes(REVEAL_LINE_TOKEN),
         20_000,
       );
@@ -1017,8 +1507,9 @@ describe("PTY extensions", () => {
       expect(row).toBeGreaterThan(0);
       expect(row).toBeLessThan(12);
 
-      await session.press("f8");
-      const warned = await session.waitForText(/revealLine found no/, { timeout: 20_000 });
+      const warned = await harness.pressAndWaitForText(session, "f8", /revealLine found no/, {
+        timeout: 20_000,
+      });
       expect(warned).toContain("Extension fixture revealLine found no new line 9001");
     } finally {
       session.close();
@@ -1038,7 +1529,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
       ],
@@ -1057,15 +1548,122 @@ describe("PTY extensions", () => {
       expect(review).not.toContain(REVEAL_LINE_TOKEN);
       await harness.ensureKeyboardIsLive(session);
 
-      await session.press("f7");
-      const revealed = await harness.waitForSnapshot(
+      const revealed = await harness.pressAndWaitForSnapshot(
         session,
+        "f7",
         (text) => text.includes(REVEAL_LINE_TOKEN),
         20_000,
       );
       const row = lineIndexOf(revealed, REVEAL_LINE_TOKEN);
       expect(row).toBeGreaterThan(0);
       expect(row).toBeLessThan(12);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a narrow extension prompt keeps typed input visible beside the mode badge", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const extensionPath = join(configHome, "long-attributed-prompt-fixture.ts");
+    writeFileSync(
+      extensionPath,
+      `export default function (hunk) {
+      hunk.registerKeyboardMode({ id: "mode", title: "Mode", onKey: () => "pass" });
+      hunk.registerCommand({ id: "ask", title: "Ask", key: "ctrl+g" }, async (ctx) => {
+        ctx.keyboardModes.enterMode("mode");
+        const answer = await ctx.prompts.line({ prefix: "a very long prefix that cannot fit:" });
+        ctx.statusLine.set({ id: "answer", spans: [{ text: "answer=" + answer }] });
+      });
+    }`,
+    );
+    const fixture = harness.createTwoFileRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "unified", "--extension", extensionPath],
+      cwd: fixture.dir,
+      cols: 50,
+      rows: 20,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+    try {
+      await session.waitForText(/alpha\.ts/, { timeout: 20_000 });
+      await harness.ensureKeyboardIsLive(session);
+      await session.press(["ctrl", "g"]);
+      await session.waitForText(/Mode — ext/, { timeout: 5_000 });
+      await session.type("xyz");
+      // The four-cell input scrolls to keep its cursor margin; the typed suffix stays visible.
+      const frame = await harness.waitForSnapshot(session, (text) => text.includes("… yz"), 5_000);
+      const row = frame.trimEnd().split("\n").at(-1)!;
+      expect(row).toContain("ext ");
+      expect(row).toContain("… yz");
+      expect(row).toContain("Mode — ext");
+      await session.press("enter");
+      await session.waitForText(/answer=xyz/, { timeout: 5_000 });
+    } finally {
+      session.close();
+    }
+  });
+
+  test("an extension prompt types, submits, cancels, and its items overflow by priority", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    // Loaded through the dev flag from outside the repo, so it is trusted without a prompt and
+    // the review's startup notices stay quiet.
+    const extensionPath = join(configHome, "status-line-fixture.ts");
+    writeFileSync(extensionPath, STATUS_LINE_EXTENSION_SOURCE);
+    const fixture = harness.createTwoFileRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "unified", "--extension", extensionPath],
+      cwd: fixture.dir,
+      cols: 100,
+      rows: 20,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const initial = await session.waitForText(/alpha\.ts/, { timeout: 20_000 });
+      const initialRows = initial.trimEnd().split("\n").length;
+
+      // Opening the prompt takes one row from the review and shows the attributed prefix.
+      await session.press(["ctrl", "g"]);
+      const prompt = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("ext status-line-fixture > say something"),
+        10_000,
+      );
+      expect(prompt.trimEnd().split("\n").length).toBeGreaterThanOrEqual(initialRows);
+
+      // A bound key is text: `q` lands in the input instead of quitting.
+      await session.type("q then hello");
+      await harness.waitForSnapshot(session, (text) => text.includes("> q then hello"), 5_000);
+      await session.press("enter");
+      const answered = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("answer=q then hello"),
+        5_000,
+      );
+      expect(answered).not.toContain("say something");
+
+      // Escape: the first press clears a non-empty buffer, the second cancels with null.
+      await session.press(["ctrl", "g"]);
+      await harness.waitForSnapshot(session, (text) => text.includes("> say something"), 5_000);
+      await session.type("abc");
+      await harness.waitForSnapshot(session, (text) => text.includes("> abc"), 5_000);
+      await session.press("escape");
+      await harness.waitForSnapshot(session, (text) => text.includes("> say something"), 5_000);
+      await session.press("escape");
+      await harness.waitForSnapshot(session, (text) => text.includes("answer=null"), 5_000);
+
+      // Overflow: the lowest-priority item is dropped whole, the rest keep their placement.
+      await session.press(["ctrl", "t"]);
+      const filled = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("KEEP-ME") && text.includes("RIGHT"),
+        5_000,
+      );
+      const row = filled.trimEnd().split("\n").at(-1) ?? "";
+      expect(row).toContain("KEEP-ME");
+      expect(row.trimEnd().endsWith("RIGHT")).toBe(true);
+      expect(row).not.toContain("DROP-ME");
+      expect(row).toContain("answer=null");
     } finally {
       session.close();
     }
@@ -1078,7 +1676,7 @@ describe("PTY extensions", () => {
       args: [
         "diff",
         "--mode",
-        "stack",
+        "unified",
         // Load the fixture through the dev flag so it is trusted without a prompt.
         "--extension",
         join(fixture.dir, ".hunk", "extensions", "fixture.ts"),

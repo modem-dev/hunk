@@ -14,17 +14,25 @@ inspectable PNG before anything is encoded.
   `createKeyframer`, `launchApp`, `launchShell`, `createCommandWrapper`,
   `typeCommand`, `ensureKeyboardIsLive`, `makeSceneFilter`.
 - `@hunk/term-video/plan` (Bun or Node) — pure storyboard→frame-plan
-  expansion: `planFrames`, `requiredKeyframes`. Unit-tested; owns the caption
-  carry-forward and animation-window semantics.
-- `@hunk/term-video/compose` (Node ≥ 18) — `composeStoryboard` renders the
+  expansion: `planFrames`, `requiredKeyframes`. Unit-tested; owns caption
+  carry-forward plus camera-pan, zoom, and source-aligned highlight animation.
+- `@hunk/term-video/compose` (Node ≥ 22) — `composeStoryboard` renders the
   plan in headless Chromium against `src/stage.html` (or a custom stage) and
   writes PNG frames plus an ffmpeg concat list. `playwright-core` is resolved
   from the caller's work directory so its version can match the driven
   Chromium build.
 
+- `@hunk/term-video/timeline` (Node ≥ 22) — `renderTimeline` steps a free-form
+  motion page frame by frame instead of planning stage states. The page owns
+  all of its motion and exposes `timelineReady`, `TIMELINE_DURATION`, and a
+  pure `renderAt(t)`, so any frame renders on its own for review stills.
+  `frameTimes` and `encodeArgs` are the unit-tested sampling and encoding
+  pieces.
+
 ## Consumers
 
 `scripts/launch-video/` holds Hunk's current storyboard (scenes, captions,
-cards) on top of this package; `skills/hunk-launch-video/SKILL.md` documents the
+cards) on top of this package, and `scripts/launch-video/promo/` holds Hunk's
+release-promo style kit rendered through `timeline`; `skills/hunk-launch-video/SKILL.md` documents the
 end-to-end workflow and recipes for single-feature, custom, and full-release
 videos, environment gotchas included.

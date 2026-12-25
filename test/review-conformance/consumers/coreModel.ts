@@ -6,7 +6,10 @@
  * against the primitives first, so a renderer failure means the renderer diverged, not
  * that the fixture drifted.
  */
-import { projectReviewDocument, reviewEmptyDiffReason } from "../../../src/core/review/document";
+import {
+  projectReviewDocument,
+  reviewEmptyDiffReason,
+} from "../../../packages/hunk/src/core/review/document";
 import {
   reviewExpansionSide,
   reviewGapAddress,
@@ -14,13 +17,13 @@ import {
   reviewGapSourceForFile,
   reviewLeadingGap,
   reviewTrailingGap,
-} from "../../../src/core/review/expansion";
+} from "../../../packages/hunk/src/core/review/expansion";
 import {
   normalizedReviewSourceLines,
   reviewDefaultHunkLineTarget,
   reviewHunkRanges,
-} from "../../../src/core/review/geometry";
-import type { ReviewFileV1 } from "../../../src/core/review/types";
+} from "../../../packages/hunk/src/core/review/geometry";
+import type { ReviewFile } from "../../../packages/hunk/src/core/review/types";
 import type {
   ConformanceExpandedRow,
   ConformanceGap,
@@ -30,7 +33,7 @@ import type {
 } from "../types";
 
 /** Collect one file's gaps in the order a top-to-bottom renderer meets them. */
-function gapsOf(file: ReviewFileV1): ConformanceGap[] {
+function gapsOf(file: ReviewFile): ConformanceGap[] {
   const source = reviewGapSourceForFile(file);
   const gaps = file.hunks.flatMap((_hunk, index) => {
     const leading = reviewLeadingGap(source, index);
@@ -61,7 +64,7 @@ function gapsOf(file: ReviewFileV1): ConformanceGap[] {
 
 /** Resolve the rows one expanded gap reveals from full source text. */
 function expandedRowsOf(
-  file: ReviewFileV1,
+  file: ReviewFile,
   expansion: ConformanceExpansion,
 ): ConformanceExpandedRow[] | undefined {
   const address = reviewGapAddress(reviewGapSourceForFile(file), expansion.gapId);
@@ -100,6 +103,7 @@ export const coreModelConsumer: ReviewGeometryConsumer = {
                   changeKind: file.changeKind,
                   binary: file.flags.binary,
                   tooLarge: file.flags.tooLarge,
+                  statsTruncated: file.stats.truncated,
                 }),
               }
             : {}),

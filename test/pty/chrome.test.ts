@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPtyHarness, lineIndexOf, rowCellBackgrounds } from "./harness";
+import { availableThemes } from "../../packages/hunk/src/ui/themes";
+import { createPtyHarness, lineIndexOf, rowCellBackgrounds, sleep } from "./harness";
 
 const harness = createPtyHarness();
 
@@ -19,6 +20,9 @@ describe("PTY chrome", () => {
     const session = await harness.launchHunk({
       args: [
         "diff",
+        "--theme",
+        "github-dark-default",
+        "--files",
         fixture.before,
         fixture.after,
         "--mode",
@@ -35,12 +39,17 @@ describe("PTY chrome", () => {
       const initial = await session.waitForText(/Adds bonus export\./, { timeout: 15_000 });
       expect(initial).toContain("Highlights the follow-up addition for review.");
 
-      await session.click(/View/);
-      const viewMenu = await session.waitForText(/Themes…/, { timeout: 5_000 });
+      const viewMenu = await harness.clickAndWaitForText(session, /View/, /Themes…/, {
+        timeout: 5_000,
+      });
       expect(viewMenu).toContain("Themes…");
 
-      await session.click(/Themes…/);
-      const themeSelector = await session.waitForText(/github-light-default/, { timeout: 5_000 });
+      const themeSelector = await harness.clickAndWaitForText(
+        session,
+        /Themes…/,
+        /github-light-default/,
+        { timeout: 5_000 },
+      );
       expect(themeSelector).toContain("Theme selector");
 
       await session.click(/github-light-default/);
@@ -54,8 +63,10 @@ describe("PTY chrome", () => {
       );
       expect(themeSelected).toContain("Adds bonus export.");
 
-      await session.click(/Agent/, { first: true });
-      const agentMenu = await session.waitForText(/Next annotated file/, { timeout: 5_000 });
+      const agentMenu = await harness.clickAndWaitForText(session, /Agent/, /Next annotated file/, {
+        first: true,
+        timeout: 5_000,
+      });
       expect(agentMenu).toContain("Agent notes");
 
       await session.click(/Agent notes/);
@@ -65,18 +76,54 @@ describe("PTY chrome", () => {
         5_000,
       );
 
-      await session.click(/Agent/, { first: true });
-      await session.waitForText(/Agent notes/, { timeout: 5_000 });
-      await session.click(/Agent notes/);
-      await session.waitForText(/Adds bonus export\./, { timeout: 5_000 });
+      await harness.clickAndWaitForText(session, /Agent/, /Agent notes/, {
+        first: true,
+        timeout: 5_000,
+      });
+      await harness.clickAndWaitForText(session, /Agent notes/, /Adds bonus export\./, {
+        timeout: 5_000,
+      });
 
-      await session.click(/Help/);
-      await session.waitForText(/Controls help/, { timeout: 5_000 });
-      await session.click(/Controls help/);
-      const helpDialog = await session.waitForText(/Navigation/, { timeout: 5_000 });
+      await harness.clickAndWaitForText(session, /Help/, /Controls help/, { timeout: 5_000 });
+      const helpDialog = await harness.clickAndWaitForText(session, /Controls help/, /Navigation/, {
+        timeout: 5_000,
+      });
 
       // The key column is rendered from the commands' resolved chords.
       expect(helpDialog).toContain("g / Home");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("rapid theme preview key repeats keep the selector responsive", async () => {
+    const initialThemeId = "github-dark-default";
+    const themes = availableThemes();
+    const fixture = harness.createRapidThemePreviewTestRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--theme", initialThemeId],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.pressAndWaitForText(session, "t", /Theme selector/, { timeout: 5_000 });
+
+      // OS key repeat arrives as a rapid stream while React/OpenTUI drains each preview render.
+      for (let index = 0; index < 100; index += 1) {
+        session.writeRaw("j");
+        await sleep(30);
+      }
+      await session.waitIdle({ timeout: 800 });
+      const selector = await session.text({ immediate: true });
+
+      expect(selector).not.toContain("Maximum update depth exceeded");
+      expect(selector).toContain("Theme selector");
+      const selectedIndex = themes.findIndex((theme) => selector.includes(`›  ${theme.id}`));
+      expect(selectedIndex).toBeGreaterThanOrEqual(0);
+      expect(themes[selectedIndex]?.id).not.toBe(initialThemeId);
     } finally {
       session.close();
     }
@@ -88,7 +135,7 @@ describe("PTY chrome", () => {
     const configHome = mkdtempSync(join(tmpdir(), "hunk-tuistory-save-view-"));
     const fixture = harness.createMultiHunkFilePair();
     const session = await harness.launchHunk({
-      args: ["diff", fixture.before, fixture.after],
+      args: ["diff", "--files", fixture.before, fixture.after],
       cwd: fixture.dir,
       cols: 120,
       rows: 24,
@@ -98,15 +145,20 @@ describe("PTY chrome", () => {
     try {
       await session.waitForText(/line60/, { timeout: 15_000 });
 
-      await session.press("t");
-      await session.waitForText(/Theme selector/, { timeout: 5_000 });
-      await session.press("down");
-      await session.waitForText(/›\s+github-dark-dimmed/, { timeout: 5_000 });
-      await session.press("enter");
-      await harness.waitForSnapshot(session, (text) => !text.includes("Theme selector"), 5_000);
+      await harness.pressAndWaitForText(session, "t", /Theme selector/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "down", /›\s+github-dark-dimmed/, {
+        timeout: 5_000,
+      });
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "enter",
+        (text) => !text.includes("Theme selector"),
+        5_000,
+      );
 
-      await session.press("q");
-      const prompt = await session.waitForText(/Save view preferences\?/, { timeout: 5_000 });
+      const prompt = await harness.pressAndWaitForText(session, "q", /Save view preferences\?/, {
+        timeout: 5_000,
+      });
       expect(prompt).toContain('- theme = "github-dark-default"');
       expect(prompt).toContain('+ theme = "github-dark-dimmed"');
       expect(prompt).toContain("enter/s save");
@@ -145,7 +197,9 @@ describe("PTY chrome", () => {
       expect(initial).toContain("add = true");
       expect(initial).toContain("betaValue");
 
-      await session.press("tab");
+      await harness.pressAndWaitForSnapshot(session, "tab", (text) =>
+        text.includes("filter: type to filter files"),
+      );
       await session.type("beta");
       const filtered = await harness.waitForSnapshot(
         session,
@@ -163,13 +217,49 @@ describe("PTY chrome", () => {
     }
   });
 
-  test("slash focuses the filter and narrows the visible review stream", async () => {
+  test("text coalesced with Tab fills the filter instead of running shortcuts", async () => {
+    const fixture = harness.createTwoFileRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split"],
+      cwd: fixture.dir,
+      cols: 220,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+
+      // One chunk, as a paste or a slow remote terminal delivers it; `t` is the theme shortcut.
+      session.writeRaw("\tbeta");
+      const filtered = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("filter: beta") && !text.includes("alpha.ts"),
+        5_000,
+      );
+
+      expect(filtered).toContain("betaValue");
+      expect(filtered).not.toContain("Theme selector");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a remapped slash focuses the filter and narrows the visible review stream", async () => {
+    // `/` ships on content search; the documented one-liner hands it back to the filter.
+    const configHome = harness.createIsolatedConfigHome();
+    mkdirSync(join(configHome, "hunk"), { recursive: true });
+    writeFileSync(
+      join(configHome, "hunk", "config.toml"),
+      '[keybindings]\n"hunk.review.focusFilter" = "/"\n',
+    );
     const fixture = harness.createSidebarJumpRepoFixture();
     const session = await harness.launchHunk({
       args: ["diff", "--mode", "split"],
       cwd: fixture.dir,
       cols: 220,
       rows: 12,
+      env: { XDG_CONFIG_HOME: configHome },
     });
 
     try {
@@ -220,17 +310,17 @@ describe("PTY chrome", () => {
         timeout: 15_000,
       });
 
-      await session.press("?");
-      const help = await harness.waitForSnapshot(
+      const help = await harness.pressAndWaitForSnapshot(
         session,
+        "?",
         (text) =>
           (text.includes("Keyboard help") || text.includes("Controls help")) &&
-          text.includes("move line-by-line"),
+          text.includes("move through lines and notes"),
         5_000,
       );
 
       expect(help.includes("Keyboard help") || help.includes("Controls help")).toBe(true);
-      expect(help).toContain("move line-by-line");
+      expect(help).toContain("move through lines and notes");
     } finally {
       session.close();
     }
@@ -255,23 +345,23 @@ describe("PTY chrome", () => {
       await session.click(/View/);
       const menu = await harness.waitForSnapshot(
         session,
-        (text) => text.includes("Stacked view") && text.includes("Split view"),
+        (text) => text.includes("Unified view") && text.includes("Split view"),
         5_000,
       );
 
-      expect(menu).toContain("Stacked view");
+      expect(menu).toContain("Unified view");
       expect(menu).toContain("Split view");
 
-      await session.click(/Stacked view/);
-      const stacked = await harness.waitForSnapshot(
+      await session.click(/Unified view/);
+      const unified = await harness.waitForSnapshot(
         session,
         (text) => !/▌.*▌/.test(text) && text.includes("1   -  export const alpha = 1;"),
         5_000,
       );
 
-      expect(stacked).not.toMatch(/▌.*▌/);
-      expect(stacked).toContain("1   -  export const alpha = 1;");
-      expect(stacked).toContain("1   -  export const beta = 1;");
+      expect(unified).not.toMatch(/▌.*▌/);
+      expect(unified).toContain("1   -  export const alpha = 1;");
+      expect(unified).toContain("1   -  export const beta = 1;");
     } finally {
       session.close();
     }
@@ -293,34 +383,33 @@ describe("PTY chrome", () => {
 
       expect(initial).toMatch(/▌.*▌/);
 
-      await session.press("f10");
-      const fileMenu = await harness.waitForSnapshot(
+      const fileMenu = await harness.pressAndWaitForSnapshot(
         session,
+        "f10",
         (text) => text.includes("Toggle files/filter focus") && text.includes("Quit"),
         5_000,
       );
 
       expect(fileMenu).toContain("Reload");
 
-      await session.press("right");
-      const viewMenu = await harness.waitForSnapshot(
+      const viewMenu = await harness.pressAndWaitForSnapshot(
         session,
-        (text) => text.includes("Split view") && text.includes("Stacked view"),
+        "right",
+        (text) => text.includes("Split view") && text.includes("Unified view"),
         5_000,
       );
 
       expect(viewMenu).toContain("Auto layout");
 
-      await session.press("down");
-      await session.press("enter");
-      const stacked = await harness.waitForSnapshot(
+      const unified = await harness.pressAndWaitForSnapshot(
         session,
+        "enter",
         (text) => !/▌.*▌/.test(text) && text.includes("1   -  export const alpha = 1;"),
         5_000,
       );
 
-      expect(stacked).not.toMatch(/▌.*▌/);
-      expect(stacked).toContain("1   -  export const alpha = 1;");
+      expect(unified).not.toMatch(/▌.*▌/);
+      expect(unified).toContain("1   -  export const alpha = 1;");
     } finally {
       session.close();
     }

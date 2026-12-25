@@ -6,12 +6,18 @@
  * than by calling the walk directly, so a planner that stopped consulting the shared
  * selectors would show up here.
  */
-import { projectReviewDocument } from "../../../src/core/review/document";
-import { planReviewIntent } from "../../../src/core/review/intents";
-import type { ReviewAnnotationIndex } from "../../../src/core/review/navigation";
-import { selectNormalizedSelection, selectRevealTarget } from "../../../src/core/review/selectors";
-import { createInitialReviewState, type ReviewState } from "../../../src/core/review/state";
-import type { ReviewDocumentV1 } from "../../../src/core/review/types";
+import { projectReviewDocument } from "../../../packages/hunk/src/core/review/document";
+import { planReviewIntent } from "../../../packages/hunk/src/core/review/intents";
+import type { ReviewAnnotationIndex } from "../../../packages/hunk/src/core/review/navigation";
+import {
+  selectNormalizedSelection,
+  selectRevealTarget,
+} from "../../../packages/hunk/src/core/review/selectors";
+import {
+  createInitialReviewState,
+  type ReviewState,
+} from "../../../packages/hunk/src/core/review/state";
+import type { ReviewDocument } from "../../../packages/hunk/src/core/review/types";
 import type {
   ConformanceSelection,
   ConformanceSelectionInput,
@@ -23,7 +29,7 @@ import type {
 export const VANISHED_FILE_KEY = "vanished:no-such-file";
 
 /** Resolve a fixture's positional selection into the semantic one core reads. */
-export function toSemanticSelection(input: ConformanceSelectionInput, document: ReviewDocumentV1) {
+export function toSemanticSelection(input: ConformanceSelectionInput, document: ReviewDocument) {
   if (input.file === null) {
     return { fileKey: null, hunkIndex: input.hunkIndex };
   }
@@ -40,7 +46,7 @@ export function toSemanticSelection(input: ConformanceSelectionInput, document: 
 export function toConformanceSelection(
   fileKey: string | null,
   hunkIndex: number,
-  document: ReviewDocumentV1,
+  document: ReviewDocument,
 ): ConformanceSelection {
   const index = document.files.findIndex((file) => file.key === fileKey);
   return { file: index < 0 ? null : index, hunkIndex };
@@ -49,7 +55,7 @@ export function toConformanceSelection(
 /** Build the annotation index the fixture declares, keyed by semantic file key. */
 export function toAnnotationIndex(
   fixture: ReviewNavigationFixture,
-  document: ReviewDocumentV1,
+  document: ReviewDocument,
 ): ReviewAnnotationIndex {
   const annotatedHunks = Object.entries(fixture.annotatedHunks ?? {});
   const annotatedHunkIndicesByFileKey = new Map(

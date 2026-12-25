@@ -1,6 +1,83 @@
 {
+  "0.27": {
+    "summary": "Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.",
+    "tagline": "Open any file in your browser",
+    "links": [
+      { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },
+      { "label": "Browser review", "href": "/docs/workflows/browser-review/" },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" }
+    ]
+  },
+  "0.26": {
+    "summary": "Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.",
+    "tagline": "Review in your browser, resume in your terminal",
+    "links": [
+      { "label": "Browser review", "href": "/docs/workflows/browser-review/" },
+      { "label": "Git pager and difftool", "href": "/docs/workflows/git-pager-and-difftool/" },
+      {
+        "label": "Terminal restart recovery",
+        "href": "/docs/help/compatibility/#coming-back-after-a-terminal-restart"
+      },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" }
+    ]
+  },
+  "0.25": {
+    "summary": "Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a preview-and-confirm feedback form, while making patch parsing and everyday review interactions more resilient.",
+    "tagline": "Preview images, review enterprise code, share feedback",
+    "links": [
+      { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },
+      { "label": "Layout and display", "href": "/docs/configure/layout-and-display/" },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" },
+      { "label": "Send feedback", "href": "/docs/help/feedback/" },
+      { "label": "Extension API", "href": "/docs/extend/extension-api/" }
+    ]
+  },
+  "0.24": {
+    "summary": "Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and pane-aware automatic diff layout, while moving syntax highlighting off the review's main thread by default.",
+    "tagline": "Browse files, navigate workspaces, extend from npm",
+    "links": [
+      { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },
+      { "label": "CLI reference", "href": "/docs/reference/cli/" },
+      { "label": "Layout and display", "href": "/docs/configure/layout-and-display/" },
+      { "label": "Extensions", "href": "/docs/extend/extensions/" },
+      { "label": "Review with an agent", "href": "/docs/agents/review-with-an-agent/" }
+    ]
+  },
+  "0.23": {
+    "summary": "Hunk 0.23 brings diff search, bundled GitHub review, an inline status line, and a default theme that follows your terminal, while making daemon version mismatches easier to resolve.",
+    "tagline": "Search diffs, review GitHub, follow your terminal",
+    "links": [
+      { "label": "Keyboard and mouse", "href": "/docs/start/keyboard-and-mouse/" },
+      { "label": "Extensions", "href": "/docs/extend/extensions/" },
+      { "label": "Themes", "href": "/docs/configure/themes/" },
+      { "label": "Live session control", "href": "/docs/agents/live-session-control/" }
+    ]
+  },
+  "0.22": {
+    "summary": "Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections, keyboard-driven threaded notes, and richer extension context.",
+    "tagline": "History browsing, range reviews, precise comments",
+    "links": [
+      {
+        "label": "Working trees and commits",
+        "href": "/docs/workflows/working-trees-and-commits/"
+      },
+      { "label": "Comments and annotations", "href": "/docs/agents/comments-and-annotations/" },
+      { "label": "Keyboard and mouse", "href": "/docs/start/keyboard-and-mouse/" },
+      { "label": "Extension API", "href": "/docs/extend/extension-api/" }
+    ]
+  },
+  "0.21": {
+    "summary": "Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and two-file comparisons, more responsive navigation, and a broader extension surface.",
+    "tagline": "Secure sessions, threaded notes, richer comparisons",
+    "links": [
+      { "label": "Live session control", "href": "/docs/agents/live-session-control/" },
+      { "label": "Comments and annotations", "href": "/docs/agents/comments-and-annotations/" },
+      { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },
+      { "label": "Extension API", "href": "/docs/extend/extension-api/" }
+    ]
+  },
   "0.20": {
-    "summary": "Hunk 0.20 adds a checksum-verified one-line installer and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.",
+    "summary": "Hunk 0.20 adds a one-line installer with conditional checksum verification and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.",
     "tagline": "One-line install, self-updates, extension directory",
     "links": [
       { "label": "Install", "href": "/docs/start/install/" },

@@ -11,7 +11,7 @@ head:
   - tag: meta
     attrs:
       property: og:image:alt
-      content: "Hunk changelog — 20 release series · March 2026 – August 2026"
+      content: "Hunk changelog — 27 release series · March 2026 – December 2026"
   - tag: meta
     attrs:
       name: twitter:image
@@ -22,11 +22,53 @@ head:
 
 [RSS](https://hunk.dev/changelog/rss.xml) · [CHANGELOG.md](https://github.com/modem-dev/hunk/blob/main/CHANGELOG.md)
 
+## [Hunk 0.27](/changelog/0.27/)
+
+Prerelease · December 23, 2026 · 1 release · 17 changes
+
+Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.
+
+## [Hunk 0.26](/changelog/0.26/)
+
+Latest · December 7, 2026 – December 14, 2026 · 3 releases · 64 changes
+
+Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.
+
+## [Hunk 0.25](/changelog/0.25/)
+
+November 11, 2026 · 1 release · 23 changes
+
+Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a preview-and-confirm feedback form, while making patch parsing and everyday review interactions more resilient.
+
+## [Hunk 0.24](/changelog/0.24/)
+
+October 13, 2026 – October 24, 2026 · 4 releases · 123 changes
+
+Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and pane-aware automatic diff layout, while moving syntax highlighting off the review's main thread by default.
+
+## [Hunk 0.23](/changelog/0.23/)
+
+September 30, 2026 · 1 release · 18 changes
+
+Hunk 0.23 brings diff search, bundled GitHub review, an inline status line, and a default theme that follows your terminal, while making daemon version mismatches easier to resolve.
+
+## [Hunk 0.22](/changelog/0.22/)
+
+September 8, 2026 – September 10, 2026 · 3 releases · 81 changes
+
+Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections, keyboard-driven threaded notes, and richer extension context.
+
+## [Hunk 0.21](/changelog/0.21/)
+
+August 30, 2026 – September 4, 2026 · 4 releases · 77 changes
+
+Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and two-file comparisons, more responsive navigation, and a broader extension surface.
+
 ## [Hunk 0.20](/changelog/0.20/)
 
-Latest · August 25, 2026 · 1 release · 11 changes
+August 25, 2026 – August 29, 2026 · 2 releases · 14 changes
 
-Hunk 0.20 adds a checksum-verified one-line installer and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.
+Hunk 0.20 adds a one-line installer with conditional checksum verification and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.
 
 ## [Hunk 0.19](/changelog/0.19/)
 
@@ -36,7 +78,7 @@ Hunk 0.19.0 expands the extension platform, makes live agent guidance more preci
 
 ## [Hunk 0.18](/changelog/0.18/)
 
-August 8, 2026 – August 14, 2026 · 3 releases · 52 changes
+August 1, 2026 – August 14, 2026 · 4 releases · 90 changes
 
 Hunk 0.18.0 makes reviews more precise, customizable, and extensible—while improving performance and reliability across large repositories and diverse terminals.
 

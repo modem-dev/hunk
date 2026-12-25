@@ -29,12 +29,15 @@ export type ExtensionCategory =
   | "Line highlighter"
   | "File view"
   | "VCS backend"
-  | "Changeset transform";
+  | "Changeset transform"
+  | "Language";
 
 /** One directory listing, before build-time repository metadata is merged in. */
 export interface ExtensionListing {
   /** `owner/name`, the argument `hunk extension install` takes. */
   repo: string;
+  /** Full Git commit for both source inspection and installation, when pinned. */
+  commit?: string;
   /** Extension id Hunk derives from the repository name when installed. */
   name: string;
   /** One curated line. Repository descriptions drift and get noisy. */
@@ -108,12 +111,57 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 6,
   },
   {
-    repo: "elucid/hunk-less-search",
-    name: "hunk-less-search",
-    summary: "less-style forward search across the review stream, with in-diff match marks.",
-    categories: ["Keyboard mode", "Line highlighter", "Pane", "Command"],
+    repo: "astwys/hunk-file-order",
+    name: "hunk-file-order",
+    summary: "Chooses the file order in Hunk reviews, including Lazygit's mixed order.",
+    categories: ["Changeset transform"],
     version: "0.1.0",
-    apiVersion: 5,
+    apiVersion: 6,
+  },
+  {
+    repo: "babhishek21/hunk-goodies",
+    name: "hunk-goodies",
+    summary:
+      "Marks files as viewed, folds them away, stages files and hunks, and syncs viewed marks with GitHub pull requests.",
+    categories: ["Pane", "File view", "Command"],
+    version: "0.1.1",
+    apiVersion: 32,
+  },
+  {
+    repo: "bottercode/hunk-why",
+    name: "hunk-why",
+    summary:
+      "Adds a `why` command that opens the working-tree review with notes explaining why Claude Code wrote each hunk, read from its local transcripts.",
+    categories: ["Command"],
+    version: "0.1.0",
+    apiVersion: 10,
+  },
+  {
+    repo: "brettinternet/hunk-guide",
+    name: "hunk-guide",
+    summary:
+      "Walks a changeset as a guided tour of ordered sections in a pane, with exact-line navigation and review progress kept per session.",
+    categories: ["Pane", "Command"],
+    version: "0.1.0",
+    apiVersion: 30,
+  },
+  {
+    repo: "dorshinar/hunk-checkpoint",
+    name: "hunk-checkpoint",
+    summary:
+      "Runs incremental review rounds: checkpoint the working tree when a review is done, then diff only what the agent changed since.",
+    categories: ["Command"],
+    version: "0.1.0",
+    apiVersion: 28,
+  },
+  {
+    repo: "evantravers/hunk-mark-as-reviewed",
+    name: "hunk-mark-as-reviewed",
+    summary:
+      "Marks hunks and files as reviewed, tracks progress in a review pane, and can hide what you've finished.",
+    categories: ["Pane", "Command", "Line highlighter", "Changeset transform"],
+    version: "0.1.0",
+    apiVersion: 8,
   },
   {
     repo: "evantravers/hunk-notes-to-markdown",
@@ -132,12 +180,111 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 6,
   },
   {
+    repo: "GopinathMR/hunk-workspace",
+    name: "hunk-workspace",
+    summary:
+      "Reviews every changed repo in a folder of git repos as one changeset, with a Repos pane to jump or scope between them.",
+    categories: ["VCS backend", "Pane", "Command"],
+    version: "0.1.0",
+    apiVersion: 31,
+  },
+  {
+    repo: "jacegodk/hunk-viewed",
+    name: "hunk-viewed",
+    summary:
+      "GitLab-style viewed marks: fold viewed files, browse one at a time, and skip what's already reviewed, with marks kept between runs.",
+    categories: ["Pane", "File view", "Command", "Keyboard mode"],
+    version: "0.1.0",
+    apiVersion: 16,
+  },
+  {
+    repo: "joshedler/hunk-git-lite",
+    name: "hunk-git-lite",
+    summary:
+      "Adds a git status pane with stage/unstage commands, so you can act on a review without leaving it.",
+    categories: ["Pane", "Command"],
+    version: "0.1.0",
+    apiVersion: 6,
+  },
+  {
+    repo: "LandonSchropp/hunk-backup",
+    name: "hunk-backup",
+    summary:
+      "Saves every review's comments as you write them, so closing Hunk never loses them, and lists and shows the backups with `hunk backup`.",
+    categories: ["Command"],
+    version: "0.1.0",
+    apiVersion: 25,
+  },
+  {
+    repo: "LandonSchropp/hunk-verdict",
+    name: "hunk-verdict",
+    summary:
+      "Approves, denies, or comments on a diff from inside Hunk, and hands the decision to a listening agent.",
+    categories: ["Pane", "Keyboard mode", "Command"],
+    version: "0.3.0",
+    apiVersion: 25,
+  },
+  {
+    repo: "mcuste/hunk-markdown-preview",
+    name: "hunk-markdown-preview",
+    summary:
+      "Opens working-tree Markdown in a browser preview and keeps it synchronized with Hunk refreshes.",
+    categories: ["Command"],
+    version: "1.0.0",
+    apiVersion: 33,
+  },
+  {
+    repo: "mcuste/hunk-stage",
+    name: "hunk-stage",
+    summary:
+      "Stages individual Git hunks, composes commits, and opens Lazygit without leaving the terminal.",
+    categories: ["Pane", "Command"],
+    version: "1.0.0",
+    apiVersion: 33,
+  },
+  {
+    repo: "meldron/hunk-mark-read",
+    name: "hunk-mark-read",
+    summary:
+      "Marks files as read, dims what you've reviewed, and jumps to the next unread file, with marks kept between runs.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 28,
+  },
+  {
+    repo: "mikeclarke/hunk-reviewed",
+    commit: "622743cd970f521126979ff03738f8f30cf6987874aef5d666a165d8198beb7c",
+    name: "hunk-reviewed",
+    summary: "Tracks reviewed files and hunks across sessions and rebases.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 27,
+  },
+  {
     repo: "mikeclarke/hunk-tutor",
     name: "hunk-tutor",
     summary: "An interactive tour of Hunk, taught inside a practice review.",
     categories: ["Pane", "Theme", "Line highlighter", "Command", "VCS backend"],
     version: "0.1.0",
     apiVersion: 5,
+  },
+  {
+    repo: "morinokami/hunk-triage",
+    name: "hunk-triage",
+    summary:
+      "Classifies changed files with TypeSafe's Jev and regroups the file pane by review priority, from core changes down to generated and unclassified.",
+    categories: ["Pane", "Changeset transform"],
+    version: "0.1.0",
+    apiVersion: 25,
+  },
+  {
+    repo: "muzomer/hunk-commit",
+    name: "hunk-commit",
+    summary:
+      "Marks hunks while you review, then stages, commits, or folds them into an earlier commit — in git or Jujutsu, leaving files on disk untouched.",
+    categories: ["Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 8,
   },
   {
     repo: "phl28/hunk-gh-review",
@@ -149,6 +296,50 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 6,
   },
   {
+    repo: "prepin/hunk-sort-by-path",
+    name: "hunk-sort-by-path",
+    summary: "Sorts every file in the review by path, untracked files included, in one list.",
+    categories: ["Changeset transform"],
+    version: "0.1.0",
+    apiVersion: 6,
+  },
+  {
+    repo: "rschoch/hunk-compact-filenav",
+    name: "hunk-compact-filenav",
+    summary:
+      "A smart alternative files pane for Hunk that shows compact file paths, useful when viewing deeply nested file and package structures.",
+    categories: ["Pane", "Command"],
+    version: "0.1.0",
+    apiVersion: 16,
+  },
+  {
+    repo: "RubenFricke/hunk-glab",
+    name: "hunk-glab",
+    summary:
+      "Reviews GitLab merge requests, commits and comparisons in Hunk from the command line, the way hunk gh reviews GitHub pull requests.",
+    categories: ["Command"],
+    version: "0.1.0",
+    apiVersion: 31,
+  },
+  {
+    repo: "RubenFricke/hunk-viewed",
+    name: "hunk-viewed",
+    summary:
+      "GitHub-style viewed marks: press x to mark a hunk viewed, X for the whole file, fold what you have seen, and see progress toward what is left.",
+    categories: ["File view", "Line highlighter", "Command"],
+    version: "0.3.1",
+    apiVersion: 31,
+  },
+  {
+    repo: "rupakhetibinit/hunk-review-comments-extension",
+    name: "hunk-review-comments-extension",
+    summary:
+      "Tracks review notes as open, resolved, or disputed comments an agent works through from the CLI, with a status pane and line marks.",
+    categories: ["Pane", "Command", "Line highlighter"],
+    version: "0.1.2",
+    apiVersion: 33,
+  },
+  {
     repo: "sadick254/hunk-commit-log",
     name: "hunk-commit-log",
     summary:
@@ -156,6 +347,15 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     categories: ["Pane", "Command", "Changeset transform"],
     version: "0.1.0",
     apiVersion: 6,
+  },
+  {
+    repo: "siargenius/hunk-review-sidebar",
+    name: "hunk-review-sidebar",
+    summary:
+      "Combines file review progress and compact note threads in one pane, with latest-reply authors and colored change metadata. Fork of evantravers/hunk-mark-as-reviewed.",
+    categories: ["Pane", "Command", "Line highlighter", "Changeset transform"],
+    version: "0.3.0",
+    apiVersion: 32,
   },
   {
     repo: "TreeHappy/hunkydory",
@@ -166,20 +366,34 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     version: "0.1.0",
     apiVersion: 1,
   },
+  {
+    repo: "tverlaan/hunk-branch-toggle",
+    name: "hunk-branch-toggle",
+    summary:
+      "Toggles a review between all uncommitted changes and the full branch diff against a chosen base branch.",
+    categories: ["Command"],
+    version: "0.1.0",
+    apiVersion: 26,
+  },
+  {
+    repo: "victor-software-house/hunk-history",
+    name: "hunk-history",
+    summary:
+      "Browses live Git history in Files/History tabs, with immediate commit review, double-click ranges, and staged or unstaged comparisons.",
+    categories: ["Pane", "Command", "Changeset transform"],
+    version: "0.0.4",
+    apiVersion: 16,
+  },
+  {
+    repo: "prepin/hunk-go-review-filter",
+    name: "hunk-go-review-filter",
+    summary:
+      "Hides generated Go code, API artifacts, go.sum, and test files from a review with one toggle (Alt+G).",
+    categories: ["Command", "Changeset transform"],
+    version: "0.1.0",
+    apiVersion: 18,
+  },
 ];
-
-/**
- * Serialize one value for a raw `<script type="application/ld+json">` body.
- *
- * `JSON.stringify` leaves `<` alone, so a listing whose text contained
- * `</script>` would close the element and turn the rest of the payload into
- * markup. Escaping `<` as its JSON unicode escape keeps the document valid
- * JSON-LD while making that impossible. The catalog is hand-reviewed today and
- * will be generated from repository descriptions nobody reviews.
- */
-export function toJsonLdScriptBody(value: unknown) {
-  return JSON.stringify(value).replaceAll("<", "\\u003c");
-}
 
 /** GitHub account that publishes one listing. */
 export function ownerOf(listing: ExtensionListing) {
@@ -188,7 +402,8 @@ export function ownerOf(listing: ExtensionListing) {
 
 /** Repository page for one listing. */
 export function repositoryUrl(listing: ExtensionListing) {
-  return `https://github.com/${listing.repo}`;
+  const url = `https://github.com/${listing.repo}`;
+  return listing.commit ? `${url}/tree/${listing.commit}` : url;
 }
 
 /** Owner avatar, sized for a card and served by GitHub itself. */
@@ -198,7 +413,8 @@ export function avatarUrl(listing: ExtensionListing, size: number) {
 
 /** The command a reader copies to install one listing. */
 export function installCommand(listing: ExtensionListing) {
-  return `hunk extension install ${listing.repo}`;
+  const ref = listing.commit ? `@${listing.commit}` : "";
+  return `hunk extension install ${listing.repo}${ref}`;
 }
 
 /**

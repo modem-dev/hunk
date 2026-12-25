@@ -35,7 +35,7 @@ Please discuss a change before implementation when it introduces or substantiall
 
 Before adding a built-in workflow, integration, or alternate presentation, check whether it can be implemented as an extension. Extensions are usually the better home for opt-in behavior such as VCS integrations, sidebars, file views, commands, keyboard modes, line highlighters, and repository-specific review workflows.
 
-Start with [`docs/extensions.md`](docs/extensions.md) and the checked-in [`examples/extensions/`](examples/extensions/). If you use a coding agent, [`skills/hunk-extensions/SKILL.md`](skills/hunk-extensions/SKILL.md) maps the public API and its implementation. A small prototype is often the fastest way to learn whether the current API is enough.
+Start with [`docs/extensions.md`](docs/extensions.md) and the checked-in [`examples/extensions/`](examples/extensions/). If you use a coding agent, [`packages/hunk/skills/hunk-extensions/SKILL.md`](packages/hunk/skills/hunk-extensions/SKILL.md) maps the public API and its implementation. A small prototype is often the fastest way to learn whether the current API is enough.
 
 If the extension API cannot express the idea, do not immediately bypass it with feature-specific core code. Explain:
 
@@ -71,8 +71,8 @@ Keep the change focused on one user problem. Before adding another helper, state
 
 Requirements:
 
-- Bun 1.3+
-- Node.js 18+
+- Bun 1.4.4+
+- Node.js 22+ for npm package verification and release tasks
 - Git
 - macOS, Linux, or Windows
 
@@ -80,10 +80,24 @@ Install dependencies and run Hunk from source:
 
 ```bash
 bun install
-bun run src/main.tsx -- diff
+bun run packages/hunk/src/main.tsx -- diff
 ```
 
 Nix users can run `nix develop` or use [direnv](https://direnv.net/) to enter the development shell.
+
+## Repository architecture
+
+`packages/hunk/` is the shipped application. Private VCS provider, VCS helper, session-broker, and
+terminal-video workspaces keep their implementation dependencies separate from Hunk internals.
+Start with:
+
+- [`docs/source-architecture.md`](docs/source-architecture.md) for package and source ownership;
+- [`docs/module-boundaries.md`](docs/module-boundaries.md) for legal import direction;
+- [`docs/extension-architecture.md`](docs/extension-architecture.md) for extension registries and lifecycle; and
+- [`test/README.md`](test/README.md) for test placement and command coverage.
+
+Run the checks for the area you changed; dedicated review-conformance, broker, PTY, and TTY suites
+are not all part of `bun run test`. The test layout lists their commands.
 
 ## Show UI changes
 
@@ -95,7 +109,7 @@ For user-visible terminal changes, include visual evidence in the pull request.
 - Demonstrate keyboard and mouse behavior when the change affects an action that supports both.
 - Use the real Hunk TUI rather than a mockup or redirected stdout capture.
 
-The source checkout includes [`skills/launch-video/SKILL.md`](skills/launch-video/SKILL.md), which generates polished videos from real PTY-driven Hunk frames. If you use a coding agent, ask it to follow the skill's **single-feature recipe**. The pipeline is Unix-only and requires Chromium and ffmpeg; screenshots are fine when it is not practical to run.
+The source checkout includes [`skills/hunk-launch-video/SKILL.md`](skills/hunk-launch-video/SKILL.md), which generates polished videos from real PTY-driven Hunk frames. If you use a coding agent, ask it to follow the skill's **single-feature recipe**. The pipeline is Unix-only and requires Chromium and ffmpeg; screenshots are fine when it is not practical to run.
 
 Upload media to the pull request. Do not commit `.video-work/`, captured frames, or encoded videos.
 
@@ -128,5 +142,15 @@ bun run changeset
 Use `patch` for fixes, `minor` for features, and `major` for breaking changes. Keep non-empty Changeset summaries to one user-facing sentence. For maintenance-only work, create an empty Changeset with `bun run changeset -- --empty`, and do not edit `CHANGELOG.md` directly.
 
 Before requesting review, read the final diff once more. Make sure it solves one clear problem, does not duplicate an existing path, removes anything it supersedes, includes relevant evidence, and reports validation honestly.
+
+## Security review before merge
+
+Maintainers: review the exact PR head separately from checking that the fix works. Do this before approving a fork workflow, enabling auto-merge, or merging. A green build or an author's checklist is not a security review.
+
+1. Compare the full diff against the base, including deleted checks, tests, fixtures, generated files, executable bits, and symlinks. Account for each change in terms of the reported problem. Check dependency and lockfile changes, install hooks, CI permissions, and packaging inputs before running code. Use an isolated environment without credentials or host mounts for untrusted installs and tests.
+2. Trace changed inputs (patches, repository paths and config, extension data, browser and IPC messages) to their effects. Check what can be read, written, executed, published, or hidden from reviewers. Verify that existing trust, path, and authorization checks still apply. For a changed boundary, require evidence that disallowed operations still fail.
+3. For directory listings, inspect the external manifest, install scripts, dependencies, and executable source at a specific commit. Check local storage, network use, and changes to review visibility. Link and install that same revision; a listing is not an endorsement of future updates.
+
+Record the head SHA, boundaries checked, evidence, and any remaining concerns in the PR review. Hold the merge for unexplained effects. If the head changes, review the new diff and update the decision. Report suspected vulnerabilities privately rather than posting sensitive details on the PR.
 
 Thanks for taking the time to make the change easy to understand and review.

@@ -7,11 +7,116 @@
     <language>en</language>
     <atom:link href="https://hunk.dev/changelog/rss.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Hunk 0.27.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</guid>
+      <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.</description>
+    </item>
+    <item>
+      <title>Hunk 0.26</title>
+      <link>https://hunk.dev/changelog/0.26/#v0-26-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.26/#v0-26-0</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.</description>
+    </item>
+    <item>
+      <title>Hunk 0.26.0-beta.1 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.26/#v0-26-0-beta-1</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.26/#v0-26-0-beta-1</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.</description>
+    </item>
+    <item>
+      <title>Hunk 0.26.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.26/#v0-26-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.26/#v0-26-0-beta-0</guid>
+      <pubDate>Mon, 07 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.</description>
+    </item>
+    <item>
+      <title>Hunk 0.25</title>
+      <link>https://hunk.dev/changelog/0.25/</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.25/</guid>
+      <pubDate>Wed, 11 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.25 adds inline before-and-after image previews, clearer active-pane focus, GitHub Enterprise Cloud reviews, and a preview-and-confirm feedback form, while making patch parsing and everyday review interactions more resilient.</description>
+    </item>
+    <item>
+      <title>Hunk 0.24</title>
+      <link>https://hunk.dev/changelog/0.24/</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.24/</guid>
+      <pubDate>Sat, 24 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and pane-aware automatic diff layout, while moving syntax highlighting off the review's main thread by default.</description>
+    </item>
+    <item>
+      <title>Hunk 0.24.0-beta.1 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.24/#v0-24-0-beta-1</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.24/#v0-24-0-beta-1</guid>
+      <pubDate>Thu, 15 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and pane-aware automatic diff layout, while moving syntax highlighting off the review's main thread by default.</description>
+    </item>
+    <item>
+      <title>Hunk 0.24.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.24/#v0-24-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.24/#v0-24-0-beta-0</guid>
+      <pubDate>Tue, 13 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.24 adds complete-file and directory browsing, a live workspace status view, npm-installed extensions, shell completions, and pane-aware automatic diff layout, while moving syntax highlighting off the review's main thread by default.</description>
+    </item>
+    <item>
+      <title>Hunk 0.23</title>
+      <link>https://hunk.dev/changelog/0.23/</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.23/</guid>
+      <pubDate>Wed, 30 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.23 brings diff search, bundled GitHub review, an inline status line, and a default theme that follows your terminal, while making daemon version mismatches easier to resolve.</description>
+    </item>
+    <item>
+      <title>Hunk 0.22</title>
+      <link>https://hunk.dev/changelog/0.22/#v0-22-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.22/#v0-22-0</guid>
+      <pubDate>Thu, 10 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections, keyboard-driven threaded notes, and richer extension context.</description>
+    </item>
+    <item>
+      <title>Hunk 0.22.0-beta.1 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.22/#v0-22-0-beta-1</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.22/#v0-22-0-beta-1</guid>
+      <pubDate>Wed, 09 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections, keyboard-driven threaded notes, and richer extension context.</description>
+    </item>
+    <item>
+      <title>Hunk 0.22.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.22/#v0-22-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.22/#v0-22-0-beta-0</guid>
+      <pubDate>Tue, 08 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.22 turns repository history into a responsive review workspace with commit-range browsing, persistent multiline selections, keyboard-driven threaded notes, and richer extension context.</description>
+    </item>
+    <item>
+      <title>Hunk 0.21</title>
+      <link>https://hunk.dev/changelog/0.21/</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.21/</guid>
+      <pubDate>Fri, 04 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and two-file comparisons, more responsive navigation, and a broader extension surface.</description>
+    </item>
+    <item>
+      <title>Hunk 0.21.0-beta.1 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.21/#v0-21-0-beta-1</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.21/#v0-21-0-beta-1</guid>
+      <pubDate>Tue, 01 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and two-file comparisons, more responsive navigation, and a broader extension surface.</description>
+    </item>
+    <item>
+      <title>Hunk 0.21.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.21/#v0-21-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.21/#v0-21-0-beta-0</guid>
+      <pubDate>Sun, 30 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.21 turns reviews into a richer agent-aware workspace with authenticated live sessions, editable threaded notes, two-revision and two-file comparisons, more responsive navigation, and a broader extension surface.</description>
+    </item>
+    <item>
       <title>Hunk 0.20</title>
       <link>https://hunk.dev/changelog/0.20/</link>
       <guid isPermaLink="true">https://hunk.dev/changelog/0.20/</guid>
-      <pubDate>Tue, 25 Aug 2026 00:00:00 GMT</pubDate>
-      <description>Hunk 0.20 adds a checksum-verified one-line installer and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.</description>
+      <pubDate>Sat, 29 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.20 adds a one-line installer with conditional checksum verification and self-updates, launches a directory of 12 community extensions, and makes line-level reviewing faster and more precise.</description>
     </item>
     <item>
       <title>Hunk 0.19</title>
@@ -25,6 +130,13 @@
       <link>https://hunk.dev/changelog/0.18/</link>
       <guid isPermaLink="true">https://hunk.dev/changelog/0.18/</guid>
       <pubDate>Fri, 14 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.18.0 makes reviews more precise, customizable, and extensible—while improving performance and reliability across large repositories and diverse terminals.</description>
+    </item>
+    <item>
+      <title>Hunk 0.18.0-beta.0 (Prerelease)</title>
+      <link>https://hunk.dev/changelog/0.18/#v0-18-0-beta-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.18/#v0-18-0-beta-0</guid>
+      <pubDate>Sat, 01 Aug 2026 00:00:00 GMT</pubDate>
       <description>Hunk 0.18.0 makes reviews more precise, customizable, and extensible—while improving performance and reliability across large repositories and diverse terminals.</description>
     </item>
     <item>

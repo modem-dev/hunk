@@ -6,15 +6,15 @@
  * reference every other tier is compared against: a surface that framed events its own way
  * would disagree with this consumer on the fixtures the C4 finding contributed.
  */
-import { nodeReviewDigest } from "../../../src/core/reviewDigest";
+import { nodeReviewDigest } from "../../../packages/hunk/src/core/reviewDigest";
 import {
   parseReviewEventBegin,
   parseReviewEventChunk,
   parseReviewEventEnd,
-  parseReviewEventFrame,
+  parseReviewEventWhole,
   planReviewEventFrames,
   ReviewEventAssembler,
-} from "../../../src/session/reviewEventProtocol";
+} from "../../../packages/hunk/src/session/reviewEventProtocol";
 import type { ReviewEventConsumer, ReviewEventFixture } from "../types";
 import { collapseChunkRun, resolveFixtureChunkBytes } from "../eventFraming";
 
@@ -36,7 +36,7 @@ export const reviewEventProtocolConsumer: ReviewEventConsumer = {
     const serialized = JSON.stringify(fixture.body);
     const roundTrips =
       frames.length === 1
-        ? JSON.stringify(parseReviewEventFrame(frames[0]!.data)?.payload) === serialized
+        ? JSON.stringify(parseReviewEventWhole(frames[0]!.data)?.payload) === serialized
         : readChunked(frames, serialized);
 
     return {

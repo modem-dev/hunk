@@ -6,10 +6,18 @@ description: Contribute a version-control backend with detection, watch support,
 `hunk.registerVcsAdapter(adapter)` contributes an additional VCS backend. This is the same call Hunk's own bundled Git, Jujutsu, and Sapling backends make.
 
 ```ts
+/** Walk upward from the launch directory to the nearest Mercurial checkout. */
+function detect(cwd: string) {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".hg"))) return { id: "hg", repoRoot: dir };
+    if (dirname(dir) === dir) return null;
+  }
+}
+
 hunk.registerVcsAdapter({
   id: "hg",
   name: "Mercurial",
-  detect: (cwd) => (existsSync(join(cwd, ".hg")) ? { id: "hg", repoRoot: cwd } : null),
+  detect,
   operations: {
     "working-tree-diff": {
       async load(input, ctx) {
@@ -36,13 +44,14 @@ A `load` result is patch text plus how to label it. Everything else on it is opt
 | ---------------- | ----------------------------------------------------------------- |
 | `untrackedPaths` | files your VCS calls unknown, synthesized into added-file diffs   |
 | `readFileSource` | exact whole-file contents, for context expansion and highlighting |
+| `readFileBytes`  | exact file bytes, binary files included, for byte-based previews  |
 | `extraFiles`     | files reviewed outside the patch, including skipped placeholders  |
 
 `untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The other two are covered below.
 
 ## Detection order
 
-Detection prefers the **nearest** checkout: a Git repository nested inside a jj workspace is reviewed as Git, whatever the priorities say. The same rule covers your adapter — a Mercurial checkout inside a Git repository is reviewed as Mercurial. `detectionPriority` only decides which backend wins when several recognize the _same_ directory — the colocated case, where one working copy carries two sets of markers.
+Hunk calls `detect` once with the directory Hunk was launched from, so your adapter must walk up to the checkout root itself, as the example above does. Detection then prefers the **nearest** checkout: a Git repository nested inside a jj workspace is reviewed as Git, whatever the priorities say. The same rule covers your adapter — a Mercurial checkout inside a Git repository is reviewed as Mercurial. `detectionPriority` only decides which backend wins when several recognize the _same_ directory — the colocated case, where one working copy carries two sets of markers.
 
 | Adapter                  | Priority                                     |
 | ------------------------ | -------------------------------------------- |
@@ -72,9 +81,11 @@ What detection never overrides is an explicit choice: a `vcs = "<id>"` in Hunk c
 
 ## Watch support
 
+Promise-returning `watchSignature` hooks and watch cancellation require API version 25. Declare `"hunk": { "apiVersion": 25 }` in the extension manifest so older hosts refuse to load it, or branch on `hunk.apiVersion` and keep a synchronous hook on older hosts. Existing synchronous hooks remain supported.
+
 `--watch` works through extension adapters. Each operation may add:
 
-- `watchSignature(input, ctx)` — a cheap fingerprint of the reviewed state. Hunk polls it and reloads when it changes.
+- `watchSignature(input, ctx)` — a fingerprint of the reviewed state, returning `string | Promise<string>`. Hunk awaits it and reloads when it changes. Prefer async I/O and honor optional `ctx.signal`, which aborts when observation closes.
 - `watchPlan(input, ctx)` — the filesystem targets that cover that state, so Hunk reacts to events instead of polling on a timer.
 
 ```ts
@@ -119,6 +130,8 @@ async load(input, ctx) {
 ```
 
 Return `null` for a side that has no content — the old side of an added file, a path the revision never contained — rather than throwing. Return `{ kind: "too-large", maxBytes }` when fetching the source would exceed your resource limit; Hunk shows expansion as unavailable without treating the result as an extension failure. Hunk calls the reader **at most once per file and side** and caches what it resolves, so you do not need your own cache, and it never calls it for a file the diff reports as binary. Leaving `readFileSource` off is fine: Hunk falls back to the content the patch itself carries, which renders the same diff with less context available.
+
+`readFileBytes` (API 33) is the byte counterpart for content that is not text. It takes the same request and answers the same way — bytes, `null`, or `{ kind: "too-large", maxBytes }` — but it **is** called for binary files, and only when a file preview asks for them through `input.readBytes`, such as the bundled image preview. Return the stored bytes unchanged. Without it, those previews keep the raw diff.
 
 ## Files outside the patch
 
