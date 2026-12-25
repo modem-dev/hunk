@@ -102,6 +102,23 @@ export interface PierreFileViewProps {
   actionHints?: WebNoteActionHints;
 }
 
+/**
+ * Finishes Pierre's change signs inside its shadow root: the "No newline at end of file" row is
+ * about the line above, not a change of its own, so it takes no sign; and forced colors, which
+ * drop the tint behind changed words, underline those words instead.
+ */
+const CHANGE_SIGN_SHADOW_CSS = `
+[data-indicators="classic"] [data-line-type][data-no-newline]::before {
+  content: none;
+}
+@media (forced-colors: active) {
+  [data-diff-span] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+`;
+
 /** What one line annotation carries: the line's note threads and its composers. */
 interface WebLineAnnotation {
   key: string;
@@ -313,9 +330,12 @@ export function PierreFileView({
     overflow: wrapLines ? "wrap" : "scroll",
     disableLineNumbers: !showLineNumbers,
     disableFileHeader: true,
+    // `+` and `-` beside changed lines, as the terminal draws them, so a change never rests on
+    // color alone. They are generated content: copied text and character offsets leave them out.
+    diffIndicators: "classic",
     // Every gap the shared model addresses stays collapsed until the store expands it.
     collapsedContextThreshold: 0,
-    unsafeCSS: HIDDEN_CHARACTER_SHADOW_CSS,
+    unsafeCSS: HIDDEN_CHARACTER_SHADOW_CSS + CHANGE_SIGN_SHADOW_CSS,
     // Each drawn line is one unit, so a joiner's neighbors are read across token spans; a
     // byte-order mark opening a line is the file's own and stays as Pierre drew it.
     onPostRender: (container: HTMLElement) => {
