@@ -1503,6 +1503,41 @@ describe("loadAppBootstrap", () => {
   });
 
   jjTest(
+    "loads an edited jj rename with its previous path and source",
+    async () => {
+      const home = createTempDir("hunk-jj-home-");
+
+      await runWithHome(home, async () => {
+        const dir = createTempJjRepo("hunk-jj-rename-");
+        const before = Array.from({ length: 20 }, (_, index) => `line ${index}\n`).join("");
+        const after = before.replace("line 10\n", "changed\n");
+
+        writeFileSync(join(dir, "old.ts"), before);
+        jj(dir, "commit", "-m", "initial");
+        rmSync(join(dir, "old.ts"));
+        writeFileSync(join(dir, "new.ts"), after);
+
+        const bootstrap = await loadFromRepo(dir, {
+          kind: "vcs",
+          staged: false,
+          options: { mode: "auto", vcs: "jj" },
+        });
+
+        const file = bootstrap.changeset.files[0];
+        expect(bootstrap.changeset.files).toHaveLength(1);
+        expect(file).toMatchObject({
+          path: "new.ts",
+          previousPath: "old.ts",
+          metadata: { type: "rename-changed" },
+        });
+        expect(await file?.sourceFetcher?.getFullText("old")).toBe(before);
+        expect(await file?.sourceFetcher?.getFullText("new")).toBe(after);
+      });
+    },
+    JjLoaderIntegrationTestTimeoutMs,
+  );
+
+  jjTest(
     "loads jj diff output for a configured revset",
     async () => {
       const home = createTempDir("hunk-jj-home-");

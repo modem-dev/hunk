@@ -4,6 +4,7 @@
  * These helpers are not tied to Git repositories: Jujutsu and other VCS backends can emit
  * the same `diff --git` patch format, so the app loader and public OpenTUI API share them.
  */
+import type { FileDiffMetadata } from "@pierre/diffs";
 
 /**
  * Canonicalize Git-format patch headers into the `a/` and `b/` side prefixes Pierre expects.
@@ -18,6 +19,8 @@ type GitHeaderRewriteMode = "add" | "prepend-prefix" | "strip" | "swap";
 export interface SanitizedGitPatchFilePaths {
   path: string;
   previousPath?: string;
+  /** The rename kind of a block Pierre cannot classify because it has no similarity index. */
+  renameType?: "rename-pure" | "rename-changed";
 }
 
 export interface SanitizedGitPatch {
@@ -379,7 +382,9 @@ function rewriteGitPatchBlock(blockLines: string[]) {
 
   return {
     lines: rewrittenLines,
-    filePaths: resolveDecodedGitFilePaths(result.decodedPair, blockLines),
+    filePaths:
+      resolveUnscoredRename(blockLines) ??
+      resolveDecodedGitFilePaths(result.decodedPair, blockLines),
   };
 }
 
@@ -484,6 +489,60 @@ function rewriteGitDiffHeader(
   return { line, rewriteMode: null };
 }
 
+const GIT_METADATA_LINE_PATTERN =
+  /^(?:diff --git |old mode |new mode |new file mode |deleted file mode |similarity index |dissimilarity index |rename (?:from|to) |copy (?:from|to) |index |Binary files )/;
+
+/**
+ * Return one block's leading Git metadata lines, so searches skip everything after them.
+ *
+ * A file without hunks is followed directly by whatever separates it from the next file, such as
+ * the next commit's message in `git format-patch` output, and that text is not about this file.
+ */
+function gitMetadataLines(blockLines: string[]) {
+  const metadataEnd = blockLines.findIndex((line) => !GIT_METADATA_LINE_PATTERN.test(line));
+  return metadataEnd < 0 ? blockLines : blockLines.slice(0, metadataEnd);
+}
+
+/**
+ * Read a rename or copy that carries no `similarity index` line.
+ *
+ * Git always writes that line and Pierre recognizes renames only by it. Jujutsu and Sapling write
+ * just the `rename from`/`rename to` pair, so those files would otherwise parse as plain
+ * modifications without a previous path. Like Git, a rename that changes no content is pure.
+ */
+function resolveUnscoredRename(blockLines: string[]): SanitizedGitPatchFilePaths | undefined {
+  const metadataLines = gitMetadataLines(blockLines);
+  const metadata = findRenameOrCopyMetadata(metadataLines);
+  if (!metadata || metadataLines.some((line) => line.startsWith("similarity index "))) {
+    return undefined;
+  }
+
+  const changesContent =
+    /^(?:--- |@@ |GIT binary patch)/.test(blockLines[metadataLines.length] ?? "") ||
+    metadataLines.some((line) => line.startsWith("index ") || line.startsWith("Binary files "));
+
+  return {
+    path: metadata.newPath,
+    previousPath: metadata.oldPath,
+    renameType: changesContent ? "rename-changed" : "rename-pure",
+  };
+}
+
+/** Restore what one sanitized block knows exactly onto the metadata Pierre parsed from it. */
+export function applySanitizedGitFilePaths(
+  metadata: FileDiffMetadata,
+  filePaths: SanitizedGitPatchFilePaths | undefined,
+): FileDiffMetadata {
+  return filePaths
+    ? {
+        ...metadata,
+        name: filePaths.path,
+        prevName: filePaths.previousPath,
+        type: filePaths.renameType ?? metadata.type,
+      }
+    : metadata;
+}
+
 /** Paths Git would have quoted; emitting them unquoted into a `diff --git` line would be wrong. */
 const gitQuotedPathSyntax = /[\x00-\x1f\x7f"\\]/;
 
@@ -492,13 +551,7 @@ const gitQuotedPathSyntax = /[\x00-\x1f\x7f"\\]/;
  * the block's `rename`/`copy` metadata, for noprefix and mnemonic-prefix spellings alike.
  */
 function rewriteHeaderFromRenameMetadata(rest: string, blockLines: string[]) {
-  // Metadata precedes the file and hunk headers; avoid searching the hunk body.
-  const headerEnd = blockLines.findIndex(
-    (line) => line.startsWith("--- ") || line.startsWith("@@ ") || line === "GIT binary patch",
-  );
-  const metadata = findRenameOrCopyMetadata(
-    headerEnd < 0 ? blockLines : blockLines.slice(0, headerEnd),
-  );
+  const metadata = findRenameOrCopyMetadata(gitMetadataLines(blockLines));
   if (
     !metadata ||
     gitQuotedPathSyntax.test(metadata.oldPath) ||
