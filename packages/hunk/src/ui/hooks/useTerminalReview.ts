@@ -998,15 +998,12 @@ export function useTerminalReview({
       return;
     }
 
-    const restorePointKey = `${toggled.fileId}:${toggled.gapId}`;
+    const restorePointKey = `${toggled.fileKey}:${toggled.gapId}`;
     const restorePoint = lineCursorBeforeExpandRef.current.get(restorePointKey) ?? null;
     const cursorBeforeToggle = lineCursorRef.current;
     if (toggled.expanded) {
-      // A further step starts from a revealed row, which collapsing retires; keep the older point.
-      const insideGap =
-        cursorBeforeToggle?.fileId === toggled.fileId &&
-        cursorBeforeToggle.expandedGapKey === toggled.gapId;
-      if (cursorBeforeToggle && !(insideGap && restorePoint)) {
+      // A further step keeps the point from before the first one, wherever the cursor is now.
+      if (cursorBeforeToggle && !restorePoint) {
         lineCursorBeforeExpandRef.current.set(restorePointKey, cursorBeforeToggle);
       }
       pendingLineCursorRef.current = {

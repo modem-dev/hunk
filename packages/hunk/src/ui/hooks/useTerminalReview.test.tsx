@@ -1661,6 +1661,58 @@ describe("useTerminalReview", () => {
       expect(await toggle()).toMatchObject({ target: { side: "new", line: 3 } });
       expect(await toggle(true)).toMatchObject({ target: { side: "new", line: 1 } });
       expect((await toggle(true)).stableKey).toBe(start.stableKey);
+
+      // Reading another line of the hunk between steps does not change where the gap began.
+      await toggle();
+      await act(async () => expectValue(controllerRef.current).moveLineCursor(8));
+      await flush(setup);
+      const between = expectValue(expectValue(controllerRef.current).lineCursor);
+      expect(between.expandedGapKey).toBeUndefined();
+      expect(between.stableKey).not.toBe(start.stableKey);
+      expect(await toggle(true)).toMatchObject({ target: { side: "new", line: 1 } });
+      expect((await toggle(true)).stableKey).toBe(start.stableKey);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  // Intent: a reload that changed the file closes its gaps, so the next expansion is a first one
+  // and collapsing it returns to where the reviewer is now, not to before the reload.
+  test("a reload that closes a gap forgets where its expansion began", async () => {
+    const source = Array.from({ length: 50 }, (_, index) => `line ${index + 1}`)
+      .with(9, "line 10 changed")
+      .with(39, "line 40 changed");
+    const build = (changed: string) => {
+      const before = Array.from({ length: 50 }, (_, index) => `line ${index + 1}`);
+      const after = source.with(39, changed);
+      const fetcher = createTestSourceFetcher(() => lines(...after));
+      return createDiffFile("alpha", "alpha.ts", lines(...before), lines(...after), null, fetcher);
+    };
+    const { controllerRef, setFilesRef, setup } = await renderTerminalReview(
+      [build("line 40 changed")],
+      { expandStep: 4 },
+    );
+    const run = async (action: () => void) => {
+      await act(async () => action());
+      await flush(setup);
+      return expectValue(controllerRef.current).lineCursor;
+    };
+
+    try {
+      await flush(setup);
+      await run(() => expectValue(controllerRef.current).moveLineCursor(2));
+      await run(() => expectValue(controllerRef.current).toggleSelectedHunkGap());
+      await run(() => expectValue(setFilesRef.current)([build("line 40 changed again")]));
+
+      const start = expectValue(
+        await run(() => expectValue(controllerRef.current).moveLineCursor(4)),
+      );
+      expect(start.target.line).not.toBe(9);
+      await run(() => expectValue(controllerRef.current).toggleSelectedHunkGap(true));
+      const restored = await run(() => expectValue(controllerRef.current).toggleSelectedHunkGap());
+      expect(restored?.stableKey).toBe(start.stableKey);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
