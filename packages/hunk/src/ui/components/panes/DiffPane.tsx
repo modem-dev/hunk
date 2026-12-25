@@ -1897,12 +1897,14 @@ export function DiffPane({
   );
   // These changes move or grow the viewport after the rows for it are planned, and a scroll that is
   // not reported yet has moved it already, so the first frame shows rows of the overscan. Keep it
-  // mounted then, like while scrolling.
+  // mounted then, like while scrolling. Rewrapping above an open draft moves the scroll position
+  // back to it, and a second quick resize gets no other render between that and the frame.
   const viewportMoves =
     overscanAnchor !== null &&
     (effectiveScrollTop !== renderScrollTop ||
       overscanAnchor.layout !== layout ||
-      overscanAnchor.paneHeight !== height);
+      overscanAnchor.paneHeight !== height ||
+      (wrapLines && draftNoteId !== null && overscanAnchor.rowStyle !== rowStyle));
   const overscanSettled =
     !viewportMoves &&
     overscanAnchor?.rowStyle === rowStyle &&
