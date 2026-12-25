@@ -244,6 +244,38 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
+  test("keeps the rest of a review when one untracked file cannot be read", async () => {
+    const dir = createTempDir("hunk-unreadable-untracked-");
+    writeFileSync(join(dir, "note.txt"), "hello\n");
+
+    // A path deleted after the listing fails the same read as one another user owns.
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({
+            repoRoot: dir,
+            sourceLabel: dir,
+            title: "demo working copy",
+            patchText: "",
+            untrackedPaths: ["gone.txt", "note.txt"],
+          }),
+        },
+      },
+    };
+
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.changeset.files.map((file) => file.path)).toEqual(["gone.txt", "note.txt"]);
+    expect(bootstrap.changeset.files[0]?.metadata.hunks).toHaveLength(0);
+    expect(bootstrap.changeset.files[1]?.patch).toContain("+hello");
+  });
+
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
     const dir = createTempDir("hunk-adapter-review-info-");
     const adapter: VcsAdapter = {

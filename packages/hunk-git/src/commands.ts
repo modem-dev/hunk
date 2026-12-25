@@ -746,8 +746,7 @@ function isReviewableUntrackedPath(repoRoot: string, filePath: string) {
   try {
     pathInfo = fs.lstatSync(absolutePath);
   } catch {
-    // If the path disappeared after `git status`, let downstream synthesis
-    // surface the same error path users would have seen before this filter.
+    // Keep a path `git status` listed but Hunk cannot stat; synthesis shows it as unreadable.
     return true;
   }
 
