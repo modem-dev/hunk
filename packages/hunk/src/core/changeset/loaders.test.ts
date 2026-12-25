@@ -1080,6 +1080,57 @@ describe("loadAppBootstrap", () => {
     expect(movedDeletions).toContain("middle unchanged one has many chars\n");
   });
 
+  test("keeps moved lines on their file when earlier files have merge conflicts", async () => {
+    const dir = createTempRepo("hunk-git-color-moved-conflict-");
+    const block = [
+      "relocated block first line has many chars",
+      "relocated block second line has many chars",
+      "relocated block third line has many chars",
+    ];
+    const rest = [
+      "unchanged first line has many chars",
+      "unchanged second line has many chars",
+      "unchanged third line has many chars",
+      "unchanged fourth line has many chars",
+    ];
+    const conflicted = ["conflicted-one.txt", "conflicted-two.txt"];
+
+    for (const path of conflicted) writeFileSync(join(dir, path), "base\n");
+    writeFileSync(join(dir, "moved.txt"), [...block, ...rest, ""].join("\n"));
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "config", "--local", "diff.colorMoved", "zebra");
+
+    git(dir, "checkout", "-b", "side");
+    for (const path of conflicted) writeFileSync(join(dir, path), "side\n");
+    git(dir, "commit", "-am", "side");
+    git(dir, "checkout", "-");
+    for (const path of conflicted) writeFileSync(join(dir, path), "ours\n");
+    git(dir, "commit", "-am", "ours");
+    // The merge stops at the conflict, so Git exits with an error.
+    expect(() => git(dir, "merge", "side")).toThrow();
+
+    writeFileSync(join(dir, "moved.txt"), [...rest, ...block, ""].join("\n"));
+
+    const bootstrap = await loadFromRepo(dir, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+    const movedLines = bootstrap.changeset.files.map((file) => ({
+      path: file.path,
+      additions: file.metadata.additionLines.filter(
+        (_line, index) => file.lineMoveKinds?.additionLines[index] === "moved",
+      ),
+    }));
+
+    expect(movedLines).toEqual([
+      { path: "conflicted-one.txt", additions: [] },
+      { path: "conflicted-two.txt", additions: [] },
+      { path: "moved.txt", additions: block.map((line) => `${line}\n`) },
+    ]);
+  });
+
   test("reports a friendly error when git review runs outside a repository", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-nonrepo-"));
     tempDirs.push(dir);
