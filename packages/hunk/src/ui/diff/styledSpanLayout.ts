@@ -25,28 +25,39 @@ function appendRenderSpan(target: RenderSpan[], span: RenderSpan) {
   }
 }
 
-/** Return the first or last scalar in one non-empty string. */
-function boundaryScalar(text: string, first: boolean) {
-  if (first) {
-    const codePoint = text.codePointAt(0);
-    return codePoint === undefined ? "" : String.fromCodePoint(codePoint);
-  }
+/** Return whether one UTF-16 code unit is printable ASCII or a tab that is not expanded yet. */
+function isAsciiSourceUnit(unit: number) {
+  return (unit >= 0x20 && unit <= 0x7e) || unit === 0x09;
+}
 
-  let scalar = "";
-  for (const candidate of text) {
-    scalar = candidate;
-  }
-  return scalar;
+/** Return the last scalar in one string without walking the text before it. */
+function lastScalar(text: string) {
+  const pair = text.slice(-2);
+  return pair.codePointAt(0)! > 0xffff ? pair : pair.slice(-1);
 }
 
 /** Return whether a styled-span boundary may divide one grapheme cluster. */
 function spansMaySplitGrapheme(spans: RenderSpan[]) {
-  for (let index = 1; index < spans.length; index += 1) {
-    const left = boundaryScalar(spans[index - 1]?.text ?? "", false);
-    const right = boundaryScalar(spans[index]?.text ?? "", true);
+  let left = "";
+  for (const { text: right } of spans) {
+    if (right.length === 0) {
+      continue;
+    }
+    const previous = left;
+    left = right;
+    if (previous.length === 0) {
+      continue;
+    }
+    // Two ASCII characters never share a cluster, so source code normally stops here.
     if (
-      (left && measureSimpleSanitizedTextWidth(left) === null) ||
-      (right && measureSimpleSanitizedTextWidth(right) === null)
+      isAsciiSourceUnit(previous.charCodeAt(previous.length - 1)) &&
+      isAsciiSourceUnit(right.charCodeAt(0))
+    ) {
+      continue;
+    }
+    if (
+      measureSimpleSanitizedTextWidth(lastScalar(previous)) === null ||
+      measureSimpleSanitizedTextWidth(String.fromCodePoint(right.codePointAt(0)!)) === null
     ) {
       return true;
     }
@@ -100,7 +111,12 @@ export function preserveCrossSpanGraphemes<T extends RenderSpan>(spans: T[]) {
   return spansMaySplitGrapheme(spans) ? mergeCrossSpanGraphemes(spans) : spans;
 }
 
-/** Slice styled spans to one visible window while preserving color runs. */
+/**
+ * Slice styled spans to one visible window while preserving color runs.
+ *
+ * The window ends at the first span it cuts. A wide glyph that does not fit can leave one cell
+ * unused, which the caller pads; later spans are further right and must not fill it.
+ */
 export function sliceSpansWindow(spans: RenderSpan[], offset: number, width: number) {
   if (width <= 0) {
     return {
@@ -140,21 +156,18 @@ export function sliceSpansWindow(spans: RenderSpan[], offset: number, width: num
     }
 
     const visible = sliceSanitizedTextByWidth(span.text, remainingOffset, remaining);
+    const crossesRightEdge = spanWidth - remainingOffset > remaining;
     remainingOffset = 0;
 
-    if (visible.text.length === 0) {
-      continue;
+    if (visible.text.length > 0) {
+      appendRenderSpan(sliced, { ...span, text: visible.text });
+      remaining -= visible.width;
+      usedWidth += visible.width;
     }
 
-    const nextSpan = {
-      ...span,
-      text: visible.text,
-    };
-
-    appendRenderSpan(sliced, nextSpan);
-
-    remaining -= visible.width;
-    usedWidth += visible.width;
+    if (crossesRightEdge) {
+      break;
+    }
   }
 
   return {

@@ -54,6 +54,118 @@ describe("changesetFromPatch", () => {
     }
   });
 
+  test.each([
+    [
+      "rename",
+      "rename-changed",
+      ["--- a/old name.ts", "+++ b/new name.ts", "@@ -1 +1 @@", "-a", "+b"],
+    ],
+    ["rename", "rename-pure", []],
+    ["copy", "rename-pure", []],
+    ["rename", "rename-changed", ["Binary files a/old name.ts and b/new name.ts differ"]],
+  ] as const)("reads a %s without a similarity index as %s", (verb, type, body) => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/old name.ts b/new name.ts",
+        `${verb} from old name.ts`,
+        `${verb} to new name.ts`,
+        ...(body.length > 0 ? ["index 1111111..2222222 100644"] : []),
+        ...body,
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    expect(changeset.files).toHaveLength(1);
+    expect(changeset.files[0]).toMatchObject({
+      path: "new name.ts",
+      previousPath: "old name.ts",
+      metadata: { type },
+    });
+  });
+
+  test("reads blank context lines written without their leading space", () => {
+    // Git writes these under diff.suppressBlankEmpty, and whitespace-trimming tools do too.
+    const suppressed = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,6 +1,6 @@",
+      " one",
+      "",
+      "-two",
+      "+TWO",
+      "",
+      " three",
+      "",
+      "diff --git a/b.txt b/b.txt",
+      "--- a/b.txt",
+      "+++ b/b.txt",
+      "@@ -1,2 +1,2 @@",
+      "-x",
+      "+y",
+      "",
+      "",
+    ].join("\n");
+    const files = changesetFromPatch(suppressed, "title", "label", null).files;
+
+    expect(files.map((file) => [file.path, file.stats])).toEqual([
+      ["a.txt", { additions: 1, deletions: 1 }],
+      ["b.txt", { additions: 1, deletions: 1 }],
+    ]);
+    expect(files[0]?.metadata.additionLines).toEqual([
+      "one\n",
+      "\n",
+      "TWO\n",
+      "\n",
+      "three\n",
+      "\n",
+    ]);
+  });
+
+  test("keeps moved lines aligned after a suppressed blank context line", () => {
+    const patch = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,2 +1,3 @@",
+      " one",
+      "",
+      "\x1b[1;36m+moved\x1b[m",
+      "",
+    ].join("\n");
+    const file = changesetFromPatch(patch, "title", "label", null).files[0];
+
+    expect(file?.metadata.additionLines[2]).toBe("moved\n");
+    expect(file?.lineMoveKinds?.additionLines[2]).toBe("moved");
+  });
+
+  test("leaves the blank lines between plain patches and commits out of hunks", () => {
+    const commit = (name: string) =>
+      [
+        "commit abcdef1234567890",
+        "Author: A <a@example.com>",
+        "",
+        "    Message",
+        "",
+        goodFile.replaceAll("notes.txt", name),
+        "",
+      ].join("\n");
+    const files = changesetFromPatch(
+      commit("one.txt") + commit("two.txt"),
+      "title",
+      "label",
+      null,
+    ).files;
+
+    expect(files.map((file) => [file.path, file.metadata.additionLines])).toEqual([
+      ["one.txt", ["hello\n", "world\n"]],
+      ["two.txt", ["hello\n", "world\n"]],
+    ]);
+  });
+
   test("parses a clean multi-file patch unchanged", () => {
     const changeset = changesetFromPatch(
       `${goodFile}${goodFile.replaceAll("notes.txt", "other.txt")}`,
@@ -94,6 +206,41 @@ describe("changesetFromPatch", () => {
     expect(changeset.files[1]?.patch).toBe(
       "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-hello\n+world\n",
     );
+  });
+
+  test("does not rename a file from the next commit message in a format-patch series", () => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/evil.sh b/evil.sh",
+        "old mode 100644",
+        "new mode 100755",
+        "-- ",
+        "2.43.0",
+        "",
+        "From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001",
+        "Subject: [PATCH 2/2] Update docs",
+        "",
+        "rename from evil.sh",
+        "rename to README.md",
+        "---",
+        "diff --git a/docs.md b/docs.md",
+        "index 1111111..2222222 100644",
+        "--- a/docs.md",
+        "+++ b/docs.md",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+      ["evil.sh", undefined],
+      ["docs.md", undefined],
+    ]);
   });
 
   test("keeps the next plain unified file when a hunk header over-promises its counts", () => {
@@ -183,5 +330,56 @@ describe("changesetFromPatch", () => {
     expect(changeset.files.map((file) => file.path)).toEqual(["evil.bin", "notes\tfile.txt"]);
     expect(sourcePaths).toEqual(["evil.bin", "notes\tfile.txt"]);
     expect(bytePaths).toEqual(sourcePaths);
+  });
+});
+
+/**
+ * A hunk body line is always exactly one sign char plus its content, so a content line
+ * that happens to start with `++` or `--` (e.g. `++i;`, `--flag`) reads `+++…`/`---…`
+ * in the patch. File headers never appear inside a hunk, so content lines decide their
+ * own index in the per-side line arrays.
+ */
+const ADDITION_PLUS_PREFIX_PATCH = [
+  "diff --git a/add_plus.txt b/add_plus.txt",
+  "index 0000000..1111111 100644",
+  "--- a/add_plus.txt",
+  "+++ b/add_plus.txt",
+  "@@ -1,3 +1,4 @@",
+  " one",
+  "\u001b[1;35m-two\u001b[m",
+  "\u001b[32m+++ plus\u001b[m",
+  "\u001b[36m+three\u001b[m",
+  " four",
+  "",
+].join("\n");
+
+const DELETION_MINUS_PREFIX_PATCH = [
+  "diff --git a/del_minus.txt b/del_minus.txt",
+  "index 0000000..2222222 100644",
+  "--- a/del_minus.txt",
+  "+++ b/del_minus.txt",
+  "@@ -1,3 +1,3 @@",
+  " one",
+  "\u001b[1;35m--- flag\u001b[m",
+  "\u001b[36m+two\u001b[m",
+  " three",
+  "",
+].join("\n");
+
+describe("collectLineMoveKinds", () => {
+  test("indexes an added content line that starts with ++', not its following lines' move kind", () => {
+    const changeset = changesetFromPatch(ADDITION_PLUS_PREFIX_PATCH, "t", "probe", null);
+    const file = changeset.files.find((entry) => entry.path === "add_plus.txt")!;
+
+    expect(file.metadata.additionLines).toEqual(["one\n", "++ plus\n", "three\n", "four\n"]);
+    expect(file.lineMoveKinds?.additionLines).toEqual([undefined, undefined, "moved", undefined]);
+  });
+
+  test("indexes a deleted content line that starts with --', keeping its move kind", () => {
+    const changeset = changesetFromPatch(DELETION_MINUS_PREFIX_PATCH, "t", "probe", null);
+    const file = changeset.files.find((entry) => entry.path === "del_minus.txt")!;
+
+    expect(file.metadata.deletionLines).toEqual(["one\n", "-- flag\n", "three\n"]);
+    expect(file.lineMoveKinds?.deletionLines).toEqual([undefined, "moved", undefined]);
   });
 });

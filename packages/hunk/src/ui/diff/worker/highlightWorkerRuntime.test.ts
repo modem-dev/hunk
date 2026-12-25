@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { getHighlighterOptions, getSharedHighlighter } from "@pierre/diffs";
 import { createTestDiffFile } from "../../../../../../test/helpers/diff-helpers";
 import {
   compactHighlightedDocumentRunsForLine,
@@ -49,6 +50,28 @@ function diffRequest(
 }
 
 describe("highlight worker runtime", () => {
+  test("highlights the same file in another theme without running its grammar again", async () => {
+    const cache = new HighlightWorkerCache();
+    const first = await processHighlightWorkerRequest(diffRequest({ theme: "nord" }), cache);
+    const grammar = (
+      await getSharedHighlighter({
+        ...getHighlighterOptions("typescript", { theme: "nord" }),
+        preferredHighlighter: "shiki-wasm",
+      })
+    ).getLanguage("typescript");
+    const grammarRuns = [spyOn(grammar, "tokenizeLine"), spyOn(grammar, "tokenizeLine2")];
+
+    try {
+      const second = await processHighlightWorkerRequest(diffRequest({ theme: "dracula" }), cache);
+
+      expect(first.ok && second.ok).toBe(true);
+      expect(second).not.toEqual(first);
+      expect(grammarRuns.flatMap((run) => run.mock.calls)).toEqual([]);
+    } finally {
+      for (const run of grammarRuns) run.mockRestore();
+    }
+  });
+
   test("highlights complete documents with multiline lexical context", async () => {
     const response = await processHighlightWorkerRequest(
       documentRequest(),

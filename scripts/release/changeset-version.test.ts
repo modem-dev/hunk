@@ -154,6 +154,27 @@ describe("canonical changelog versioning", () => {
     expect(calls).toEqual([`changesets:${paths.repoRoot}`]);
   });
 
+  test("keeps the generated changelog when it cannot be returned to the root", () => {
+    const paths = createTestWorkspace();
+    const staged = path.join(paths.packageRoot, "CHANGELOG.md");
+    const canonical = path.join(paths.repoRoot, "CHANGELOG.md");
+    const { calls, commands } = createTestCommands({
+      runChangesets: () => {
+        writeFileSync(staged, "# Changelog\n\n## 1.1.0\n\n- Generated once.\n");
+        // A folder in its place refuses the write on every platform, and as root.
+        rmSync(canonical);
+        mkdirSync(canonical);
+        return 0;
+      },
+    });
+
+    expect(() => versionPackages(paths, commands)).toThrow(
+      `The generated history is preserved at ${staged}`,
+    );
+    expect(readFileSync(staged, "utf8")).toContain("## 1.1.0");
+    expect(calls).toEqual([`changesets:${paths.repoRoot}`]);
+  });
+
   test("refreshes the lockfile from the repository root after Changesets succeeds", () => {
     const paths = createTestWorkspace();
     const { calls, commands } = createTestCommands({
