@@ -862,7 +862,7 @@ export function resolveGitMetadata(
   input: GitBackedInput,
   options: Omit<RunGitTextOptions, "input" | "args"> = {},
 ): GitMetadata {
-  const combined = runGitText({
+  const combined = runGitCommand({
     input,
     args: [
       "rev-parse",
@@ -872,9 +872,15 @@ export function resolveGitMetadata(
       "--git-common-dir",
     ],
     ...options,
+    // Without a working tree Git refuses `--show-toplevel`; the separate queries handle that.
+    acceptedExitCodes: [0, 128],
   });
-  const directories = combined.replace(/\r?\n$/, "").split(/\r?\n/);
-  if (directories.length === 3 && directories.every((directory) => isAbsolute(directory))) {
+  const directories = combined.stdout.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (
+    combined.exitCode === 0 &&
+    directories.length === 3 &&
+    directories.every((directory) => isAbsolute(directory))
+  ) {
     const [repoRoot, gitDir, commonDir] = directories.map((directory) =>
       normalizePathForOS(directory),
     ) as [string, string, string];
