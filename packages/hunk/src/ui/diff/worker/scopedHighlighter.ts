@@ -38,6 +38,9 @@ const RULE_STATE_BYTES = 400;
  */
 const MAX_SCOPED_RULE_DEPTH = 200;
 
+/** Equivalent-state candidates compared per depth and rule, so lookup stays bounded. */
+const MAX_STATES_PER_SHAPE = 16;
+
 /** TextMate's "leave the inherited value alone" markers for `EncodedTokenMetadata.set`. */
 const KEEP_TOKEN_TYPE = 8;
 const KEEP_FONT_STYLE = -1;
@@ -180,6 +183,8 @@ class GrammarLineMemo {
     const existing = states.find((candidate) => ruleStacksMatch(candidate, state));
     if (existing) return existing;
 
+    // Hostile text can make thousands of states that differ only in their outermost frame.
+    if (states.length >= MAX_STATES_PER_SHAPE) states.shift();
     states.push(state);
     this.statesByShape.set(shape, states);
     this.charge(RULE_STATE_BYTES);
