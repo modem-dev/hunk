@@ -984,10 +984,12 @@ body {
   box-shadow: inset 0 0 0 1px var(--hunk-file-modified);
 }
 
+/* One pixel, not zero: Chromium leaves text in an empty clipped box out of a copied selection. */
 .hidden-char > .hidden-char-source {
   display: inline-block;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
   overflow: hidden;
   font-size: 0;
 }

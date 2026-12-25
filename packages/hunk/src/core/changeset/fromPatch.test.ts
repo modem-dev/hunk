@@ -54,6 +54,38 @@ describe("changesetFromPatch", () => {
     }
   });
 
+  test.each([
+    [
+      "rename",
+      "rename-changed",
+      ["--- a/old name.ts", "+++ b/new name.ts", "@@ -1 +1 @@", "-a", "+b"],
+    ],
+    ["rename", "rename-pure", []],
+    ["copy", "rename-pure", []],
+    ["rename", "rename-changed", ["Binary files a/old name.ts and b/new name.ts differ"]],
+  ] as const)("reads a %s without a similarity index as %s", (verb, type, body) => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/old name.ts b/new name.ts",
+        `${verb} from old name.ts`,
+        `${verb} to new name.ts`,
+        ...(body.length > 0 ? ["index 1111111..2222222 100644"] : []),
+        ...body,
+        "",
+      ].join("\n"),
+      "title",
+      "label",
+      null,
+    );
+
+    expect(changeset.files).toHaveLength(1);
+    expect(changeset.files[0]).toMatchObject({
+      path: "new name.ts",
+      previousPath: "old name.ts",
+      metadata: { type },
+    });
+  });
+
   test("reads blank context lines written without their leading space", () => {
     // Git writes these under diff.suppressBlankEmpty, and whitespace-trimming tools do too.
     const suppressed = [
@@ -174,6 +206,41 @@ describe("changesetFromPatch", () => {
     expect(changeset.files[1]?.patch).toBe(
       "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-hello\n+world\n",
     );
+  });
+
+  test("does not rename a file from the next commit message in a format-patch series", () => {
+    const changeset = changesetFromPatch(
+      [
+        "diff --git a/evil.sh b/evil.sh",
+        "old mode 100644",
+        "new mode 100755",
+        "-- ",
+        "2.43.0",
+        "",
+        "From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001",
+        "Subject: [PATCH 2/2] Update docs",
+        "",
+        "rename from evil.sh",
+        "rename to README.md",
+        "---",
+        "diff --git a/docs.md b/docs.md",
+        "index 1111111..2222222 100644",
+        "--- a/docs.md",
+        "+++ b/docs.md",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+      ["evil.sh", undefined],
+      ["docs.md", undefined],
+    ]);
   });
 
   test("keeps the next plain unified file when a hunk header over-promises its counts", () => {
