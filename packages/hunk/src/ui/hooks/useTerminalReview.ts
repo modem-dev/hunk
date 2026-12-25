@@ -60,6 +60,8 @@ import {
   buildReviewSessionAnnotationIndex,
   indexReviewFiles,
 } from "../../app/review/reviewSessionProjections";
+import type { ReviewProducer } from "../../app/review/producer";
+import { reviewPublicationDocumentFor } from "../../app/review/publication";
 import type {
   AppliedCommentBatchResult,
   AppliedCommentResult,
@@ -307,6 +309,7 @@ export function useTerminalReview({
   noteGeometry,
   presentationScope = null,
   sourceLabel = "",
+  reviewProducer,
   stmlEnabled = false,
 }: {
   files: DiffFile[];
@@ -328,6 +331,8 @@ export function useTerminalReview({
    * against the other.
    */
   sourceLabel?: string;
+  /** The producer that published these files, so its document is shared instead of rebuilt. */
+  reviewProducer?: ReviewProducer;
   /** Allow STML bodies for live comments in this explicitly opted-in session. */
   stmlEnabled?: boolean;
   /** Host-owned extension projection applied after the user's canonical file filter. */
@@ -340,8 +345,11 @@ export function useTerminalReview({
   noteGeometry?: { current: AgentNoteGeometrySnapshot | null };
 }): TerminalReview {
   const document = useMemo(
-    () => projectReviewDocument(files, { sourceLabel }),
-    [files, sourceLabel],
+    () =>
+      (reviewProducer &&
+        reviewPublicationDocumentFor(reviewProducer.getPublication(), files, sourceLabel)) ??
+      projectReviewDocument(files, { sourceLabel }),
+    [files, reviewProducer, sourceLabel],
   );
   const [host] = useState(
     () =>
