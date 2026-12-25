@@ -7,7 +7,8 @@
  * screen, Copy path shows without hover and a tapped line's composer keeps the focus.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
 let review: TestWebReview | undefined;
