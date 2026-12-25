@@ -401,10 +401,9 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
     },
     [observeBody],
   );
+  const reservedHeight = measuredHeight ?? reservedBodyHeight(plan, index, layout);
   const bodyStyle: CSSProperties | undefined =
-    mounted && plan
-      ? undefined
-      : { height: measuredHeight ?? reservedBodyHeight(plan, index, layout) };
+    mounted && plan ? undefined : { height: reservedHeight };
 
   return (
     <section
@@ -440,6 +439,7 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
             ) : plan.emptyReason ? null : mounted ? (
               <PierreFileView
                 plan={plan}
+                reservedHeight={reservedHeight}
                 layout={layout}
                 wrapLines={props.wrapLines}
                 showLineNumbers={props.showLineNumbers}
