@@ -57,27 +57,21 @@ interface KnownDefect {
   found: Partial<Record<Scenario, string[]>>;
 }
 
-const SOUND_MARK_SPLIT = [
-  "halfwidth-dakuten column",
-  "halfwidth-dakuten separator",
-  "halfwidth-handakuten column",
-  "halfwidth-handakuten separator",
-];
-const SOUND_MARK_UNIFIED = ["halfwidth-dakuten column", "halfwidth-handakuten column"];
+const SOUND_MARK = ["halfwidth-dakuten column", "halfwidth-handakuten column"];
 const TEXT_VARIATION_SPLIT = ["text-variation text", "text-variation separator"];
 
 /** Hunk's current defects. Remove an entry with its fix; the suite fails while the two disagree. */
 const KNOWN_DEFECTS: KnownDefect[] = [
   {
     summary:
-      "Hunk pads halfwidth kana with a sound mark as two cells, but OpenTUI and the terminal draw one.",
+      "OpenTUI and the terminal draw halfwidth kana with a sound mark in one cell, where the corpus declares two.",
     found: {
-      "split-80": SOUND_MARK_SPLIT,
-      "split-81": SOUND_MARK_SPLIT,
-      "unified-80": SOUND_MARK_UNIFIED,
-      "split-80-wrapped": SOUND_MARK_SPLIT,
-      "split-82-wrapped": SOUND_MARK_SPLIT,
-      "unified-80-wrapped": SOUND_MARK_UNIFIED,
+      "split-80": SOUND_MARK,
+      "split-81": SOUND_MARK,
+      "unified-80": SOUND_MARK,
+      "split-80-wrapped": SOUND_MARK,
+      "split-82-wrapped": SOUND_MARK,
+      "unified-80-wrapped": SOUND_MARK,
     },
   },
   {
