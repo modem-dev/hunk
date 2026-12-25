@@ -305,6 +305,7 @@ export function useTerminalReview({
   files,
   initialShowAgentNotes = false,
   lineCursors = EMPTY_LINE_CURSORS,
+  revealableLineCursors = lineCursors,
   reviewVerticalStops = EMPTY_REVIEW_VERTICAL_STOPS,
   noteGeometry,
   presentationScope = null,
@@ -320,6 +321,8 @@ export function useTerminalReview({
    * Headless callers get none, which leaves `j` and `k` scrolling the viewport.
    */
   lineCursors?: LineCursorList;
+  /** Lines a command can scroll to, which stay measured while the line marker is off. */
+  revealableLineCursors?: LineCursorList;
   /** Mixed rendered line and semantic-note stops used by vertical keyboard movement. */
   reviewVerticalStops?: ReviewVerticalStops;
   /**
@@ -692,8 +695,14 @@ export function useTerminalReview({
     (cursor: LineCursor, placement: LineRevealPlacement = "nearest") => {
       const fileKey = keyByFileId.get(cursor.fileId);
       if (!fileKey) return;
-      applyLineCursor(cursor);
-      setLineCursorRevealRequest((current) => ({ id: current.id + 1, placement }));
+      // With the marker off no line may become current, so the request names the row itself.
+      const markerOn = !lineCursorsRef.current.isEmpty();
+      if (markerOn) applyLineCursor(cursor);
+      setLineCursorRevealRequest((current) => ({
+        id: current.id + 1,
+        placement,
+        ...(markerOn ? {} : { target: { fileId: cursor.fileId, stableKey: cursor.stableKey } }),
+      }));
       // A source line and note card are mutually exclusive vertical stops. This viewport-preserving
       // selection follows the line while clearing any exact semantic note focus.
       runIntent({
@@ -895,8 +904,8 @@ export function useTerminalReview({
   // fallback: at mount the pane captured a `revealLine` whose cursor list was
   // still the pre-measurement empty state, so the first deferred jump of a
   // session landed on the hunk anchor. Refs keep any held reference live.
-  const lineCursorsForRevealRef = useRef(lineCursors);
-  lineCursorsForRevealRef.current = lineCursors;
+  const lineCursorsForRevealRef = useRef(revealableLineCursors);
+  lineCursorsForRevealRef.current = revealableLineCursors;
   const visibleFilesRef = useRef(visibleFiles);
   visibleFilesRef.current = visibleFiles;
 
@@ -1084,8 +1093,12 @@ export function useTerminalReview({
       commentId: string,
       options?: { reveal?: boolean },
     ): AppliedCommentResult =>
-      host.addLiveComment(input, commentId, { reveal: options?.reveal, measureMarkup }),
-    [host, measureMarkup],
+      host.addLiveComment(input, commentId, {
+        reveal: options?.reveal,
+        measureMarkup,
+        revealLine,
+      }),
+    [host, measureMarkup, revealLine],
   );
 
   /** Apply several live comments together after validating every target first. */
@@ -1098,8 +1111,9 @@ export function useTerminalReview({
       host.addLiveCommentBatch(inputs, requestId, {
         revealMode: options?.revealMode,
         measureMarkup,
+        revealLine,
       }),
-    [host, measureMarkup],
+    [host, measureMarkup, revealLine],
   );
 
   /** Prefer the row above the card, falling back to its anchor before layout is ready. */

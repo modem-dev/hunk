@@ -244,6 +244,38 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
+  test("keeps the rest of a review when one untracked file cannot be read", async () => {
+    const dir = createTempDir("hunk-unreadable-untracked-");
+    writeFileSync(join(dir, "note.txt"), "hello\n");
+
+    // A path deleted after the listing fails the same read as one another user owns.
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({
+            repoRoot: dir,
+            sourceLabel: dir,
+            title: "demo working copy",
+            patchText: "",
+            untrackedPaths: ["gone.txt", "note.txt"],
+          }),
+        },
+      },
+    };
+
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.changeset.files.map((file) => file.path)).toEqual(["gone.txt", "note.txt"]);
+    expect(bootstrap.changeset.files[0]?.metadata.hunks).toHaveLength(0);
+    expect(bootstrap.changeset.files[1]?.patch).toContain("+hello");
+  });
+
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
     const dir = createTempDir("hunk-adapter-review-info-");
     const adapter: VcsAdapter = {
@@ -296,10 +328,10 @@ describe("loadAppBootstrap", () => {
       const file =
         typeof path === "number" ? originalBunFile(path, options) : originalBunFile(path, options);
       if (String(path) === right) {
-        file.text = async () => {
+        file.arrayBuffer = async () => {
           // Change the byte size as well as content: filesystems can retain an identical mtime here.
           writeFileSync(right, "export const value = 300;\n");
-          return "export const value = 300;\n";
+          return new TextEncoder().encode("export const value = 300;\n").buffer;
         };
       }
       return file;
@@ -361,6 +393,41 @@ describe("loadAppBootstrap", () => {
 
     expect(bootstrap.changeset.files).toHaveLength(1);
     expect(bootstrap.reloadContext.initialWatchSignature).toBeUndefined();
+  });
+
+  test("shows file-pair changes that UTF-8 decoding would hide", async () => {
+    const dir = createTempDir("hunk-diff-encoding-");
+    const mark = [0xef, 0xbb, 0xbf];
+    const ascii = [...Buffer.from("same\n")];
+    const compare = async (left: number[], right: number[]) => {
+      writeFileSync(join(dir, "left.txt"), Uint8Array.from(left));
+      writeFileSync(join(dir, "right.txt"), Uint8Array.from(right));
+      const { changeset } = await loadAppBootstrap(
+        { kind: "diff", left: "left.txt", right: "right.txt", options: {} },
+        { cwd: dir },
+      );
+      return changeset.files[0]!;
+    };
+
+    // Latin-1 é and è are different bytes that are both invalid UTF-8.
+    const latin1 = await compare([...ascii, 0xe9, 0x0a], [...ascii, 0xe8, 0x0a]);
+    expect(latin1.stats).toEqual({ additions: 1, deletions: 1 });
+    expect(latin1.metadata.additionLines).toEqual(["same\n", "\ufffd\n"]);
+
+    const addedMark = await compare(ascii, [...mark, ...ascii]);
+    expect(addedMark.stats).toEqual({ additions: 1, deletions: 1 });
+
+    const sharedMark = await compare([...mark, ...ascii], [...mark, ...ascii, 0x78, 0x0a]);
+    expect(sharedMark.stats).toEqual({ additions: 1, deletions: 0 });
+    expect(sharedMark.metadata.additionLines).toEqual(["same\n", "x\n"]);
+
+    // A shared mark stays out of the byte comparison too, so inserting a first line is one change.
+    const invalid = [0xe9, 0x0a];
+    const insertedFirst = await compare(
+      [...mark, ...ascii, ...invalid],
+      [...mark, 0x78, 0x0a, ...ascii, ...invalid],
+    );
+    expect(insertedFirst.stats).toEqual({ additions: 1, deletions: 0 });
   });
 
   test("loads file-pair diffs and agent context", async () => {
@@ -1022,6 +1089,42 @@ describe("loadAppBootstrap", () => {
       "example.ts",
       "new-file.ts",
     ]);
+  });
+
+  test("shows submodule updates when diff.submodule is log", async () => {
+    const submodule = createTempRepo("hunk-git-submodule-source-");
+    writeFileSync(join(submodule, "inner.txt"), "one\n");
+    git(submodule, "add", "inner.txt");
+    git(submodule, "commit", "-m", "initial");
+
+    const dir = createTempRepo("hunk-git-submodule-log-");
+    git(dir, "-c", "protocol.file.allow=always", "submodule", "add", submodule, "vendor");
+    git(dir, "commit", "-m", "add submodule");
+    git(dir, "config", "--local", "diff.submodule", "log");
+
+    const vendor = join(dir, "vendor");
+    writeFileSync(join(vendor, "inner.txt"), "two\n");
+    git(
+      vendor,
+      "-c",
+      "user.name=Test User",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-am",
+      "bump",
+    );
+
+    const options = { mode: "auto" } as const;
+    const workingTree = await loadFromRepo(dir, { kind: "vcs", staged: false, options });
+    git(dir, "commit", "-am", "bump submodule");
+    const commit = await loadFromRepo(dir, { kind: "show", options });
+
+    for (const { changeset } of [workingTree, commit]) {
+      expect(changeset.files.map((file) => [file.path, file.stats])).toEqual([
+        ["vendor", { additions: 1, deletions: 1 }],
+      ]);
+    }
   });
 
   test("tags moved lines from git diff.colorMoved output", async () => {
@@ -2097,7 +2200,7 @@ describe("loadAppBootstrap source fetcher attachment", () => {
     expect(syncCalls).toEqual([]);
     expect(asyncCalls.some((call) => call.includes("rev-parse"))).toBe(true);
     expect(asyncCalls.some((call) => call.includes("diff"))).toBe(true);
-    expect(asyncCalls).toContainEqual([gitExecutable, "show", ":value.txt"]);
+    expect(asyncCalls).toContainEqual([gitExecutable, "cat-file", "blob", ":value.txt"]);
   });
 
   test("unstaged working-tree diffs read old source from the index when it differs from HEAD", async () => {
