@@ -62,6 +62,7 @@ import {
 import type { ReviewViewedStatus } from "../viewed/viewedFiles";
 import { planReviewFileRender, reviewDrawnRows, type ReviewFileRenderPlan } from "./fileProjection";
 import { estimateReviewFileGeometry, type ReviewFileGeometry } from "./hunkGeometry";
+import { updateMountedFiles, type FileProximity } from "./mountedFiles";
 import { StreamMeasurements } from "./streamMeasurements";
 
 const NO_HIGHLIGHTS: readonly ReviewAgentHighlight[] = [];
@@ -377,23 +378,23 @@ export function ReviewStream(props: ReviewStreamProps) {
     if (!root) return;
     const observer = new IntersectionObserver(
       (entries) => {
+        const observations: FileProximity[] = [];
+        const bodies = new Map<string, Element>();
+        for (const entry of entries) {
+          const fileKey = (entry.target as HTMLElement).dataset.fileKey;
+          if (!fileKey) continue;
+          observations.push({ fileKey, near: entry.isIntersecting });
+          const body = entry.target.querySelector(".file-body");
+          if (body) bodies.set(fileKey, body);
+        }
         setMounted((current) => {
-          let next: Set<string> | undefined;
-          for (const entry of entries) {
-            const key = (entry.target as HTMLElement).dataset.fileKey;
-            if (!key) continue;
-            if (entry.isIntersecting && !current.has(key)) {
-              next ??= new Set(current);
-              next.add(key);
-            } else if (!entry.isIntersecting && current.has(key)) {
-              const body = entry.target.querySelector(".file-body");
-              if (body) heights.set(key, body.getBoundingClientRect().height);
-              geometries.delete(key);
-              next ??= new Set(current);
-              next.delete(key);
-            }
+          const update = updateMountedFiles(current, observations);
+          for (const fileKey of update.unmounted) {
+            const body = bodies.get(fileKey);
+            if (body) heights.set(fileKey, body.getBoundingClientRect().height);
+            geometries.delete(fileKey);
           }
-          return next ?? current;
+          return update.mounted;
         });
       },
       { root, rootMargin: MOUNT_MARGIN },
