@@ -6,6 +6,7 @@ import { STML_REFERENCE_WIDTH } from "../../core/stml/layout";
 import {
   createTestDeferred,
   createTestDiffFile,
+  createTestPartialDiffFile,
   createTestSourceFetcher,
   lines,
 } from "../../../../../test/helpers/diff-helpers";
@@ -440,6 +441,29 @@ describe("ReviewSessionHost gap expansion", () => {
     expect(Object.values(largeHost.getSnapshot().sourceStatusByFileKey)).toEqual([
       { kind: "error", reason: "too-large" },
     ]);
+  });
+
+  // Intent: a file that grew after its diff was taken is noticed from the old side's length, and
+  // an old side that cannot be read costs the expansion nothing.
+  test("loads the old side's length for a patch that does not say where its file ends", async () => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed\n");
+    const grown = `${after}appended\n`;
+    for (const [old, oldLineCount] of [
+      [() => before, 20],
+      [() => Promise.reject(new Error("gone")), undefined],
+    ] as const) {
+      const file = {
+        ...createTestPartialDiffFile({ before, after }),
+        sourceFetcher: createTestSourceFetcher((side) => (side === "old" ? old() : grown)),
+      };
+      const host = createTestHost([file]);
+      host.toggleGap(file.id, "trailing:0");
+      await Bun.sleep(0);
+      expect(Object.values(host.getSnapshot().sourceStatusByFileKey)).toEqual([
+        { kind: "loaded", text: grown, ...(oldLineCount ? { oldLineCount } : {}) },
+      ]);
+    }
   });
 
   test("logs and reports a failed source load", async () => {

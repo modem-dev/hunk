@@ -22,6 +22,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatReviewAddress, type ReviewAddress } from "../../core/review/address";
 import { reviewFileChangeGlyph } from "../../core/review/fileLabels";
+import { selectLoadedReviewSource, selectReviewFileByKey } from "../../core/review/selectors";
+import type { ReviewSide } from "../../core/review/types";
 import { webChangeKindLabel } from "../format/fileHeader";
 import { formatAddedBadge, formatRemovedBadge } from "../format/lineCounts";
 import { RevealedText } from "../format/RevealedText";
@@ -144,6 +146,40 @@ export function useReviewTools(options: ReviewToolsOptions) {
   const linkedLine = useRef<
     { address: ReviewAddress; fileKey: string; hunkIndex: number } | undefined
   >(undefined);
+  // A linked line in a gap is checked once the expansion loads the source: only the source says
+  // whether the rest of a partially patched file has the line.
+  const uncheckedLine = useRef<{ fileKey: string; side: ReviewSide; line: number } | undefined>(
+    undefined,
+  );
+  /** Report a linked line the diff lacks, and stop revealing it. */
+  const reportAbsentLine = useCallback(
+    (line: number, path: string) => {
+      linkedLine.current = undefined;
+      latest.current.setRevealPoint(undefined);
+      session.toasts.show(
+        `Line ${line} of ${path} is not in this diff; showing the nearest hunk.`,
+        "info",
+      );
+    },
+    [session],
+  );
+  useEffect(
+    () =>
+      session.review.store.subscribe(() => {
+        const unchecked = uncheckedLine.current;
+        if (!unchecked) return;
+        const state = session.review.store.getSnapshot();
+        const file = selectReviewFileByKey(state, unchecked.fileKey);
+        const status = state.sourceStatusByFileKey[unchecked.fileKey];
+        if (file && status?.kind !== "loaded" && status?.kind !== "error") return;
+
+        uncheckedLine.current = undefined;
+        if (!file || status?.kind !== "loaded") return;
+        const placement = reviewLinePlacement(file, unchecked.side, unchecked.line, status);
+        if (placement.kind === "absent") reportAbsentLine(unchecked.line, file.path);
+      }),
+    [reportAbsentLine, session],
+  );
   const show = useCallback(
     (address: ReviewAddress) => {
       const state = session.review.store.getSnapshot();
@@ -151,6 +187,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
       if (!target) return false;
       const file = state.document.files.find((candidate) => candidate.key === target.fileKey)!;
       linkedLine.current = undefined;
+      uncheckedLine.current = undefined;
 
       // A target shared state hides is named with its reason; shared state stays as it is. A
       // file "Hide viewed" hides is revealed by the jump itself (`useViewedFiles`), and a viewed
@@ -175,7 +212,11 @@ export function useReviewTools(options: ReviewToolsOptions) {
       // gap holds is reported, and the link lands on the hunk's top.
       let line = target.line !== undefined && target.side !== undefined;
       if (target.line !== undefined && target.side !== undefined) {
-        const placement = reviewLinePlacement(file, target.side, target.line);
+        const loaded = selectLoadedReviewSource(state, file.key);
+        const placement = reviewLinePlacement(file, target.side, target.line, loaded);
+        if (placement.kind === "gap" && loaded === undefined) {
+          uncheckedLine.current = { fileKey: file.key, side: target.side, line: target.line };
+        }
         const expanded = state.expandedGaps.some(
           (gap) =>
             gap.fileKey === file.key &&
@@ -191,10 +232,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
           });
         } else if (placement.kind === "absent") {
           line = false;
-          session.toasts.show(
-            `Line ${target.line} of ${file.path} is not in this diff; showing the nearest hunk.`,
-            "info",
-          );
+          reportAbsentLine(target.line, file.path);
         }
       }
       latest.current.setRevealPoint(
@@ -217,7 +255,7 @@ export function useReviewTools(options: ReviewToolsOptions) {
       });
       return true;
     },
-    [session],
+    [reportAbsentLine, session],
   );
 
   /** The address of where the reader is, keeping a line link while its selection stands. */

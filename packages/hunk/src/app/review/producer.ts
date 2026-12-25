@@ -25,6 +25,11 @@ import {
 } from "../../core/review/generationOrder";
 import { buildReviewAnnotationIndex } from "../../core/review/annotations";
 import {
+  reviewGapSourceForFile,
+  reviewTrailingGap,
+  type ReviewGapAddress,
+} from "../../core/review/expansion";
+import {
   applyReviewIntent,
   type ReviewIntent,
   type ReviewIntentFacts,
@@ -38,8 +43,10 @@ import {
   type ReviewResourceErrorCode,
   type ReviewRequestErrorCode,
 } from "../../core/review/resources";
+import { selectLoadedReviewSource } from "../../core/review/selectors";
 import type { ReviewDigestFn } from "../../core/review/validation";
 import type { ReviewStore } from "../../core/review/store";
+import type { ReviewFile } from "../../core/review/types";
 import type { DiffFile } from "../../core/changeset/model";
 import { nodeReviewDigest } from "../../core/reviewDigest";
 import {
@@ -154,6 +161,14 @@ export class ReviewProducer {
   private identity: ReviewGenerationIdentity;
   private publication: ReviewPublication;
   private resourceStore: ReviewResourceStore;
+  /**
+   * How much file follows the last hunk, as measured in source served to a remote reader.
+   *
+   * Keyed by source identity and kept across generations, because a reader keeps attested text,
+   * and the gaps it opened, across a reload that left the file alone. Only the measurement is
+   * held, never the text, and a commit drops what the new review cannot use.
+   */
+  private readonly servedTails = new Map<string, { generation: string; tail: ReviewGapAddress }>();
   private store: ReviewStore | undefined;
   private sharedState: ReviewSharedStateSource | undefined;
   /** Materialized snapshots by shared revision, oldest first, for the attached store only. */
@@ -259,6 +274,7 @@ export class ReviewProducer {
       this.identity = prepared.identity;
       this.publication = prepared.publication;
       this.resourceStore = prepared.resourceStore;
+      this.dropRetiredServedTails();
       if (options.detachStore) {
         this.store = undefined;
         this.sharedState = undefined;
@@ -326,6 +342,27 @@ export class ReviewProducer {
    */
   getReviewState() {
     return this.currentStore()?.getSnapshot();
+  }
+
+  /**
+   * One file's trailing gap, as source this session's own expansion or a remote reader loaded
+   * measured it.
+   *
+   * A surface that expanded the gap read the text through one of the two, so a claim about a line
+   * in it can be checked without reading the source again.
+   */
+  getMeasuredTail(file: ReviewFile): ReviewGapAddress | undefined {
+    const state = this.getReviewState();
+    const loaded = state && selectLoadedReviewSource(state, file.key);
+    if (loaded) {
+      return reviewTrailingGap(reviewGapSourceForFile(file, loaded));
+    }
+    const served =
+      file.sourceIdentity === undefined ? undefined : this.servedTails.get(file.sourceIdentity);
+    // Unattested text may have moved behind an unchanged identity, so it proves nothing later.
+    return file.sourceAttested || served?.generation === this.publication.generation
+      ? served?.tail
+      : undefined;
   }
 
   /**
@@ -490,11 +527,29 @@ export class ReviewProducer {
     };
   }
 
+  /** Forget measurements of source the current review no longer has, or cannot vouch for. */
+  private dropRetiredServedTails() {
+    const kept = new Set(
+      this.publication.document.files
+        .filter((file) => file.sourceAttested)
+        .map((file) => file.sourceIdentity),
+    );
+    for (const sourceIdentity of this.servedTails.keys()) {
+      if (!kept.has(sourceIdentity)) this.servedTails.delete(sourceIdentity);
+    }
+  }
+
   /** Build the resource store that belongs to one prepared or current generation. */
   private createResourceStore(publication = this.publication) {
     return new ReviewResourceStore({
       publication,
       digest: this.digest,
+      onSourceRead: (file, text) => {
+        const tail = reviewTrailingGap(reviewGapSourceForFile(file, { text }));
+        if (file.sourceIdentity !== undefined && tail) {
+          this.servedTails.set(file.sourceIdentity, { generation: publication.generation, tail });
+        }
+      },
       ...(this.resourceConcurrency !== undefined ? { concurrency: this.resourceConcurrency } : {}),
     });
   }

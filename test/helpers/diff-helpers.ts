@@ -1,4 +1,5 @@
-import { parseDiffFromFile } from "@pierre/diffs";
+import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
+import { createTwoFilesPatch } from "diff";
 import type {
   FileSourceFetcher,
   FileSourceSide,
@@ -89,6 +90,40 @@ export function createTestDiffFile({
     path,
     previousPath,
     sourceFetcher,
+    stats: collectChangeStats(metadata),
+  };
+}
+
+/**
+ * Build a file from patch text alone, as a VCS diff arrives: only the changed lines and their
+ * context, plus a reader for the rest unless `readable` is false.
+ */
+export function createTestPartialDiffFile({
+  before,
+  after,
+  id = "partial",
+  path = `${id}.ts`,
+  context = 3,
+  readable = true,
+}: {
+  before: string;
+  after: string;
+  id?: string;
+  path?: string;
+  context?: number;
+  readable?: boolean;
+}): DiffFile {
+  const patch = createTwoFilesPatch(`a/${path}`, `b/${path}`, before, after, "", "", { context });
+  const metadata = parsePatchFiles(patch, id, true)[0]!.files[0]!;
+  return {
+    agent: null,
+    id,
+    metadata,
+    patch,
+    path,
+    ...(readable
+      ? { sourceFetcher: createTestSourceFetcher((side) => (side === "old" ? before : after)) }
+      : {}),
     stats: collectChangeStats(metadata),
   };
 }

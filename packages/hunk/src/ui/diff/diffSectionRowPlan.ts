@@ -8,6 +8,7 @@ import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import type { AppTheme } from "../themes";
 import { findMaxLineNumber, findMaxLineNumberInRows } from "./codeColumns";
 import { expandCollapsedRows, type FileSourceStatus } from "./expandCollapsedRows";
+import { diffFileFullSource } from "./diffRowBlocks";
 import {
   buildSplitRows,
   buildUnifiedRows,
@@ -48,10 +49,17 @@ function buildBaseRows(
   theme: AppTheme,
   tabWidth: number,
   visibleHunkIndexes: ReadonlySet<number> | undefined,
+  sourceStatus: FileSourceStatus | undefined,
 ) {
-  return layout === "split"
-    ? buildSplitRows(file, highlightedDiff ?? null, theme, tabWidth, visibleHunkIndexes)
-    : buildUnifiedRows(file, highlightedDiff ?? null, theme, tabWidth, visibleHunkIndexes);
+  const buildRows = layout === "split" ? buildSplitRows : buildUnifiedRows;
+  return buildRows(
+    file,
+    highlightedDiff ?? null,
+    theme,
+    tabWidth,
+    visibleHunkIndexes,
+    diffFileFullSource(file, sourceStatus),
+  );
 }
 
 /**
@@ -98,7 +106,15 @@ export function buildDiffSectionRowPlan({
   }
 
   const scopedHunkIndexes = bindingHunkScope(file, visibleHunkIndexes);
-  const baseRows = buildBaseRows(file, layout, highlightedDiff, theme, tabWidth, scopedHunkIndexes);
+  const baseRows = buildBaseRows(
+    file,
+    layout,
+    highlightedDiff,
+    theme,
+    tabWidth,
+    scopedHunkIndexes,
+    sourceStatus,
+  );
   const rows = expandCollapsedRows(baseRows, {
     layout,
     expandedKeys,

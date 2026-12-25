@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { createTestDiffFile } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestDiffFile,
+  createTestPartialDiffFile,
+} from "../../../../../test/helpers/diff-helpers";
 import { ReviewProducer } from "../review/producer";
 import { reviewGapId } from "../../core/review/expansion";
 import { reviewResourceId } from "../../core/review/resources";
@@ -472,6 +475,95 @@ describe("applySessionReviewAction", () => {
     // declared — the branch the prototype's broker copy dropped (D3).
     expect(note.anchor.intersectingHunkIndices).toEqual([]);
     expect(note.anchor.ownerHunkIndex).toBe(1);
+  });
+
+  // Intent: a browser that expanded the rest of a VCS patch's file read its source from this
+  // producer, which is what lets the session believe a line no patch or expansion here shows.
+  test("accepts a note after a partial patch once its source was served", async () => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const { producer, publication, file } = createProducerForFile(
+      createTestPartialDiffFile({ before, after: before.replace("line 5\n", "changed\n") }),
+    );
+    const addNote = () =>
+      applySessionReviewAction(
+        producer,
+        envelope(
+          {
+            type: "notes/add-user",
+            body: "About the last line",
+            fileKey: file.key,
+            hunkIndex: 0,
+            target: { side: "new", line: 20 },
+            expandedLineProof: {
+              gapId: reviewGapId("trailing", 0),
+              side: "new",
+              line: 20,
+              sourceIdentity: file.sourceIdentity!,
+            },
+          },
+          publication.generation,
+        ),
+      );
+    expect(addNote()).toMatchObject({ ok: false, code: "gap-not-found" });
+
+    const source = publication.resources.find((resource) => resource.kind === "source")!;
+    await producer.materializeResources([source.id]);
+    expect(addNote().ok).toBe(true);
+    expect(producer.getReviewState()!.userNotes.at(-1)!.note.anchor.preferred).toEqual({
+      side: "new",
+      line: 20,
+    });
+  });
+
+  // Intent: a browser keeps attested text and open gaps over a reload that left the file alone, so
+  // a note on a line it still shows is accepted without the source being served again.
+  test.each([
+    { name: "accepts", attested: true, edited: false, ok: true },
+    { name: "rejects unattested source for", attested: false, edited: false, ok: false },
+    { name: "rejects changed source for", attested: true, edited: true, ok: false },
+  ])("$name a trailing note after a reload", async ({ attested, edited, ok }) => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const build = (id: string, change: string) => {
+      const after = before.replace("line 5\n", `${change}\n`);
+      return {
+        ...createTestPartialDiffFile({ id, before, after }),
+        sourceFetcher: {
+          ...(attested ? { cacheKey: "snapshot" } : {}),
+          getFullText: async (side: "old" | "new") => (side === "old" ? before : after),
+        },
+      };
+    };
+    const producer = new ReviewProducer({ files: [build("kept", "changed"), build("other", "a")] });
+    const source = producer
+      .getPublication()
+      .resources.find((resource) => resource.kind === "source")!;
+    await producer.materializeResources([source.id]);
+
+    const publication = producer.publish({
+      files: [build("kept", edited ? "changed again" : "changed"), build("other", "b")],
+    });
+    producer.attachStore(createReviewStore(publication.document));
+    const file = publication.document.files[0]!;
+    const result = applySessionReviewAction(
+      producer,
+      envelope(
+        {
+          type: "notes/add-user",
+          body: "About the last line",
+          fileKey: file.key,
+          hunkIndex: 0,
+          target: { side: "new", line: 20 },
+          expandedLineProof: {
+            gapId: reviewGapId("trailing", 0),
+            side: "new",
+            line: 20,
+            sourceIdentity: file.sourceIdentity!,
+          },
+        },
+        publication.generation,
+      ),
+    );
+    expect(result).toMatchObject(ok ? { ok } : { ok, code: "gap-not-found" });
   });
 
   test("edits a saved note in place and creates a nested reply", () => {

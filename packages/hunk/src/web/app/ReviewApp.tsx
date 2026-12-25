@@ -41,9 +41,10 @@ import {
   type ReactNode,
 } from "react";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
-import { selectActiveRevealNoteId } from "../../core/review/selectors";
+import { selectActiveRevealNoteId, selectReviewFileByKey } from "../../core/review/selectors";
 import { activateFirstNoteOfSelection } from "../notes/noteActivation";
 import { reviewFileMatchesFilter } from "../../core/review/selectors";
+import { planReviewFileRender } from "../stream/fileProjection";
 import { REVIEW_FILTER_NO_MATCH_MESSAGE } from "../../core/review/emptyState";
 import { lowerAppCommandToReviewIntent } from "../../core/run/commandCatalog";
 import { formatKeyChord } from "../../core/run/keyChordLabels";
@@ -700,8 +701,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   );
   const collapseGaps = useCallback(
     (fileKey: string) => {
-      for (const gap of session.review.store.getSnapshot().expandedGaps) {
-        if (gap.fileKey === fileKey && gap.expanded) {
+      const state = session.review.store.getSnapshot();
+      const file = selectReviewFileByKey(state, fileKey);
+      if (!file) return;
+      // Only gaps the file still shows: loaded source can prove that an expanded rest of file
+      // holds nothing, and a gap that is gone cannot be toggled.
+      for (const gap of planReviewFileRender(file, state).gaps) {
+        if (gap.state !== "collapsed") {
           session.review.apply({ type: "expansion/toggle", fileKey, gapId: gap.gapId });
         }
       }

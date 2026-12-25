@@ -12,12 +12,14 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
+import type { ReviewGapFullSource } from "../../core/review/expansion";
+import type { ReviewSourceStatus } from "../../core/review/state";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import { isPrintableAsciiText } from "../lib/text";
 import { findMaxLineNumber } from "./codeColumns";
 import { resolveSplitCodeColumns, resolveUnifiedCodeColumns } from "./codeRowLayout";
-import { diffRowBlocks } from "./diffRowBlocks";
+import { diffFileFullSource, diffRowBlocks } from "./diffRowBlocks";
 import { cleanDiffLine } from "./diffRows";
 import { bindingHunkScope } from "./diffSectionRowPlan";
 import { measureWrappedSpansLineCount } from "./styledSpanLayout";
@@ -98,6 +100,8 @@ export interface DiffSectionExtentOptions {
   reserveAddNoteColumn: boolean;
   showHunkHeaders: boolean;
   showLineNumbers: boolean;
+  /** Loaded source is what measures the gap after a partial patch's last hunk. */
+  sourceStatus?: ReviewSourceStatus;
   tabWidth: number;
   visibleHunkIndexes?: ReadonlySet<number>;
   width: number;
@@ -132,10 +136,11 @@ export function measureSectionNoteHeights(
 function sectionLineNumberDigits(
   file: DiffFile,
   scopedHunkIndexes: ReadonlySet<number> | undefined,
+  fullSource: ReviewGapFullSource | undefined,
 ) {
   let highest = findMaxLineNumber(file);
 
-  for (const block of diffRowBlocks(file.metadata, scopedHunkIndexes)) {
+  for (const block of diffRowBlocks(file.metadata, scopedHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       highest = Math.max(highest, block.gap.oldRange[1], block.gap.newRange[1]);
     } else if (block.kind !== "hunk-header") {
@@ -166,6 +171,7 @@ export function measureDiffSectionExtent({
   reserveAddNoteColumn,
   showHunkHeaders,
   showLineNumbers,
+  sourceStatus,
   tabWidth,
   visibleHunkIndexes,
   width,
@@ -177,7 +183,8 @@ export function measureDiffSectionExtent({
   }
 
   const { metadata } = file;
-  const lineNumberDigits = sectionLineNumberDigits(file, scopedHunkIndexes);
+  const fullSource = diffFileFullSource(file, sourceStatus);
+  const lineNumberDigits = sectionLineNumberDigits(file, scopedHunkIndexes, fullSource);
   const columnOptions = {
     width,
     lineNumberDigits,
@@ -212,7 +219,7 @@ export function measureDiffSectionExtent({
     layout === "unified" && widths ? resolveUnifiedCodeColumns(columnOptions) : null;
 
   let bodyHeight = 0;
-  for (const block of diffRowBlocks(metadata, scopedHunkIndexes)) {
+  for (const block of diffRowBlocks(metadata, scopedHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       bodyHeight += 1;
       continue;

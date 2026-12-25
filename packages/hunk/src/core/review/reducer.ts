@@ -33,7 +33,7 @@ function sourceStatusesEqual(left: ReviewSourceStatus | undefined, right: Review
     return false;
   }
   if (left.kind === "loaded" && right.kind === "loaded") {
-    return left.text === right.text;
+    return left.text === right.text && left.oldLineCount === right.oldLineCount;
   }
   if (left.kind === "error" && right.kind === "error") {
     return left.reason === right.reason;
