@@ -44,6 +44,10 @@ import {
   PayloadTooLargeError,
   readRequestBytesWithLimit,
 } from "@hunk/session-broker-core";
+import {
+  LONGEST_SESSION_ACTION_HTTP_TIMEOUT_MS,
+  SESSION_ACTION_DISPATCH_TIMEOUT_MS,
+} from "../actionTimeouts";
 import { listHunkSessionNotes } from "./projections";
 import {
   HUNK_SESSION_API_PATH,
@@ -471,6 +475,7 @@ export async function handleSessionApiRequest(
             command: "navigate_to_hunk",
             input: commandInput,
             timeoutMessage: "Timed out waiting for the session to navigate to the requested hunk.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -486,7 +491,7 @@ export async function handleSessionApiRequest(
               sourcePath: input.sourcePath,
             },
             timeoutMessage: "Timed out waiting for the session to reload the requested contents.",
-            timeoutMs: 30_000,
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -497,6 +502,7 @@ export async function handleSessionApiRequest(
             command: "comment",
             input: toCommentToolInput(input),
             timeoutMessage: "Timed out waiting for the session to apply the comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -511,7 +517,7 @@ export async function handleSessionApiRequest(
               revealMode: input.revealMode,
             },
             timeoutMessage: "Timed out waiting for the session to apply the comment batch.",
-            timeoutMs: 30_000,
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -538,6 +544,7 @@ export async function handleSessionApiRequest(
               commentId: input.commentId,
             },
             timeoutMessage: "Timed out waiting for the session to remove the requested comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -552,6 +559,7 @@ export async function handleSessionApiRequest(
               includeUser: input.includeUser,
             },
             timeoutMessage: "Timed out waiting for the session to clear the requested comments.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -571,6 +579,7 @@ export async function handleSessionApiRequest(
               reveal: input.reveal,
             },
             timeoutMessage: "Timed out waiting for the session to apply the highlight.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -584,6 +593,7 @@ export async function handleSessionApiRequest(
               filePath: input.filePath,
             },
             timeoutMessage: "Timed out waiting for the session to clear the requested highlights.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -596,6 +606,7 @@ export async function handleSessionApiRequest(
             command: "open_review",
             input: { ...input.selector, open: input.open },
             timeoutMessage: "Timed out waiting for the session to open its review.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
           }),
         };
         break;
@@ -688,7 +699,7 @@ export async function serveSessionBrokerDaemon(
     credentials: [credentials.producer, credentials.caller],
     // A CLI process normally performs capabilities plus one action, then exits. Retire its caller
     // session quickly so repeated short-lived commands cannot fill the generic retained-session cap.
-    callerSessionTtlMs: 30_000,
+    callerSessionTtlMs: LONGEST_SESSION_ACTION_HTTP_TIMEOUT_MS,
   });
   // The admin scope (`hunk daemon status` / `restart`) must work from a Hunk build on a different
   // revision, so it authenticates against the frozen scope version with the same credentials.
@@ -736,11 +747,10 @@ export async function serveSessionBrokerDaemon(
   });
   // One loopback process serves every attached review, rather than a port per terminal. Authorized
   // review actions join the daemon's shared finite-control and aggregate body budgets.
-  // Assigned once the listener exists; event streams opened before that cannot happen.
+  // Assigned once the listener exists; requests cannot arrive before that.
   let listener: { timeout(request: Request, seconds: number): void } | undefined;
   const browserReview = new BrowserReviewServer(state, {
-    // Only event streams lose the idle timeout: they are quiet between publications by design.
-    keepStreamOpen: (request) => listener?.timeout(request, 0),
+    setIdleTimeout: (request, seconds) => listener?.timeout(request, seconds),
     handleActionControl: (request, handler, payloadTooLarge) =>
       daemon.handleBoundedControl(request, handler, {
         maxBodyBytes: Math.min(MAX_HUNK_REVIEW_ENVELOPE_BYTES, MAX_HTTP_BODY_BYTES),
