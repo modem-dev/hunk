@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { SourceTextTooLargeError } from "../../core/changeset/fileSource";
 import type { DiffFile } from "../../core/changeset/model";
-import { MAX_REVIEW_NOTES } from "../../core/review/noteSize";
+import { MAX_REVIEW_NOTE_BYTES, MAX_REVIEW_NOTES } from "../../core/review/noteSize";
 import { STML_REFERENCE_WIDTH } from "../../core/stml/layout";
 import {
   createTestDeferred,
@@ -181,6 +181,25 @@ describe("ReviewSessionHost live comments", () => {
     expect(host.getSnapshot().liveNotes).toHaveLength(MAX_REVIEW_NOTES);
   });
 
+  test("refuses a live comment larger than one note may be, and the batch holding it", () => {
+    const host = createTestHost([createTestNumberedFile()]);
+    const half = "x".repeat(MAX_REVIEW_NOTE_BYTES / 2);
+    const comment = { filePath: "alpha.ts", hunkIndex: 0, summary: half };
+
+    // Each field is within the bound; the note they add up to is not.
+    const oversized = { ...comment, rationale: half };
+    expect(() => host.addLiveComment(oversized, "mcp:over")).toThrow(
+      expect.objectContaining({ code: "note-too-large" }),
+    );
+    expect(() => host.addLiveCommentBatch([comment, oversized], "over")).toThrow(
+      expect.objectContaining({ code: "note-too-large" }),
+    );
+    expect(host.getSnapshot().liveNotes).toEqual([]);
+
+    host.addLiveComment(comment, "mcp:fits");
+    expect(host.getSnapshot().liveNotes).toHaveLength(1);
+  });
+
   test("refuses markup unless STML is enabled, and reports the caller's measurement", () => {
     const disabled = createTestHost([createTestNumberedFile()]);
     expect(() =>
@@ -285,6 +304,37 @@ describe("ReviewSessionHost navigation", () => {
     expect(() => host.navigateToLocation({ filePath: "missing.ts", hunkIndex: 0 })).toThrow(
       "missing.ts",
     );
+  });
+
+  test("reveals a focused comment's own line, and its hunk only without a measuring surface", () => {
+    const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
+    const revealed: Array<Parameters<RevealLineFn>> = [];
+    const revealLine: RevealLineFn = (...target) => {
+      revealed.push(target);
+      return "line";
+    };
+
+    const beta = { filePath: "beta.ts", side: "new" as const, line: 20 };
+    host.addLiveComment({ ...beta, summary: "quiet" }, "mcp:quiet", { revealLine });
+    expect(revealed).toEqual([]);
+
+    host.addLiveComment({ ...beta, summary: "one" }, "mcp:one", { reveal: true, revealLine });
+    host.addLiveCommentBatch(
+      [
+        { filePath: "alpha.ts", side: "new", line: 8, summary: "first" },
+        { ...beta, summary: "second" },
+      ],
+      "batch",
+      { revealMode: "first", revealLine },
+    );
+    expect(revealed).toEqual([
+      ["beta", "new", 20],
+      ["alpha", "new", 8],
+    ]);
+    expect(host.getAgentReveal()).toMatchObject({ noteId: "mcp:batch:0" });
+
+    host.addLiveComment({ ...beta, summary: "headless" }, "mcp:headless", { reveal: true });
+    expect(host.getSelection()).toEqual({ fileId: "beta", hunkIndex: 1 });
   });
 
   test("walks annotated hunks from the notes the host holds", () => {

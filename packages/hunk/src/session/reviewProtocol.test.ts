@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { REVIEW_INTENT_TYPES, type ReviewIntent } from "../core/review/intents";
 import { MAX_REVIEW_NOTE_BYTES, reviewNoteWithinSizeLimit } from "../core/review/noteSize";
 import {
+  REVIEW_BYTES_CONTENT_TYPE,
   REVIEW_CANONICAL_FILE_CONTENT_TYPE,
   REVIEW_PATCH_CONTENT_TYPE,
   REVIEW_SOURCE_CONTENT_TYPE,
@@ -104,6 +105,26 @@ describe("review action round trip", () => {
       expect(parsed.ok && toReviewIntent(parsed.value)).toEqual(intent);
     });
   }
+
+  // Intent: parsed actions are rebuilt field by field, so an optional field must be carried over.
+  test("keeps every optional field an action was sent with", () => {
+    const reveal = { anchor: "file-top", scrollToNote: true };
+    const target = { side: "new", line: 5 };
+    const expandedLineProof = { gapId: "before:1", ...target, sourceIdentity: "source:abc" };
+    const owner = { fileKey: FILE_KEY, hunkIndex: 1 };
+
+    for (const action of [
+      { type: "selection/select-file", fileKey: FILE_KEY, reveal },
+      { type: "notes/start-draft", ...owner, target, reveal, expandedLineProof },
+      { type: "notes/start-edit", noteId: "user:1", reveal },
+      { type: "notes/start-reply", noteId: "live:1", reveal },
+      { type: "notes/create-user", consumeDraft: true, ...owner, target, expandedLineProof },
+      { type: "notes/add-user", ...owner, target, body: "x", author: "R", expandedLineProof },
+      { type: "notes/add-user", ...owner, parentId: "user:1", body: "x" },
+    ]) {
+      expect(parseRemoteReviewIntent(action)).toStrictEqual({ ok: true, value: action as never });
+    }
+  });
 
   test("rejects an action carrying a field the intent does not have", () => {
     expect(parseRemoteReviewIntent({ type: "filter/set", filter: "x", reveal: true })).toEqual({
@@ -317,6 +338,25 @@ describe("action envelope", () => {
     });
   });
 
+  test("carries the parsed actor and action rather than the records it was sent", () => {
+    const sent = envelope(
+      {
+        type: "notes/start-draft",
+        fileKey: FILE_KEY,
+        hunkIndex: 1,
+        target: { newRange: [5, 8], preferred: { side: "new", line: 8 } },
+      },
+      { actor: { ...ACTOR } },
+    );
+    const parsed = parseReviewActionEnvelope(sent);
+
+    if (!parsed.ok) throw new Error("Expected the envelope to parse.");
+    // Strict equality also proves that absent optional fields stay absent.
+    expect(parsed.value).toStrictEqual(sent as never);
+    expect(parsed.value.actor).not.toBe(sent.actor as never);
+    expect(parsed.value.action).not.toBe(sent.action as never);
+  });
+
   test("reports an unsupported action through the envelope that carried it", () => {
     expect(parseReviewActionEnvelope(envelope({ type: "trust/decide" }))).toEqual({
       ok: false,
@@ -366,10 +406,35 @@ describe("resource descriptors", () => {
   };
 
   test("accepts an unmeasured descriptor and a fully measured one", () => {
-    expect(parseReviewResourceDescriptor(patch)).toEqual(patch as never);
-    expect(
-      parseReviewResourceDescriptor({ ...patch, byteLength: 12, digest: "a".repeat(64) }),
-    ).toBeDefined();
+    const descriptors = [
+      patch,
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "canonical-file", fileKey: FILE_KEY }),
+        kind: "canonical-file",
+        contentType: REVIEW_CANONICAL_FILE_CONTENT_TYPE,
+      },
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "source", fileKey: FILE_KEY, side: "new" }),
+        kind: "source",
+        contentType: REVIEW_SOURCE_CONTENT_TYPE,
+        side: "new",
+        sourceIdentity: "source:abc",
+      },
+      {
+        ...patch,
+        id: reviewResourceId({ kind: "bytes", fileKey: FILE_KEY, side: "old" }),
+        kind: "bytes",
+        contentType: REVIEW_BYTES_CONTENT_TYPE,
+        side: "old",
+      },
+    ];
+    for (const descriptor of descriptors) {
+      const measured = { ...descriptor, byteLength: 0, digest: "a".repeat(64) };
+      expect(parseReviewResourceDescriptor(descriptor)).toStrictEqual(descriptor as never);
+      expect(parseReviewResourceDescriptor(measured)).toStrictEqual(measured as never);
+    }
   });
 
   // Intent: a descriptor with half a measurement cannot be verified when read.

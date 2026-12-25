@@ -38,6 +38,20 @@ interface BorderActionItem {
   onMouseUp: () => void;
 }
 
+/**
+ * Most body rows one saved card draws. Each row needs its own native text buffer, and the renderer
+ * stops working once a few thousand exist, so a pasted log must not become that many rows.
+ */
+const MAX_NOTE_BODY_ROWS = 500;
+
+/** Keep the first rows of a long note body and say how many the card leaves out. */
+function limitNoteBodyRows<Row>(rows: Row[], describeRest: (text: string) => Row): Row[] {
+  if (rows.length <= MAX_NOTE_BODY_ROWS) return rows;
+
+  const kept = rows.slice(0, MAX_NOTE_BODY_ROWS - 1);
+  return [...kept, describeRest(`… ${rows.length - kept.length} more lines`)];
+}
+
 interface AgentInlineNoteLine {
   kind: "summary" | "rationale";
   text: string;
@@ -60,7 +74,7 @@ export function agentInlineNoteMarkupLines(
   }
 
   const { lines } = layoutStmlCached(annotation.markup, contentWidth);
-  return lines.length > 0 ? lines : null;
+  return lines.length > 0 ? limitNoteBodyRows(lines, (text) => ({ spans: [{ text }] })) : null;
 }
 
 let draftMeasureView: { buffer: EditBuffer; view: EditorView } | null = null;
@@ -123,7 +137,7 @@ function agentInlineNoteBodyLines(
   annotation: AgentAnnotation,
   contentWidth: number,
 ): AgentInlineNoteLine[] {
-  return [
+  const lines: AgentInlineNoteLine[] = [
     ...wrapNoteText(annotation.summary, contentWidth).map((text) => ({
       kind: "summary" as const,
       text,
@@ -135,6 +149,7 @@ function agentInlineNoteBodyLines(
         }))
       : []),
   ];
+  return limitNoteBodyRows(lines, (text) => ({ kind: "rationale", text }));
 }
 
 export function measureAgentInlineNoteHeight({
