@@ -672,12 +672,13 @@ describe("runHeadlessReview", () => {
     expect(session.getHost()).toBe(host);
     expect(session.runtime.reviewProducer.getPublication().generation).not.toBe(generation);
     expect(session.runtime.reviewProducer.getReviewState()).toBe(host.getSnapshot());
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[0]?.closeCount).toBe(1);
+    // The reload left the watch plan unchanged, so the running observer keeps watching.
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(0);
 
     signals.emit("SIGINT");
     await exited;
-    expect(watch.sources[1]?.closeCount).toBe(1);
+    expect(watch.sources[0]?.closeCount).toBe(1);
   });
 
   test("keeps following a sidecar that lives outside the repository", async () => {
@@ -715,14 +716,14 @@ describe("runHeadlessReview", () => {
 
     await session.coordinator.reload({ kind: "diff", left, right, options: {} });
     expect(session.coordinator.getBootstrap().input.options.watch).toBe(true);
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[0]?.closeCount).toBe(1);
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(0);
 
     // An explicit opt-out still ends the watch.
     await session.coordinator.reload({ kind: "diff", left, right, options: { watch: false } });
     expect(session.coordinator.getBootstrap().input.options.watch).toBe(false);
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[1]?.closeCount).toBe(1);
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(1);
 
     signals.emit("SIGINT");
     await exited;
