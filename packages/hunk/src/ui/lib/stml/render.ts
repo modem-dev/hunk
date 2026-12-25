@@ -3,8 +3,9 @@
 // given width before publishing it — without launching the TUI.
 
 import type { AppTheme } from "../../themes";
+import type { StmlPaintRun } from "./codeHighlight";
 import { resolveStmlColor } from "./colors";
-import { layoutStml, type StmlSpan } from "./layout";
+import { collectStmlCodeBlocks, layoutStml, type StmlLine, type StmlSpan } from "./layout";
 
 export interface StmlTextRenderResult {
   /** One string per terminal row. */
@@ -13,22 +14,67 @@ export interface StmlTextRenderResult {
   errors: string[];
 }
 
-/** Render lines to strings via one span formatter, right-trimming each row. */
-function renderLines(
+/**
+ * Resolve how spans are painted and which code languages are unknown. The highlighter loads only
+ * for markup that needs it, so every other preview keeps its short startup.
+ */
+async function resolveSpanPaint(lines: readonly StmlLine[], theme: AppTheme) {
+  const blocks = collectStmlCodeBlocks(lines);
+  if (blocks.length === 0) {
+    return {
+      paint: (span: StmlSpan): StmlPaintRun[] => [
+        { text: span.text, fg: resolveStmlColor(span.fg, theme) },
+      ],
+      unknownLanguages: [],
+    };
+  }
+
+  const { loadStmlCodeHighlights, paintStmlSpan, unknownStmlLanguages } =
+    await import("./codeHighlight");
+  const highlights = await loadStmlCodeHighlights(blocks, theme);
+  return {
+    paint: (span: StmlSpan) => paintStmlSpan(span, highlights, theme),
+    unknownLanguages: unknownStmlLanguages(highlights),
+  };
+}
+
+/**
+ * Render lines to strings via one span formatter, right-trimming each row.
+ *
+ * Code languages are resolved even when the output has no color, so an agent previewing through
+ * a pipe still learns that a `lang` value names no known language.
+ */
+async function renderLines(
   markup: string,
   width: number,
-  formatSpan: (span: StmlSpan) => string,
-): StmlTextRenderResult {
+  theme: AppTheme,
+  formatRun: (text: string, span: StmlSpan, fg: string | null) => string,
+): Promise<StmlTextRenderResult> {
   const { lines, errors } = layoutStml(markup, width);
+  const { paint, unknownLanguages } = await resolveSpanPaint(lines, theme);
   return {
-    lines: lines.map((line) => line.spans.map(formatSpan).join("").replace(/\s+$/, "")),
-    errors,
+    lines: lines.map((line) =>
+      line.spans
+        .flatMap((span) => paint(span).map((run) => formatRun(run.text, span, run.fg)))
+        .join("")
+        .replace(/\s+$/, ""),
+    ),
+    errors: [
+      ...errors,
+      ...unknownLanguages.map(
+        (language) => `unknown <code> lang ${JSON.stringify(language)}; shown without highlighting`,
+      ),
+    ],
   };
 }
 
 /** Render markup to plain text rows at a given width. */
-export function renderStmlToText(markup: string, width: number): StmlTextRenderResult {
-  return renderLines(markup, width, (span) => span.text);
+export function renderStmlToText(
+  markup: string,
+  width: number,
+  theme: AppTheme,
+): Promise<StmlTextRenderResult> {
+  return renderLines(markup, width, theme, (text) => text);
 }
 
 function hexToRgb(color: string): [number, number, number] | null {
@@ -40,7 +86,8 @@ function hexToRgb(color: string): [number, number, number] | null {
           .map((c) => c + c)
           .join("")
       : hex;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+  // Some syntax themes carry an alpha channel, which SGR colors cannot express.
+  if (!/^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(full)) {
     return null;
   }
   return [
@@ -50,8 +97,8 @@ function hexToRgb(color: string): [number, number, number] | null {
   ];
 }
 
-/** Build the SGR prefix for one styled span; empty when the span is plain. */
-function spanSgr(span: StmlSpan, theme: AppTheme): string {
+/** Build the SGR prefix for one painted run of a span; empty when the run is plain. */
+function runSgr(span: StmlSpan, fg: string | null, theme: AppTheme): string {
   const codes: string[] = [];
   if (span.bold) {
     codes.push("1");
@@ -68,7 +115,6 @@ function spanSgr(span: StmlSpan, theme: AppTheme): string {
   if (span.strike) {
     codes.push("9");
   }
-  const fg = resolveStmlColor(span.fg, theme);
   const fgRgb = fg ? hexToRgb(fg) : null;
   if (fgRgb) {
     codes.push(`38;2;${fgRgb[0]};${fgRgb[1]};${fgRgb[2]}`);
@@ -86,9 +132,9 @@ export function renderStmlToAnsi(
   markup: string,
   width: number,
   theme: AppTheme,
-): StmlTextRenderResult {
-  return renderLines(markup, width, (span) => {
-    const sgr = spanSgr(span, theme);
-    return sgr ? `${sgr}${span.text}\x1b[0m` : span.text;
+): Promise<StmlTextRenderResult> {
+  return renderLines(markup, width, theme, (text, span, fg) => {
+    const sgr = runSgr(span, fg, theme);
+    return sgr ? `${sgr}${text}\x1b[0m` : text;
   });
 }

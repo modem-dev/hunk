@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { measureTextWidth } from "../../lib/text";
-import { layoutStml, layoutStmlCached, type StmlLine } from "./layout";
+import { STML_MAX_HIGHLIGHTED_CODE_BLOCKS } from "../review/stml";
+import { collectStmlCodeBlocks, layoutStml, layoutStmlCached, type StmlLine } from "./layout";
 
 function lineText(line: StmlLine): string {
   return line.spans.map((span) => span.text).join("");
@@ -147,6 +148,33 @@ describe("layoutStml", () => {
     for (const row of rows) {
       expect(row.length).toBeLessThanOrEqual(24);
     }
+  });
+
+  test("lang never changes a code block's rows, whatever the width or language", () => {
+    const body = "\n  const wide = '漢字漢字漢字';\n\n  -removed\n  +added line that clips\n";
+    for (const width of [8, 15, 24, 60]) {
+      const plain = layoutStml(`<code title="t">${body}</code>`, width);
+      for (const lang of ["ts", "diff", "no-such-language", "", "x".repeat(500)]) {
+        const tagged = layoutStml(`<code title="t" lang="${lang}">${body}</code>`, width);
+        expect(frameText(tagged.lines)).toEqual(frameText(plain.lines));
+        expect(tagged.errors).toEqual(plain.errors);
+      }
+    }
+  });
+
+  test("diff code marks added and removed lines with symbolic colors", () => {
+    const { lines } = layoutStml('<pre lang="diff">\n-old\n+new\n same</pre>', 20);
+    const colorOf = (text: string) =>
+      lines.flatMap((line) => line.spans).find((span) => span.text === text)?.fg;
+    expect(colorOf("-old")).toBe("danger");
+    expect(colorOf("+new")).toBe("success");
+    expect(colorOf(" same")).toBeUndefined();
+  });
+
+  test("limits how many code blocks one note offers for highlighting", () => {
+    const { lines } = layoutStml('<code lang="ts">let a</code>'.repeat(200), 20);
+    expect(lines).toHaveLength(600);
+    expect(collectStmlCodeBlocks(lines)).toHaveLength(STML_MAX_HIGHLIGHTED_CODE_BLOCKS);
   });
 
   test("hr fills the width", () => {

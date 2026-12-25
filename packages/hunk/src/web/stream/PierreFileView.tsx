@@ -62,6 +62,7 @@ import {
   type WebNoteActionHints,
   type WebNoteCardAction,
 } from "../notes/noteCards";
+import { highlightStmlCodeIn } from "../notes/stmlCodeHighlight";
 import { reviewComposerPlacement, type WebNoteGroup } from "../notes/noteProjection";
 import { stabilizeLineAnnotations, type StableAnnotations } from "./stableAnnotations";
 import { measureAgentHighlights, type ReviewHighlightBox } from "./highlightGeometry";
@@ -383,6 +384,8 @@ export function PierreFileView({
           ignoreLeadingBom: true,
         });
       }
+      // Pierre also redraws on its own once a grammar arrives, with freshly built note cards.
+      highlightStmlCodeIn(container, syntaxTheme);
     },
     renderAnnotation: (annotation: DiffLineAnnotation<WebLineAnnotation>) => {
       const root = document.createElement("div");
