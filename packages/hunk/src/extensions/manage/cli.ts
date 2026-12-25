@@ -1,4 +1,4 @@
-import { HunkUserError } from "../../core/run/errors";
+import { formatCliError, HunkUserError } from "../../core/run/errors";
 import {
   resolveInstalledExtensionsRoot,
   resolveLegacyInstalledExtensionsRoot,
@@ -41,6 +41,25 @@ function formatRevision(revision: string, commit?: string) {
 /** Phrase one recorded source with its pinned ref, when it has one. */
 function describeSource(source: string, ref: string | undefined) {
   return ref !== undefined ? `${source} @ ${ref}` : source;
+}
+
+/** Name one install the way `list` prints it and `update`/`remove` accept it. */
+function displayInstallName(entry: ReturnType<typeof listExtensions>[number]) {
+  return entry.record.kind === "npm" ? `npm:${entry.record.packageName}` : entry.name;
+}
+
+/** Update one managed install and print the outcome. */
+function updateAndReport(context: ExtensionManageContext, name: string, io: ExtensionManageIo) {
+  const outcome = updateExtension(context, name);
+  io.stdout(
+    outcome.changed
+      ? `Updated ${outcome.displayName}${outcome.version ? ` to v${outcome.version}` : ""}: ${formatRevision(outcome.previousRevision, outcome.previousCommit)} -> ${formatRevision(outcome.revision, outcome.commit)}.\n`
+      : `${outcome.displayName} is already up to date (${formatRevision(outcome.revision, outcome.commit)}).\n`,
+  );
+
+  if (outcome.dependencyWarning) {
+    io.stderr(`warning: ${outcome.dependencyWarning}\n`);
+  }
 }
 
 /**
@@ -135,7 +154,7 @@ export async function runExtensionManageCommand(
         : entry.record.kind === "npm"
           ? `v${entry.record.version}`
           : shortCommit(entry.record.commit);
-      const name = entry.record.kind === "npm" ? `npm:${entry.record.packageName}` : entry.name;
+      const name = displayInstallName(entry);
       const source =
         entry.record.kind === "npm"
           ? entry.record.source
@@ -152,28 +171,31 @@ export async function runExtensionManageCommand(
   }
 
   if (input.action === "update") {
-    const names =
-      input.name !== undefined
-        ? [input.name]
-        : // A name recorded in both roots resolves to one install, so update it once.
-          [...new Set(listExtensions(context).map((entry) => entry.name))];
-    if (names.length === 0) {
+    if (input.name !== undefined) {
+      updateAndReport(context, input.name, io);
+      return 0;
+    }
+
+    // A name recorded in both roots resolves to one install, so update it once.
+    const entries = listExtensions(context).filter(
+      (entry, index, all) => all.findIndex(({ name }) => name === entry.name) === index,
+    );
+    if (entries.length === 0) {
       io.stdout("No managed extension installs to update.\n");
       return 0;
     }
 
-    for (const name of names) {
-      const outcome = updateExtension(context, name);
-      io.stdout(
-        outcome.changed
-          ? `Updated ${outcome.displayName}${outcome.version ? ` to v${outcome.version}` : ""}: ${formatRevision(outcome.previousRevision, outcome.previousCommit)} -> ${formatRevision(outcome.revision, outcome.commit)}.\n`
-          : `${outcome.displayName} is already up to date (${formatRevision(outcome.revision, outcome.commit)}).\n`,
-      );
-      if (outcome.dependencyWarning) {
-        io.stderr(`warning: ${outcome.dependencyWarning}\n`);
+    // Installs are independent, so one unreachable source must not hold back the rest.
+    let exitCode = 0;
+    for (const entry of entries) {
+      try {
+        updateAndReport(context, entry.name, io);
+      } catch (error) {
+        io.stderr(`Could not update ${displayInstallName(entry)}.\n${formatCliError(error)}`);
+        exitCode = 1;
       }
     }
-    return 0;
+    return exitCode;
   }
 
   const uncovered = removeExtension(context, input.name);

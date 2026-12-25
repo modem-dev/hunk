@@ -890,6 +890,30 @@ describe("parseCli", () => {
     });
   });
 
+  test("resolves --session-path through a symlink to the directory a session registers", async () => {
+    const sessionPath = realpathSync.native(createTempDir("hunk-cli-session-path-"));
+    const link = join(realpathSync.native(createTempDir("hunk-cli-session-path-link-")), "link");
+    try {
+      symlinkSync(sessionPath, link, "dir");
+    } catch {
+      // Skip where symlink creation is unsupported (e.g. Windows without privilege).
+      return;
+    }
+
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "reload",
+      "--session-path",
+      link,
+      "--",
+      "diff",
+    ]);
+
+    expect(parsed).toMatchObject({ action: "reload", selector: { sessionPath } });
+  });
+
   test("keeps session reload --repo provider-neutral for subdirectories", async () => {
     const repoRoot = realpathSync.native(createTempDir("hunk-cli-reload-"));
     mkdirSync(join(repoRoot, ".git"));

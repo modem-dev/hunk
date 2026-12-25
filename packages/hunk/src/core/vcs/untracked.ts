@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { join } from "node:path";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "../changeset/binary";
 import { buildDiffFile, createSkippedLargeMetadata } from "../changeset/diffFile";
 import { createFileByteFetcher, createFileSourceFetcher } from "../changeset/fileSource";
@@ -12,7 +13,7 @@ import { parseSingleFilePatch } from "../patch/singleFile";
  *
  * This is the half of the `untrackedPaths` contract Hunk owns: an adapter says
  * which paths its VCS considers unknown, and everything below turns each one
- * into an added-file diff — or a placeholder when it is binary or too large.
+ * into an added-file diff — or a placeholder when it is binary, too large, or unreadable.
  */
 
 /** Build a skipped placeholder for one untracked file that is too large to render. */
@@ -28,6 +29,37 @@ export function buildSkippedLargeUntrackedDiffFile(
     stats: largeFileCheck.stats,
     statsTruncated: largeFileCheck.statsTruncated,
   });
+}
+
+/**
+ * Build a placeholder for one untracked file whose contents cannot be read.
+ *
+ * The VCS lists files it never opens, so a listed path can still be unreadable: another user owns
+ * it, its name is not valid UTF-8 and no longer matches the file on disk, or it was deleted after
+ * the listing. The file keeps its review slot instead of failing the whole load.
+ */
+function buildUnreadableUntrackedDiffFile(filePath: string, index: number, sourcePrefix: string) {
+  const metadata: FileDiffMetadata = {
+    name: filePath,
+    type: "new",
+    hunks: [],
+    splitLineCount: 0,
+    unifiedLineCount: 0,
+    isPartial: true,
+    additionLines: [],
+    deletionLines: [],
+    cacheKey: `${filePath}:unreadable-skipped`,
+  };
+
+  return buildDiffFile(
+    metadata,
+    `Skipped file that could not be read: ${filePath}\n`,
+    index,
+    sourcePrefix,
+    null,
+    // Truncated stats tell every surface that no rows does not mean an empty file.
+    { isUntracked: true, stats: { additions: 0, deletions: 0 }, statsTruncated: true },
+  );
 }
 
 /** Build the linear added-file patch every patch consumer parses. */
@@ -77,7 +109,7 @@ export function buildFilesystemUntrackedDiffFile(
     }
   } catch {
     // A path that vanished after being listed falls through to the regular
-    // read below, which surfaces the same missing-file error as before.
+    // read below, which keeps it as an unreadable placeholder.
   }
   if (linkTarget !== null) {
     const patch = buildUntrackedPatchText(safePath, "120000", linkTarget);
@@ -121,9 +153,16 @@ export function buildFilesystemUntrackedDiffFile(
       mode = "100755";
     }
   } catch {
-    // A vanished path surfaces its missing-file error from the read below.
+    // A vanished path becomes an unreadable placeholder at the read below.
   }
-  const patch = buildUntrackedPatchText(safePath, mode, fs.readFileSync(absolutePath, "utf8"));
+
+  let contents: string;
+  try {
+    contents = fs.readFileSync(absolutePath, "utf8");
+  } catch {
+    return buildUnreadableUntrackedDiffFile(filePath, index, sourcePrefix);
+  }
+  const patch = buildUntrackedPatchText(safePath, mode, contents);
 
   return buildDiffFile(parseSingleFilePatch(patch, filePath), patch, index, sourcePrefix, null, {
     isUntracked: true,

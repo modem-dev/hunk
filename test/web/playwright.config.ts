@@ -7,9 +7,9 @@ export default defineConfig({
   // Not `*.test.ts` or `*.spec.ts`, so `bun test` never collects these Playwright-runner files.
   testMatch: "**/*.e2e.ts",
   outputDir: join(tmpdir(), "hunk-web-test-results"),
-  // Each test owns a private daemon port, but one browser and one daemon at a time keeps the
-  // suite predictable on small CI runners.
-  workers: 1,
+  // Each test owns a private daemon port and runtime directory, so files can run side by side.
+  // Two browsers, daemons, and sessions fit a four-core CI runner without starving each other.
+  workers: 2,
   // Gives the run its own directory and stops anything a crashed worker left running.
   globalSetup: "./globalSetup.ts",
   forbidOnly: Boolean(process.env.CI),

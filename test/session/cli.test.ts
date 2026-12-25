@@ -145,6 +145,20 @@ function stripTerminalControl(text: string) {
     .replace(/\x1b[@-_]/g, "");
 }
 
+/**
+ * Press q in a test session that an earlier q may already be closing. Its input can close just
+ * before its exit is visible, so a broken pipe means it is quitting; the caller still checks how
+ * it exited.
+ */
+async function pressTestQuitAgain(proc: HunkSessionProcess) {
+  try {
+    proc.stdin.write("q");
+    await proc.stdin.flush();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
+  }
+}
+
 /** Ask a live test session to quit, discarding changed view preferences when prompted. */
 async function requestHunkSessionQuit(
   proc: HunkSessionProcess,
@@ -173,8 +187,7 @@ async function requestHunkSessionQuit(
       // A command-triggered repaint can consume input sent during its handoff. Retry only while the
       // app remains live and no prompt is visible, keeping teardown condition-driven and bounded.
       if (quitAttempts < 3 && Date.now() - lastQuitAttemptAt >= 100) {
-        proc.stdin.write("q");
-        await proc.stdin.flush();
+        await pressTestQuitAgain(proc);
         quitAttempts += 1;
         lastQuitAttemptAt = Date.now();
       }

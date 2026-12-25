@@ -2523,8 +2523,10 @@ export default function (hunk: HunkExtensionAPI) {
 }
 ```
 
-Bus payloads are shallow-frozen copies when they are objects. Keep nested data
-immutable if multiple extensions will read it.
+Bus payloads are shallow-frozen copies when they are arrays or plain objects.
+Other objects, such as a `Map`, a `Date`, or a class instance, reach listeners as
+the value you emitted. Keep those and nested data immutable if multiple
+extensions will read them.
 
 ### `ctx.review.requestReload()` in event handlers
 

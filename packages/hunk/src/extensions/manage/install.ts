@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } 
 import { basename, dirname, join } from "node:path";
 import { HunkUserError } from "../../core/run/errors";
 import { directoryContainsExtensionEntries } from "../discovery";
+import { createExtensionChildEnvironment } from "./childEnvironment";
 import { readInstallRecords, writeInstallRecords, type ExtensionInstallRecord } from "./records";
 import type { ExtensionInstallSource, GitExtensionInstallSource } from "./source";
 import { stageNpmPackage } from "./npm";
@@ -58,6 +59,7 @@ function runGit(args: string[], options: { cwd?: string } = {}) {
   try {
     proc = Bun.spawnSync(["git", ...args], {
       cwd: options.cwd,
+      env: createExtensionChildEnvironment(),
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
@@ -129,6 +131,7 @@ function installDependencies(dir: string): string | undefined {
   try {
     proc = Bun.spawnSync(["bun", "install", "--production"], {
       cwd: dir,
+      env: createExtensionChildEnvironment(),
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",

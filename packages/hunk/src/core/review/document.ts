@@ -225,6 +225,7 @@ export type ReviewEmptyDiffReason =
   | "rename-only"
   | "binary"
   | "too-large"
+  | "unreadable"
   | "new-file"
   | "deleted-file"
   | "no-hunks";
@@ -233,6 +234,8 @@ export interface ReviewEmptyDiffSubject {
   changeKind: ReviewFileChangeKind;
   binary: boolean;
   tooLarge: boolean;
+  /** The producer could not count every line, so an absence of rows does not mean "empty". */
+  statsTruncated: boolean;
 }
 
 /**
@@ -249,6 +252,7 @@ export function reviewEmptyDiffReason({
   changeKind,
   binary,
   tooLarge,
+  statsTruncated,
 }: ReviewEmptyDiffSubject): ReviewEmptyDiffReason {
   if (changeKind === "rename-pure") {
     return "rename-only";
@@ -258,6 +262,9 @@ export function reviewEmptyDiffReason({
   }
   if (tooLarge) {
     return "too-large";
+  }
+  if (statsTruncated) {
+    return "unreadable";
   }
   if (changeKind === "new") {
     return "new-file";
