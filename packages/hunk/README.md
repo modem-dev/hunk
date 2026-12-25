@@ -310,7 +310,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution gu
 
 ## Made by Modem
 
-Hunk is built and maintained by [Modem](https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer). Modem collects customer feedback from Slack, Discord, support tickets, and GitHub, and helps software teams find, fix, and follow up on what customers report.
+Hunk is built and maintained by [Modem](https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer). Modem collects customer feedback from support, chat, calls, and issue trackers, and helps software teams find, fix, and follow up on what customers report.
 
 <a href="https://modem.ai?utm_source=github&utm_medium=oss&utm_campaign=oss_hunk&utm_content=readme_footer">
   <picture>
