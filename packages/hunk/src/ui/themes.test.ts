@@ -461,6 +461,20 @@ describe("themes", () => {
     expect(custom.syntaxColors).toBe(resolveTheme("catppuccin-mocha", null).syntaxColors);
   });
 
+  test("leaves modified-line colors unset unless a custom theme defines them", () => {
+    const plain = resolveTheme("custom", null, createTestCustomThemes({ base: "nord" }));
+    expect(plain.modifiedBg).toBeUndefined();
+    expect(plain.modifiedContentBg).toBeUndefined();
+
+    const styled = resolveTheme(
+      "custom",
+      null,
+      createTestCustomThemes({ modifiedBg: "#25323e", modifiedContentBg: "#385570" }),
+    );
+    expect(styled.modifiedBg).toBe("#25323e");
+    expect(styled.modifiedContentBg).toBe("#385570");
+  });
+
   test("lists custom themes after the bundled themes in declaration order", () => {
     const customThemes = [
       { id: "custom", base: "nord" },

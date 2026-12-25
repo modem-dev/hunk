@@ -37,6 +37,21 @@ Quote scope selectors containing dots. Later equal-specificity declarations win,
 
 The old `[custom_theme.syntax]` role table is deprecated and temporarily translated. Prefer `syntax_scopes` for new themes.
 
+## Replaced lines in split view
+
+By default a replaced line is red on the left and green on the right, like any other removal and addition. Set `modifiedBg` and `modifiedContentBg` to give both sides one color, so that edits stand apart from lines that were only added or removed:
+
+```toml
+[themes.my-theme]
+base = "github-dark-default"
+modifiedBg = "#25323e"
+modifiedContentBg = "#385570"
+```
+
+`modifiedBg` colors the whole line and its line number, and `modifiedContentBg` colors the changed text within it. Either works alone, and a theme that omits them keeps the added and removed colors.
+
+Lines count as replaced when split view shows an old and a new line side by side. Extra lines in the same change keep their added or removed color, as do both lines when either one was moved. Unified view and the browser review do not use these colors.
+
 ## Name several themes
 
 `[custom_theme]` is the single theme named `custom`. To keep more than one of your own themes around, declare `[themes.<id>]` tables instead and select one by id:

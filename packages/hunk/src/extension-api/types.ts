@@ -645,9 +645,16 @@ export interface CustomThemeConfig {
   removedBg?: string;
   movedAddedBg?: string;
   movedRemovedBg?: string;
+  /** Both sides of a replaced line in split view. Omit to keep `addedBg` and `removedBg`. */
+  modifiedBg?: string;
   contextBg?: string;
   addedContentBg?: string;
   removedContentBg?: string;
+  /**
+   * Changed text within a replaced line in split view. Omit to keep `addedContentBg` and
+   * `removedContentBg`.
+   */
+  modifiedContentBg?: string;
   contextContentBg?: string;
   addedSignColor?: string;
   removedSignColor?: string;
