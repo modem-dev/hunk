@@ -7,6 +7,7 @@ import { createPtyHarness } from "../pty/harness";
 import {
   CORPUS_CASES,
   CORPUS_PATHS,
+  corpusGlyphs,
   createCorpusTestPatch,
   createCorpusTestRepo,
   type CorpusCase,
@@ -214,17 +215,32 @@ function checkReview(rows: GridCell[][], { wrapped = false } = {}): CorpusFindin
   });
 }
 
-/** Compare long lines after horizontal scrolling, when their tags have left the screen. */
+/** List the glyphs a pane must show, by column, once `offset` cells have scrolled out of it. */
+function scrolledGlyphs(text: string, offset: number, { start, end }: PaneLayout) {
+  let column = start - offset;
+  return corpusGlyphs(text).flatMap((glyph) => {
+    const position = column;
+    column += glyph.width;
+    // A wide glyph cut by either edge is not drawn.
+    const shown = position >= start && column <= end && glyph.text.trim() !== "";
+    return shown ? [`${position}:${glyph.text}`] : [];
+  });
+}
+
+/** Compare long lines with their exact declared slice, when their tags have left the screen. */
 function checkScrolled(
   rows: GridCell[][],
   layout: PaneLayout[],
   tagRows: Map<CorpusCase, number>,
+  offset: number,
 ): CorpusFinding[] {
   return [...tagRows].flatMap(([corpusCase, row]) =>
     (["before", "after"] as const).flatMap((side, pane) => {
       const { start, end, rails } = layout[pane]!;
       const actual = railColumns(rows[row]);
-      const visible = visibleText(between(rows[row], start, end));
+      const code = between(rows[row], start, end).filter(({ text }) => text.trim() !== "");
+      const drawn = code.map(({ column, text }) => `${column}:${text}`);
+      const expected = scrolledGlyphs(corpusCase[side], offset, layout[pane]!);
       const findings: CorpusFinding[] = [];
       if (actual.join() !== rails.join()) {
         findings.push({
@@ -234,12 +250,12 @@ function checkScrolled(
           detail: `${side}: rails at ${actual}, on ASCII rows at ${rails}`,
         });
       }
-      if (visible === "" || !corpusCase[side].includes(visible)) {
+      if (expected.length === 0 || drawn.join() !== expected.join()) {
         findings.push({
           caseId: corpusCase.id,
           severity: "failure",
           kind: "text",
-          detail: `${side}: ${JSON.stringify(visible)} is not a contiguous part of the line`,
+          detail: `${side}: drew ${JSON.stringify(visibleText(code))} at offset ${offset}, not the declared slice`,
         });
       }
       return findings;
@@ -337,7 +353,7 @@ describe.skipIf(process.platform !== "linux")("Hunk CJK conformance on a PTY gri
         );
         if (offset >= 20) {
           const scrolled = await settledGrid(session, () => true);
-          findings.push(...checkScrolled(scrolled, layout, tagRows));
+          findings.push(...checkScrolled(scrolled, layout, tagRows, offset));
         }
       }
       expectKnownFindings("split-80-scrolled", findings);

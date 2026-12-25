@@ -70,7 +70,9 @@ const hunkExecutable = process.env.HUNK_BENCHMARK_EXECUTABLE;
 const hunkLauncher = hunkExecutable
   ? []
   : ["run", join(repoRoot, "packages/hunk/src/main.tsx"), "--"];
-const GIT_DIFF = ["-c", "core.quotePath=false", "diff", "--color=always"];
+// The options match the fixture patch, so tools that call Git show the same changes as those that
+// read the patch.
+const GIT_DIFF = ["-c", "core.quotePath=false", "diff", "--color=always", "--find-copies-harder"];
 
 /** Tools under test. Git is the baseline: a failure there is a bug in the corpus or the checks. */
 const TOOLS: Tool[] = [
@@ -335,6 +337,12 @@ function printReport(report: ToolReport) {
 
 const options = parseArgs(process.argv.slice(2));
 mkdirSync(options.outDir, { recursive: true });
+// The new report covers only this run, so captures from an earlier one must not sit beside it.
+for (const { name } of TOOLS) {
+  for (const suffix of ["ansi", "screen.txt"]) {
+    rmSync(join(options.outDir, `${name}.${suffix}`), { force: true });
+  }
+}
 const corpus = createFixture(0);
 const bulk = createFixture(BULK_FILES);
 const reports: ToolReport[] = [];
