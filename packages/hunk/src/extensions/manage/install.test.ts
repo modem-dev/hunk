@@ -2,6 +2,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startBunChildrenFromProcessEnv } from "../../core/process/spawnEnvironment";
 import { discoverExtensions } from "../discovery";
 import { runExtensionManageCommand } from "./cli";
 import {
@@ -65,6 +66,28 @@ function createExtensionRepoFixture(name: string) {
   runFixtureGit(repo, ["add", "."]);
   runFixtureGit(repo, ["commit", "--quiet", "-m", "initial"]);
   return repo;
+}
+
+/** Run one action with the variables Git exports to a hook in a linked worktree of `repo`. */
+function withGitHookEnvironmentTest<T>(repo: string, run: () => T): T {
+  const variables = {
+    GIT_DIR: join(repo, ".git"),
+    GIT_INDEX_FILE: join(repo, ".git", "index"),
+  };
+  const previous = Object.keys(variables).map((name) => [name, process.env[name]] as const);
+  // `main.tsx` installs the same default, so children see changes to `process.env`.
+  const restoreSpawn = startBunChildrenFromProcessEnv();
+  Object.assign(process.env, variables);
+
+  try {
+    return run();
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    restoreSpawn();
+  }
 }
 
 /** Build one manage context against a fresh managed root. */
@@ -255,6 +278,33 @@ describe("hunk extension command runner", () => {
     expect(runner.out.join("")).toContain("runner-ext  v1.0.0");
   });
 
+  test("update without a name continues past an install whose source is gone", async () => {
+    const goneRepo = createExtensionRepoFixture("aaa-gone-ext");
+    const liveRepo = createExtensionRepoFixture("bbb-live-ext");
+    const runner = createRunnerIo();
+    for (const source of [goneRepo, liveRepo]) {
+      await runExtensionManageCommand(
+        { kind: "extension-manage", action: "install", source, yes: true },
+        runner.io,
+      );
+    }
+
+    rmSync(goneRepo, { recursive: true, force: true });
+    writeFileSync(join(liveRepo, "index.ts"), "export default () => void 0;\n");
+    runFixtureGit(liveRepo, ["commit", "--quiet", "-am", "change"]);
+    runner.out.length = 0;
+    runner.err.length = 0;
+
+    const exitCode = await runExtensionManageCommand(
+      { kind: "extension-manage", action: "update" },
+      runner.io,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(runner.out.join("")).toContain("Updated bbb-live-ext");
+    expect(runner.err.join("")).toContain("Could not update aaa-gone-ext.");
+  });
+
   test("install without --yes needs a confirmation and honors a refusal", async () => {
     const repo = createExtensionRepoFixture("prompted-ext");
     const noTerminal = createRunnerIo();
@@ -274,6 +324,53 @@ describe("hunk extension command runner", () => {
     expect(exitCode).toBe(1);
     expect(refused.out.join("")).toContain("full user permissions");
     expect(refused.out.join("")).toContain("Install cancelled.");
+  });
+});
+
+describe("installs started from a Git hook", () => {
+  /** Read the parts of the caller's repository that a stray Git command would change. */
+  function readRepositoryStateTest(repo: string) {
+    return {
+      head: runFixtureGit(repo, ["rev-parse", "HEAD"]).trim(),
+      branch: runFixtureGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+      index: runFixtureGit(repo, ["ls-files", "--stage"]),
+    };
+  }
+
+  test("records the extension's commit and leaves the hook's repository alone", () => {
+    const repo = createExtensionRepoFixture("hook-ext");
+    const userRepo = createExtensionRepoFixture("user-project");
+    writeFileSync(join(userRepo, "user.txt"), "user\n");
+    runFixtureGit(userRepo, ["add", "."]);
+    runFixtureGit(userRepo, ["commit", "--quiet", "-m", "user work"]);
+    const before = readRepositoryStateTest(userRepo);
+    const context = createTestContext();
+
+    const outcome = withGitHookEnvironmentTest(userRepo, () =>
+      installExtension(context, parseExtensionInstallSource(repo)),
+    );
+
+    expect(outcome.commit).toBe(runFixtureGit(repo, ["rev-parse", "HEAD"]).trim());
+    expect(readRepositoryStateTest(userRepo)).toEqual(before);
+  });
+
+  test("checks out a requested commit in the clone, not in the hook's repository", () => {
+    const repo = createExtensionRepoFixture("hook-sha-ext");
+    const firstCommit = runFixtureGit(repo, ["rev-parse", "HEAD"]).trim();
+    writeFileSync(join(repo, "second.txt"), "second\n");
+    runFixtureGit(repo, ["add", "."]);
+    runFixtureGit(repo, ["commit", "--quiet", "-m", "second"]);
+    const before = readRepositoryStateTest(repo);
+    const context = createTestContext();
+
+    // The hook runs in the extension's own checkout, so its repository has the requested commit.
+    const outcome = withGitHookEnvironmentTest(repo, () =>
+      installExtension(context, parseExtensionInstallSource(`${repo}@${firstCommit}`)),
+    );
+
+    expect(outcome.commit).toBe(firstCommit);
+    expect(existsSync(join(outcome.directory, "second.txt"))).toBe(false);
+    expect(readRepositoryStateTest(repo)).toEqual(before);
   });
 });
 

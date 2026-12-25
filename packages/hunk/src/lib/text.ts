@@ -243,6 +243,30 @@ export function measureTextWidth(text: string) {
   return measureSanitizedTextWidth(sanitizeTerminalLine(text));
 }
 
+/** Split one word wider than a row into rows, in a single pass over its clusters. */
+function splitLongWord(word: string, wordWidth: number, width: number) {
+  const chunks = wrapSanitizedTextByWidth(word, width);
+  if (chunks.reduce((total, chunk) => total + chunk.width, 0) === wordWidth) {
+    return chunks.map((chunk) => chunk.text);
+  }
+
+  // Width is narrower than one cluster; keep that remainder on one line (fitText clamps at render
+  // time) instead of dropping it.
+  const rows: string[] = [];
+  let offset = 0;
+  while (offset < wordWidth) {
+    const chunk = sliceTextByWidth(word, offset, width);
+    if (chunk.width <= 0) {
+      const rest = sliceTextByWidth(word, offset, Number.MAX_SAFE_INTEGER);
+      if (rest.text.length > 0) rows.push(rest.text);
+      break;
+    }
+    rows.push(chunk.text);
+    offset += chunk.width;
+  }
+  return rows;
+}
+
 /** Wrap plain prose to terminal-cell width, preferring word boundaries. */
 export function wrapText(text: string, width: number) {
   if (width <= 0) {
@@ -273,21 +297,7 @@ export function wrapText(text: string, width: number) {
 
     if (wordWidth > width) {
       pushCurrent();
-      let offset = 0;
-      while (offset < wordWidth) {
-        const chunk = sliceTextByWidth(word, offset, width);
-        if (chunk.width <= 0) {
-          // Width is narrower than one cluster; keep the remainder on one
-          // line (fitText clamps at render time) instead of dropping it.
-          const rest = sliceTextByWidth(word, offset, Number.MAX_SAFE_INTEGER);
-          if (rest.text.length > 0) {
-            lines.push(rest.text);
-          }
-          break;
-        }
-        lines.push(chunk.text);
-        offset += chunk.width;
-      }
+      lines.push(...splitLongWord(word, wordWidth, width));
       continue;
     }
 

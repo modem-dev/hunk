@@ -4,8 +4,16 @@ import { resolveExperimentalFeatures } from "../../core/run/experimental";
 import { isVcsReviewInput } from "../../core/vcs";
 import { summarizeHunk } from "../../core/changeset/hunkSummary";
 import { reviewHunkRanges } from "../../core/review/geometry";
+import { selectNormalizedSelection } from "../../core/review/selectors";
+import type { ReviewState } from "../../core/review/state";
+import { previewDocumentReplacement } from "../../core/review/store";
 import { reviewProcessCapability } from "../review/capability";
 import type { ReviewPublication } from "../review/publication";
+import {
+  buildSessionNoteSummaries,
+  buildSessionSnapshotState,
+  indexReviewFiles,
+} from "../review/reviewSessionProjections";
 import type { AppBootstrap } from "../../core/bootstrap";
 import {
   SESSION_BROKER_REGISTRATION_VERSION,
@@ -161,5 +169,42 @@ export function createInitialSessionSnapshot(
       // reports where the review has since moved so the mirror can order them.
       reviewPublication: { generation: publication.generation, stateRevision: 0 },
     },
+  };
+}
+
+/**
+ * Project the snapshot a soft reload publishes from the review state it keeps.
+ *
+ * The surface mounts the replacement a moment later, so the notes, selection, and note visibility
+ * are reconciled here exactly as its store will reconcile them. Agents reading the session in
+ * between then see the review they left rather than an empty one.
+ */
+export function createReloadedSessionSnapshot(
+  bootstrap: AppBootstrap,
+  publication: ReviewPublication,
+  retained: ReviewState,
+): HunkSessionSnapshot {
+  const files = bootstrap.changeset.files;
+  const state = previewDocumentReplacement(retained, publication.document);
+  const fileIndex = indexReviewFiles(publication.document, files);
+  const selection = selectNormalizedSelection(state);
+  const selectedFile = selection.fileKey ? fileIndex.fileByKey.get(selection.fileKey) : undefined;
+  const { liveComments, reviewNotes } = buildSessionNoteSummaries(files, fileIndex, state);
+
+  return {
+    updatedAt: new Date().toISOString(),
+    state: buildSessionSnapshotState({
+      selectedFile,
+      selectedHunk: selectedFile?.metadata.hunks[selection.hunkIndex],
+      selectedHunkIndex: selection.hunkIndex,
+      showAgentNotes: state.showAgentNotes,
+      liveCommentCount: liveComments.length,
+      liveComments,
+      reviewNoteCount: reviewNotes.length,
+      reviewNotes,
+      publicationGeneration: publication.generation,
+      // The mounted store's own snapshots follow in this generation and must order after this one.
+      stateRevision: 0,
+    }),
   };
 }

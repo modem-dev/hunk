@@ -4,7 +4,8 @@ import {
 } from "../broker/brokerConfig";
 import { HUNK_SESSION_CAPABILITIES_PATH, type SessionDaemonCapabilities } from "../protocol";
 import { parseSessionDaemonCapabilities } from "../protocolSchemas";
-import { HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS, requestSessionDaemonHttp } from "./daemonHttp";
+import { HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS } from "../actionTimeouts";
+import { requestSessionDaemonHttp } from "./daemonHttp";
 
 export {
   HUNK_DAEMON_UPGRADE_WAIT_MESSAGE,

@@ -19,11 +19,17 @@ import {
   DEFAULT_SESSION_BROKER_LIMITS,
   MAX_REGISTRATION_FILES,
   measureRetainedSessionBytes,
+  measureSessionJsonBytes,
   utf8ByteLength,
   type SessionClientMessage,
 } from "@hunk/session-broker-core";
 import { MAX_HUNK_REVIEW_CATALOG_RESOURCES } from "../reviewProtocol";
 import type { HunkSessionRegistration, HunkSessionSnapshot } from "../types";
+
+/** Bytes the message type adds to a register message beside its registration and snapshot. */
+const REGISTER_TYPE_BYTES = utf8ByteLength(
+  `"type":${JSON.stringify("register" satisfies SessionClientMessage["type"])},`,
+);
 
 /** The per-session bounds a daemon admits a registration under. */
 export interface SessionRegistrationLimits {
@@ -75,11 +81,11 @@ export function assessSessionRegistration(
   limits: SessionRegistrationLimits = HUNK_SESSION_REGISTRATION_LIMITS,
 ): SessionRegistrationAdmission {
   const fileCount = registration.info.files.length;
-  const message: SessionClientMessage = { type: "register", registration, snapshot };
   const overshoot = Math.max(
     fileCount / limits.maxFiles,
     (registration.info.reviewCatalog?.resources.length ?? 0) / limits.maxCatalogResources,
-    utf8ByteLength(JSON.stringify(message)) / limits.maxMessageBytes,
+    (REGISTER_TYPE_BYTES + measureSessionJsonBytes(registration, snapshot)) /
+      limits.maxMessageBytes,
     measureRetainedSessionBytes(registration, snapshot) / limits.maxRetainedBytes,
   );
   if (overshoot <= 1) return { ok: true };

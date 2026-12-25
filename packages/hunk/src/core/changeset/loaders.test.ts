@@ -244,6 +244,38 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
+  test("keeps the rest of a review when one untracked file cannot be read", async () => {
+    const dir = createTempDir("hunk-unreadable-untracked-");
+    writeFileSync(join(dir, "note.txt"), "hello\n");
+
+    // A path deleted after the listing fails the same read as one another user owns.
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({
+            repoRoot: dir,
+            sourceLabel: dir,
+            title: "demo working copy",
+            patchText: "",
+            untrackedPaths: ["gone.txt", "note.txt"],
+          }),
+        },
+      },
+    };
+
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.changeset.files.map((file) => file.path)).toEqual(["gone.txt", "note.txt"]);
+    expect(bootstrap.changeset.files[0]?.metadata.hunks).toHaveLength(0);
+    expect(bootstrap.changeset.files[1]?.patch).toContain("+hello");
+  });
+
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
     const dir = createTempDir("hunk-adapter-review-info-");
     const adapter: VcsAdapter = {
@@ -296,10 +328,10 @@ describe("loadAppBootstrap", () => {
       const file =
         typeof path === "number" ? originalBunFile(path, options) : originalBunFile(path, options);
       if (String(path) === right) {
-        file.text = async () => {
+        file.arrayBuffer = async () => {
           // Change the byte size as well as content: filesystems can retain an identical mtime here.
           writeFileSync(right, "export const value = 300;\n");
-          return "export const value = 300;\n";
+          return new TextEncoder().encode("export const value = 300;\n").buffer;
         };
       }
       return file;
@@ -361,6 +393,41 @@ describe("loadAppBootstrap", () => {
 
     expect(bootstrap.changeset.files).toHaveLength(1);
     expect(bootstrap.reloadContext.initialWatchSignature).toBeUndefined();
+  });
+
+  test("shows file-pair changes that UTF-8 decoding would hide", async () => {
+    const dir = createTempDir("hunk-diff-encoding-");
+    const mark = [0xef, 0xbb, 0xbf];
+    const ascii = [...Buffer.from("same\n")];
+    const compare = async (left: number[], right: number[]) => {
+      writeFileSync(join(dir, "left.txt"), Uint8Array.from(left));
+      writeFileSync(join(dir, "right.txt"), Uint8Array.from(right));
+      const { changeset } = await loadAppBootstrap(
+        { kind: "diff", left: "left.txt", right: "right.txt", options: {} },
+        { cwd: dir },
+      );
+      return changeset.files[0]!;
+    };
+
+    // Latin-1 é and è are different bytes that are both invalid UTF-8.
+    const latin1 = await compare([...ascii, 0xe9, 0x0a], [...ascii, 0xe8, 0x0a]);
+    expect(latin1.stats).toEqual({ additions: 1, deletions: 1 });
+    expect(latin1.metadata.additionLines).toEqual(["same\n", "\ufffd\n"]);
+
+    const addedMark = await compare(ascii, [...mark, ...ascii]);
+    expect(addedMark.stats).toEqual({ additions: 1, deletions: 1 });
+
+    const sharedMark = await compare([...mark, ...ascii], [...mark, ...ascii, 0x78, 0x0a]);
+    expect(sharedMark.stats).toEqual({ additions: 1, deletions: 0 });
+    expect(sharedMark.metadata.additionLines).toEqual(["same\n", "x\n"]);
+
+    // A shared mark stays out of the byte comparison too, so inserting a first line is one change.
+    const invalid = [0xe9, 0x0a];
+    const insertedFirst = await compare(
+      [...mark, ...ascii, ...invalid],
+      [...mark, 0x78, 0x0a, ...ascii, ...invalid],
+    );
+    expect(insertedFirst.stats).toEqual({ additions: 1, deletions: 0 });
   });
 
   test("loads file-pair diffs and agent context", async () => {
@@ -1024,6 +1091,42 @@ describe("loadAppBootstrap", () => {
     ]);
   });
 
+  test("shows submodule updates when diff.submodule is log", async () => {
+    const submodule = createTempRepo("hunk-git-submodule-source-");
+    writeFileSync(join(submodule, "inner.txt"), "one\n");
+    git(submodule, "add", "inner.txt");
+    git(submodule, "commit", "-m", "initial");
+
+    const dir = createTempRepo("hunk-git-submodule-log-");
+    git(dir, "-c", "protocol.file.allow=always", "submodule", "add", submodule, "vendor");
+    git(dir, "commit", "-m", "add submodule");
+    git(dir, "config", "--local", "diff.submodule", "log");
+
+    const vendor = join(dir, "vendor");
+    writeFileSync(join(vendor, "inner.txt"), "two\n");
+    git(
+      vendor,
+      "-c",
+      "user.name=Test User",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-am",
+      "bump",
+    );
+
+    const options = { mode: "auto" } as const;
+    const workingTree = await loadFromRepo(dir, { kind: "vcs", staged: false, options });
+    git(dir, "commit", "-am", "bump submodule");
+    const commit = await loadFromRepo(dir, { kind: "show", options });
+
+    for (const { changeset } of [workingTree, commit]) {
+      expect(changeset.files.map((file) => [file.path, file.stats])).toEqual([
+        ["vendor", { additions: 1, deletions: 1 }],
+      ]);
+    }
+  });
+
   test("tags moved lines from git diff.colorMoved output", async () => {
     const dir = createTempRepo("hunk-git-color-moved-");
 
@@ -1078,6 +1181,136 @@ describe("loadAppBootstrap", () => {
 
     expect(movedAdditions).toContain("middle unchanged one has many chars\n");
     expect(movedDeletions).toContain("middle unchanged one has many chars\n");
+  });
+
+  test("keeps moved lines on their file when earlier files have merge conflicts", async () => {
+    const dir = createTempRepo("hunk-git-color-moved-conflict-");
+    const block = [
+      "relocated block first line has many chars",
+      "relocated block second line has many chars",
+      "relocated block third line has many chars",
+    ];
+    const rest = [
+      "unchanged first line has many chars",
+      "unchanged second line has many chars",
+      "unchanged third line has many chars",
+      "unchanged fourth line has many chars",
+    ];
+    const conflicted = ["conflicted-one.txt", "conflicted-two.txt"];
+
+    for (const path of conflicted) writeFileSync(join(dir, path), "base\n");
+    writeFileSync(join(dir, "moved.txt"), [...block, ...rest, ""].join("\n"));
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "config", "--local", "diff.colorMoved", "zebra");
+
+    git(dir, "checkout", "-b", "side");
+    for (const path of conflicted) writeFileSync(join(dir, path), "side\n");
+    git(dir, "commit", "-am", "side");
+    git(dir, "checkout", "-");
+    for (const path of conflicted) writeFileSync(join(dir, path), "ours\n");
+    git(dir, "commit", "-am", "ours");
+    // The merge stops at the conflict, so Git exits with an error.
+    expect(() => git(dir, "merge", "side")).toThrow();
+
+    writeFileSync(join(dir, "moved.txt"), [...rest, ...block, ""].join("\n"));
+
+    const bootstrap = await loadFromRepo(dir, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+    const movedLines = bootstrap.changeset.files.map((file) => ({
+      path: file.path,
+      additions: file.metadata.additionLines.filter(
+        (_line, index) => file.lineMoveKinds?.additionLines[index] === "moved",
+      ),
+    }));
+
+    expect(movedLines).toEqual([
+      { path: "conflicted-one.txt", additions: [] },
+      { path: "conflicted-two.txt", additions: [] },
+      { path: "moved.txt", additions: block.map((line) => `${line}\n`) },
+    ]);
+  });
+
+  test("keeps every file and its source from a subdirectory when diff.relative is set", async () => {
+    const dir = createTempRepo("hunk-git-relative-");
+    git(dir, "config", "--local", "diff.relative", "true");
+    const nested = join(dir, "nested");
+    const before = "one\n\nthree\n";
+    const after = "one\n\nchanged\n";
+
+    mkdirSync(nested);
+    writeFileSync(join(dir, "root.ts"), before);
+    writeFileSync(join(nested, "inner.ts"), before);
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "root.ts"), after);
+    writeFileSync(join(nested, "inner.ts"), after);
+    git(dir, "add", ".");
+
+    const bootstrap = await loadFromRepo(nested, {
+      kind: "vcs",
+      staged: true,
+      options: { mode: "auto" },
+    });
+
+    const files = bootstrap.changeset.files;
+    expect(files.map((file) => file.path)).toEqual(["nested/inner.ts", "root.ts"]);
+    for (const file of files) {
+      expect(file.stats).toEqual({ additions: 1, deletions: 1 });
+    }
+    expect(await files[0]?.sourceFetcher?.getFullText("old")).toBe(before);
+    expect(await files[0]?.sourceFetcher?.getFullText("new")).toBe(after);
+  });
+
+  test("skips a too-large file once when reviewing from a subdirectory", async () => {
+    const dir = createTempRepo("hunk-git-large-subdirectory-");
+    const nested = join(dir, "nested");
+    mkdirSync(nested);
+    writeFileSync(join(dir, "large[1].txt"), "before\n");
+    writeFileSync(join(nested, "small.txt"), "before\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "large[1].txt"), "line\n".repeat(60_000));
+    writeFileSync(join(nested, "small.txt"), "after\n");
+
+    const bootstrap = await loadFromRepo(nested, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+
+    expect(
+      bootstrap.changeset.files.map((file) => [file.path, Boolean(file.isTooLarge)]).sort(),
+    ).toEqual([
+      ["large[1].txt", true],
+      ["nested/small.txt", false],
+    ]);
+  });
+
+  test("does not read user-colored additions and deletions as moved lines", async () => {
+    const dir = createTempRepo("hunk-git-line-colors-");
+
+    writeFileSync(join(dir, "example.ts"), "export const value = 1;\n");
+    git(dir, "add", "example.ts");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "config", "--local", "diff.colorMoved", "zebra");
+    git(dir, "config", "--local", "color.diff.new", "cyan");
+    git(dir, "config", "--local", "color.diff.old", "magenta");
+    writeFileSync(join(dir, "example.ts"), "export const changed = true;\n");
+
+    const bootstrap = await loadFromRepo(dir, {
+      kind: "vcs",
+      staged: false,
+      options: { mode: "auto" },
+    });
+
+    const file = bootstrap.changeset.files[0];
+    expect(file?.stats).toEqual({ additions: 1, deletions: 1 });
+    expect(file?.lineMoveKinds?.additionLines.some(Boolean) ?? false).toBe(false);
+    expect(file?.lineMoveKinds?.deletionLines.some(Boolean) ?? false).toBe(false);
   });
 
   test("reports a friendly error when git review runs outside a repository", async () => {
@@ -1268,6 +1501,41 @@ describe("loadAppBootstrap", () => {
 
     expect(bootstrap.changeset.files.map((file) => file.path)).toEqual(["beta.ts"]);
   });
+
+  jjTest(
+    "loads an edited jj rename with its previous path and source",
+    async () => {
+      const home = createTempDir("hunk-jj-home-");
+
+      await runWithHome(home, async () => {
+        const dir = createTempJjRepo("hunk-jj-rename-");
+        const before = Array.from({ length: 20 }, (_, index) => `line ${index}\n`).join("");
+        const after = before.replace("line 10\n", "changed\n");
+
+        writeFileSync(join(dir, "old.ts"), before);
+        jj(dir, "commit", "-m", "initial");
+        rmSync(join(dir, "old.ts"));
+        writeFileSync(join(dir, "new.ts"), after);
+
+        const bootstrap = await loadFromRepo(dir, {
+          kind: "vcs",
+          staged: false,
+          options: { mode: "auto", vcs: "jj" },
+        });
+
+        const file = bootstrap.changeset.files[0];
+        expect(bootstrap.changeset.files).toHaveLength(1);
+        expect(file).toMatchObject({
+          path: "new.ts",
+          previousPath: "old.ts",
+          metadata: { type: "rename-changed" },
+        });
+        expect(await file?.sourceFetcher?.getFullText("old")).toBe(before);
+        expect(await file?.sourceFetcher?.getFullText("new")).toBe(after);
+      });
+    },
+    JjLoaderIntegrationTestTimeoutMs,
+  );
 
   jjTest(
     "loads jj diff output for a configured revset",
@@ -2046,7 +2314,7 @@ describe("loadAppBootstrap source fetcher attachment", () => {
     expect(syncCalls).toEqual([]);
     expect(asyncCalls.some((call) => call.includes("rev-parse"))).toBe(true);
     expect(asyncCalls.some((call) => call.includes("diff"))).toBe(true);
-    expect(asyncCalls).toContainEqual([gitExecutable, "show", ":value.txt"]);
+    expect(asyncCalls).toContainEqual([gitExecutable, "cat-file", "blob", ":value.txt"]);
   });
 
   test("unstaged working-tree diffs read old source from the index when it differs from HEAD", async () => {

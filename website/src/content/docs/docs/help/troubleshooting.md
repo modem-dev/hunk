@@ -32,6 +32,16 @@ If every `hunk session` command fails with `daemon-build-mismatch` after an upgr
 
 If `hunk pager` or `hunk patch -` fails with this error even though you didn't pass `--watch`, your config has a top-level `watch = true`. Move it into a command table such as `[vcs]`; see [Watch mode](/docs/workflows/watch-mode/#turn-it-on-by-default).
 
+## The terminal UI library cannot be loaded
+
+The standalone binary unpacks its terminal UI library into the temporary directory before opening its interface. If that directory is missing, not writable, full, or mounted `noexec`, Hunk names it and exits. Set `BUN_TMPDIR` to a directory that works. For example, in a container with a read-only root filesystem:
+
+```bash
+docker run --read-only --tmpfs /var/tmp/hunk:rw,exec,mode=1777 -e BUN_TMPDIR=/var/tmp/hunk ...
+```
+
+Docker mounts `--tmpfs` as `noexec` unless you pass `exec`.
+
 ## Theme detection looks wrong
 
 Some terminals do not answer color queries. The opt-in `terminal` theme then falls back to a standard xterm-style palette and `theme = "auto"` falls back to `github-dark-default`; choose a theme explicitly if needed. If you turned on `transparent_background`, turn it off (`--no-transparent-bg`) when terminal compositing makes contrast unpredictable.
