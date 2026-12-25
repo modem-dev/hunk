@@ -3052,6 +3052,85 @@ describe("UI components", () => {
     }
   });
 
+  test("DiffPane never draws a blank review when two quick resizes rewrap above an open draft", async () => {
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
+    const file = createTestDiffFile(
+      "wrapped-file",
+      "wrapped-file.ts",
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let resize!: (width: number) => void;
+
+    function TwiceNarrowedDiffPane() {
+      const [width, setWidth] = useState(80);
+      resize = setWidth;
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: 20 })}
+          diffContentWidth={width - 2}
+          layout="unified"
+          draftNote={{
+            body: "a draft",
+            fileId: file.id,
+            filePath: file.path,
+            hunkIndex: 0,
+            id: "draft-1",
+            kind: "create",
+            line: 5,
+            newRange: [5, 5],
+            side: "new",
+          }}
+          scrollRef={scrollRef}
+          width={width}
+          wrapLines
+        />
+      );
+    }
+
+    const setup = await testRender(<TwiceNarrowedDiffPane />, { width: 120, height: 20 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const blankRows: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+
+    try {
+      await drawFrames(8);
+      await act(async () => scrollRef.current!.scrollTo(60));
+      await drawFrames(8);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        blankRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .slice(0, 20)
+            .filter((line) => line.trim() === "").length,
+        ),
+      );
+      // The second resize has to land while the first is still settling, so keep that timer from
+      // firing in between on a busy machine.
+      globalThis.setTimeout = ((callback: () => void, delay = 0) =>
+        realSetTimeout(callback, delay >= 100 ? 60_000 : delay)) as typeof setTimeout;
+      await act(async () => resize(120));
+      globalThis.setTimeout = realSetTimeout;
+      await act(async () => resize(60));
+      await drawFrames(10);
+      expect(Math.max(...blankRows)).toBeLessThanOrEqual(2);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
     const createFile = (id: string) =>
       createTestDiffFile(
