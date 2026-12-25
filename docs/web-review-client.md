@@ -511,6 +511,10 @@ every file the stream shows, under the shared filter and "Hide viewed".
   are `core/review/search.ts`, which the terminal's bundled content search also uses;
   `test/review-conformance/searchFixtures.ts` holds both to the same matches. It searches hunk
   lines, not the unchanged lines inside gaps.
+- **Bounded marks.** The count and stepping cover every match, but a file paints at most 2,000
+  marks and a line at most 100, the terminal's own limits, kept around the current match. Each
+  mark is measured and drawn on its own, so a one-letter query over a long file would otherwise
+  hold the page for seconds.
 - **Page-local.** The query is never sent, and find works after the session ends. A jump moves
   the selection, which the focus report sends as for any other jump.
 - **Long reviews.** The search waits for a 120 ms pause, then counts files in 8 ms slices from the

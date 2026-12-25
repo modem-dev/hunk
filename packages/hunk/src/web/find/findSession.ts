@@ -23,10 +23,15 @@ import {
   reviewSearchLineOrderKey,
   stepToReviewSearchTarget,
   type ReviewSearchDirection,
+  type ReviewSearchMark,
   type ReviewSearchRange,
   type ReviewSearchTarget,
 } from "../../core/review/search";
 import type { ReviewFile, ReviewSide } from "../../core/review/types";
+import {
+  MAX_LINE_HIGHLIGHTS_PER_FILE,
+  MAX_LINE_HIGHLIGHTS_PER_LINE,
+} from "../../core/highlights/validate";
 import type { ReviewAgentHighlight } from "../../session/reviewSharedState";
 
 /** One place in the stream, in order; `file` is absent while it loads. */
@@ -73,6 +78,33 @@ function sameOccurrence(left: ReviewSearchTarget, right: ReviewSearchTarget) {
     left.line.offset === right.line.offset &&
     left.line.matchRange[0] === right.line.matchRange[0] &&
     left.line.text === right.line.text
+  );
+}
+
+/** Keep at most `limit` marks, the ones around the current match, or the first ones without it. */
+function marksAround(marks: readonly ReviewSearchMark[], limit: number) {
+  if (marks.length <= limit) return marks;
+  const current = marks.findIndex((mark) => mark.tone === "current");
+  const start = Math.max(0, Math.min(current - (limit >> 1), marks.length - limit));
+  return marks.slice(start, start + limit);
+}
+
+/**
+ * Bound one file's marks before they are painted. Each mark is measured and drawn on its own, so
+ * a one-letter query over a long file or a minified line would hold the page for many seconds.
+ * The count and stepping still cover every match.
+ */
+function boundMarks(marks: readonly ReviewSearchMark[]) {
+  const byLine = new Map<string, ReviewSearchMark[]>();
+  for (const mark of marks) {
+    const key = `${mark.side}:${mark.line}`;
+    const line = byLine.get(key);
+    if (line) line.push(mark);
+    else byLine.set(key, [mark]);
+  }
+  return marksAround(
+    [...byLine.values()].flatMap((line) => marksAround(line, MAX_LINE_HIGHLIGHTS_PER_LINE)),
+    MAX_LINE_HIGHLIGHTS_PER_FILE,
   );
 }
 
@@ -210,7 +242,7 @@ export class FindSession {
       return cached.marks.length > 0 ? cached.marks : undefined;
     }
 
-    const marks = collectReviewSearchMarks(
+    const found = collectReviewSearchMarks(
       this.searchFile(file),
       this.locate,
       current
@@ -221,7 +253,14 @@ export class FindSession {
             matchStart: current.line.matchRange[0],
           }
         : null,
-    ).map(({ side, line, range, tone }) => ({ side, line, start: range[0], end: range[1], tone }));
+    );
+    const marks = boundMarks(found).map(({ side, line, range, tone }) => ({
+      side,
+      line,
+      start: range[0],
+      end: range[1],
+      tone,
+    }));
     this.marks.set(file, { current, marks });
     return marks.length > 0 ? marks : undefined;
   }

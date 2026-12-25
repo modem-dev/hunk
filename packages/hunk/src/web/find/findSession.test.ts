@@ -178,6 +178,24 @@ describe("FindSession", () => {
     ]);
   });
 
+  test("bounds the marks painted around the current match, but counts them all", () => {
+    const wide = createTestFindFile("wide.ts", ["one"], ["e".repeat(5_000)]);
+    const long = createTestFindFile("long.ts", ["one"], Array<string>(5_000).fill("e"));
+    for (const [file, limit] of [
+      [wide, 100],
+      [long, 2_000],
+    ] as const) {
+      const session = createTestSession(entries(file), "e", file.key);
+      session.settle();
+      session.step("backward", undefined);
+      session.settle();
+      expect(session.status().total).toBeGreaterThanOrEqual(5_000);
+      const marks = session.marksFor(file.key)!;
+      expect(marks.length).toBeLessThanOrEqual(limit + 1);
+      expect(marks.filter((mark) => mark.tone === "current")).toHaveLength(1);
+    }
+  });
+
   test("ignores a file that draws no hunks", () => {
     const tooLarge: ReviewFile = { ...alpha, hunks: [] };
     const session = createTestSession(entries(tooLarge), "foo", tooLarge.key);
