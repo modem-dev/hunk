@@ -6,7 +6,8 @@
  * context gap staying visible once the gap is collapsed, and again after a tab reload; and
  * Discard refusing to remove a draft whose save is in flight.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   startTestWebReview,
   watchTestPageProblems,

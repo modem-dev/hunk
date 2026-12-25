@@ -84,6 +84,21 @@ describe("sanitizeTerminalText", () => {
     expect(output).toBe("safe0\x1b[31mred\x1b[m");
   });
 
+  test.each(["\x1b]", "\x1bP\x07", "\x9d"])(
+    "drops many unterminated %j openers in linear time",
+    (opener) => {
+      // Searching the rest of the text for each opener's terminator would take many seconds here.
+      const startedAt = performance.now();
+      const output = sanitizeTerminalText(`before${opener.repeat(130_000)}after`);
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(output.startsWith("before")).toBe(true);
+      expect(output.endsWith("after")).toBe(true);
+      expect(output).not.toMatch(/[\x07\x1b\x9d]/);
+      expect(elapsedMs).toBeLessThan(2_000);
+    },
+  );
+
   test("restores dense ANSI styling in linear time", () => {
     // `hunk pager` receives whole `git log --graph --color=always` streams from hosts like
     // LazyGit: a few megabytes carrying ~170k SGR sequences. Restoring styles one at a time

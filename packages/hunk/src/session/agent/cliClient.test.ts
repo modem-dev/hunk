@@ -15,6 +15,7 @@ import {
   HUNK_SESSION_API_VERSION,
   HUNK_SESSION_DAEMON_VERSION,
 } from "../protocol";
+import type { SessionReviewNoteSummary } from "../types";
 import {
   createHttpHunkSessionCliClient,
   formatClearCommentsOutput,
@@ -26,6 +27,7 @@ import {
   formatHighlightOutput,
   formatListOutput,
   formatNavigationOutput,
+  formatNoteListOutput,
   formatReloadOutput,
   formatRemoveCommentOutput,
   formatReviewOutput,
@@ -617,6 +619,28 @@ describe("Hunk session CLI formatters", () => {
     );
   });
 
+  test("review and note formatters remove terminal controls from ids and hunk headers", () => {
+    // Sidecar files choose note ids, and the reviewed patch supplies the text after a hunk range.
+    const note = {
+      noteId: "note\u001b]0;title\u0007-1",
+      source: "ai",
+      filePath: "src/app.ts",
+      body: "Check this",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      editable: false,
+    } satisfies SessionReviewNoteSummary;
+    const file = createTestSessionReviewFile({
+      hunks: [createTestSessionReviewHunk({ index: 0, header: "@@ -1 +1 @@ \u001b[31mrun()" })],
+    });
+
+    const review = formatReviewOutput(
+      createTestSessionReview({ files: [file], reviewNotes: [note] }),
+    );
+    expect(review).toContain("  - note-1 [ai] src/app.ts: Check this\n");
+    expect(review).toContain("      hunk 1: @@ -1 +1 @@ run()\n");
+    expect(formatNoteListOutput(selector, [note])).toStartWith("note-1  src/app.ts [ai]\n");
+  });
+
   test("command result formatters describe comment and navigation side effects", () => {
     expect(
       formatNavigationOutput(selector, {
@@ -702,6 +726,13 @@ describe("Hunk session CLI formatters", () => {
     ).toBe(
       "comment-3  src/app.ts:20 (new)\n  hunk: 2\n  summary: Check this branch\n  author: pi\n",
     );
+
+    // Comment text comes from other agents, so its terminal controls must not reach the terminal.
+    expect(
+      formatCommentListOutput(selector, [
+        createTestSessionLiveComment({ summary: "S\u001b[31mred\u001b]0;title\u0007" }),
+      ]),
+    ).toContain("  summary: Sred\n");
 
     expect(
       formatRemoveCommentOutput(selector, {

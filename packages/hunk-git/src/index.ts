@@ -15,6 +15,7 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitReviewRootAsync,
   resolveGitSubmoduleLogAsync,
   runGitTextAsync,
   type GitBackedInput,
@@ -377,8 +378,8 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const [repoRoot, colorMoved, submoduleLog] = await settleGitQueries([
-            resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal }),
+          const [{ repoRoot, hasWorktree }, colorMoved, submoduleLog] = await settleGitQueries([
+            resolveGitReviewRootAsync(input, { cwd, gitExecutable, signal }),
             resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
             resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
           ]);
@@ -412,7 +413,7 @@ export function createGitVcsAdapter({
                 patchInput,
                 colorMoved,
                 submoduleLog,
-                repoRoot,
+                worktreeRoot: hasWorktree ? repoRoot : undefined,
                 cwd,
                 gitExecutable,
                 signal,
