@@ -60,7 +60,12 @@ packages/hunk/src/web/
   notes/NoteComposerView.tsx   one composer form in the diff flow
   session/capability.ts        moves the capability from the address into tab storage
   session/sessionEnded.ts      tells controls the session ended; they disable, reading stays
-  stream/highlightGeometry.ts  agent attention marks measured over drawn characters
+  stream/highlightGeometry.ts  agent marks and find matches measured over drawn characters
+  find/findSession.ts          one search: counts per file, the current match, marks (pure)
+  find/findController.ts       when typing searches, files are counted, and the page moves
+  find/findGeometry.ts         what is on screen, and scrolling long lines sideways to a match
+  find/FindBar.tsx             the find bar: field, count, previous, next, close
+  find/useFindInDiff.tsx       wires find to the stream, the command, the marks, and focus
   mirror/fileIndex.ts          per-file index entries and the pluggable index source
   mirror/fileLoadOrder.ts      which file a free read takes: jump target, viewport, the rest
   store/clientReviewStore.ts   the page's local core/review store and gap source loads
@@ -459,16 +464,17 @@ imports; a page fetches only the languages and themes it shows. The largest sing
 
 - **Page-only commands.** `core/run/webLocalCommandCatalog.ts` declares what only a page can
   do under `hunk.web.*` ids: the palette (`Ctrl+K`, `⌘K` on macOS), go to file (`Ctrl+P` /
-  `⌘P`), copy review link, copy link to this hunk or note, use session theme, and files as a
-  tree or a list. The rule: a command with a terminal meaning goes in the shared catalog and is
+  `⌘P`), find in the diff (`Ctrl+F` / `⌘F`), copy review link, copy link to this hunk or note,
+  use session theme, and files as a tree or a list. The rule: a command with a terminal meaning goes in the shared catalog and is
   classified in `webCommandTable.ts`; only a command with none is declared there. These ids
   never reach the catalog or a review action. The declaration lives in `core/run` because the
   host reads it: `app/review/sharedState.ts` folds the user's `[keybindings]` over the
   remappable ones beside the catalog and publishes them in the review's keymap, and the
-  terminal surfaces read the names to accept an entry for one without binding it. The two
-  dialog chords are the only modified chords the page claims from the browser (`Ctrl+P` would
-  print); they are matched in `commands/webLocalCommands.ts`, never enter the keymap, and are
-  not remappable.
+  terminal surfaces read the names to accept an entry for one without binding it. These
+  three are the only modified chords the page claims from the browser (`Ctrl+P` would print);
+  they are matched in `commands/webLocalCommands.ts`, never enter the keymap, and are not
+  remappable. Find gives its chord back when pressed in its own field, over a modal dialog, or
+  before a review is shown.
 - **Palette.** Lists exactly the implemented catalog commands (host-only and terminal-only ones
   never are) and the page's own, each with its title, category, and the chord the page binds
   (`paletteEntries.ts`). Fuzzy subsequence matching; recently run commands lead (ids kept in
@@ -477,7 +483,7 @@ imports; a page fetches only the languages and themes it shows. The largest sing
 - **Help** (`?`). The sections and wording are `core/run/helpSections.ts`, shared with the
   terminal's help dialog (`ui/lib/helpContent.ts` now reads them from there). A row shows only
   commands the page implements and binds, with the page's chords; terminal-only rows (F10)
-  are dropped, and a Browser section lists the dialog chords and the composer's save chord.
+  are dropped, and a Browser section lists the page's own chords and the composer's save chord.
 - **Go to file.** Fuzzy over the files the shared filter leaves visible, with the sidebar's
   change letter and stats (`core/review/fileLabels.ts`).
 - **Deep links (audit G3).** The fragment carries `at=<address>` in the shared grammar,
@@ -494,6 +500,35 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   on the session navigates within the page; `watchReviewCapability` moves its key into tab
   storage and out of the address on `hashchange` and `popstate`, and history writes never carry
   it.
+
+## Find in the diff
+
+The page mounts only the files near the viewport, so the browser's own find misses the rest.
+`hunk.web.findInDiff` opens a bar, in the summary strip's row so no code moves, that searches
+every file the stream shows, under the shared filter and "Hide viewed".
+
+- **Shared search.** Matching, smart case, visiting order, and counting an unchanged line once
+  are `core/review/search.ts`, which the terminal's bundled content search also uses;
+  `test/review-conformance/searchFixtures.ts` holds both to the same matches. It searches hunk
+  lines, not the unchanged lines inside gaps.
+- **Bounded marks.** The count and stepping cover every match, but a file paints at most 2,000
+  marks and a line at most 100, kept around the current match. Each mark is measured and drawn on
+  its own, so a one-letter query over a long file would otherwise hold the page for seconds.
+- **Page-local.** The query is never sent, and find works after the session ends. A jump moves
+  the selection, which the focus report sends as for any other jump.
+- **Long reviews.** The search waits for a 120 ms pause, then counts files in 8 ms slices from the
+  file on screen, and moves before the total is known. Only counts are kept; matches are built for
+  the file stepped into, and marks for files near the viewport. Files are counted as they land,
+  and a reload finds the current match again.
+- **Moving.** A match on screen is only selected. Any other uses the reveal point and a local
+  `selection/select`, which also opens a collapsed file and returns rendered Markdown to its diff.
+  Unwrapped code then scrolls sideways to the match.
+- **Scroll anchoring** is off for up to 3 s around a jump. Quick steps between far files mount and
+  drop many at once; Chrome's anchoring then moved the viewport thousands of pixels, which the
+  stream took for the reader scrolling. The stream's reveal hold keeps the line in place instead.
+- **Marks** share `highlightGeometry.ts` with agent marks. It indexes the drawn lines once per
+  measurement and reuses one `Range`: the browser updates every live range on each DOM change,
+  and one per mark made replacing 6,000 marks take seconds.
 
 ## Side panel and review tools
 
@@ -722,6 +757,9 @@ the shared-state snapshot lists only marks that still match each file's `content
   `test/web/review-languages.e2e.ts` highlights `.mts` and `.cts` files.
   `test/web/review-palette.e2e.ts` covers the palette (recent first, focus restored, axe),
   help, go to file with the filter, deep links on load, back and forward, and copied links.
+  `test/web/review-find.e2e.ts` covers find: unmounted files, count and wrap, focus return, the
+  chord left to the browser, the filter, collapsed and rendered files, a reload, an ended
+  session, long lines, axe, and phone width.
   `test/web/review-interactive.e2e.ts` writes through the page: the note lifecycle confirmed by
   `hunk session comment list`, a gutter-drag range and a note inside an expanded gap, drafts
   across a reload, filter and visibility reaching a second page, refresh after a file edit, the

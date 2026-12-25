@@ -1,5 +1,5 @@
 /**
- * Binds the page's remappable commands (`hunk.web.*`, every one but the two Ctrl/Cmd dialog
+ * Binds the page's remappable commands (`hunk.web.*`, every one but the fixed Ctrl/Cmd
  * chords) into the page's keyboard path.
  *
  * Identity, titles, and shipped chords are declared once in `WEB_LOCAL_COMMANDS`, where the

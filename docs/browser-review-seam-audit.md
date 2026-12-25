@@ -875,6 +875,11 @@ implementation does.
   keeps its own wording — its codes are `hunk session` CLI failures rather than these, and
   the two vocabularies do not yet overlap. Browser adoption is Phase 5, which is when this
   finding closes.
+- **G6. Content search.** The terminal's `/` search kept its matcher, smart case, visiting order,
+  and once-per-unchanged-line counting inside its bundled extension, where the page's find bar
+  could only copy them.
+  _Repaid (browser find)_: `core/review/search.ts` owns them, the extension and
+  `web/find/findSession.ts` consume it, and both run `test/review-conformance/searchFixtures.ts`.
 - **G5. Undo, if it ever arrives.** Note editing today has no undo. If it is added, the
   history/undo semantics belong in the shared reducer (which client undoes what, across
   actors), never in one client's keyboard handler. Recorded as a placement rule, not work.

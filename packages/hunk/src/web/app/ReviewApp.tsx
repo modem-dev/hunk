@@ -62,6 +62,7 @@ import {
 } from "../commands/webCommandTable";
 import { reviewFailureMessage, type ReviewSession } from "../session/reviewSession";
 import { REVIEW_SESSION_ENDED_MESSAGE } from "../session/failureMessages";
+import { useFindInDiff } from "../find/useFindInDiff";
 import { SessionEndedContext } from "../session/sessionEnded";
 import { FileSidebar } from "../sidebar/FileSidebar";
 import { formatCount } from "../format/lineCounts";
@@ -732,6 +733,17 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     keyHint,
     { controller: streamController, layout },
   );
+  const find = useFindInDiff({
+    session,
+    slots: streamSlots,
+    files: minimapFiles,
+    layout,
+    loading: mirror.status === "loading",
+    stream: streamController,
+    setRevealPoint,
+    agentHighlights: shownShared?.agentHighlights ?? NO_HIGHLIGHTS,
+    onViewportFiles: prioritizeViewport,
+  });
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
   const filterRef = useRef<HTMLInputElement | null>(null);
@@ -891,6 +903,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         const fileKey = session.review.store.getSnapshot().selection.fileKey;
         if (fileKey) viewedRef.current.toggleViewed(fileKey);
       },
+      "hunk.web.findInDiff": find.open,
       "hunk.web.toggleHideViewed": () => viewedRef.current.toggleHideViewed(),
       "hunk.web.toggleMinimap": () =>
         setMinimapEnabled((current) => {
@@ -898,7 +911,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
           return !current;
         }),
     }),
-    [updatePanel],
+    [updatePanel, find.open],
   );
   // A key runs a page command the way the palette does, so one the user gave a chord (a copy
   // link, the minimap) reaches its handler in the tools hook as well as the ones above.
@@ -924,6 +937,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     chooseSessionTheme: () => choose(SESSION_THEME_OPTION_ID),
     setSidebarMode: (sidebarMode) => updatePreferences({ sidebarMode }),
     localHandlers: panelHandlers,
+    leaveChordToBrowser: find.leaveChordToBrowser,
     expandFile: viewedControls.expand,
   });
   const toolsRef = useRef<typeof tools | undefined>(undefined);
@@ -1278,6 +1292,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
               </nav>
             ) : null}
             <main id={REVIEW_MAIN_ID} className="review-column">
+              {find.bar}
               {shownPresentation?.review ? <ReviewInfo review={shownPresentation.review} /> : null}
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
@@ -1312,11 +1327,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   columnWidth={columnWidth}
                   generation={mirror.address?.generation}
                   sidecarNotes={sidecarNotes}
-                  highlights={shownShared?.agentHighlights ?? NO_HIGHLIGHTS}
+                  highlights={find.highlights}
                   {...(streamRevealPoint ? { revealPoint: streamRevealPoint } : {})}
                   composers={composers}
                   interaction={interactive.interaction}
-                  onViewportFiles={prioritizeViewport}
+                  onViewportFiles={find.onViewportFiles}
                   loading={mirror.status === "loading"}
                   viewedStatuses={viewed.statuses}
                   collapsedFiles={viewed.collapsed}

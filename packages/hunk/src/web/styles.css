@@ -954,6 +954,98 @@ body {
   text-decoration-color: currentColor;
 }
 
+/* The find bar takes the summary strip's row while open, so no code moves or is covered. */
+.find-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 14px;
+  background: var(--hunk-background);
+  border-bottom: 1px solid var(--hunk-border);
+}
+
+.find-bar ~ .summary-strip {
+  display: none;
+}
+
+.find-field {
+  display: flex;
+  flex: 0 1 420px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  color: var(--hunk-muted);
+  background: var(--hunk-background);
+  border: 1px solid var(--hunk-border);
+  border-radius: 6px;
+}
+
+.find-field:focus-within {
+  border-color: var(--hunk-accent);
+}
+
+.find-field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  font: 13px var(--code-font);
+  color: var(--hunk-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.find-field input::placeholder {
+  font-family: var(--ui-font);
+  color: var(--hunk-muted);
+}
+
+.find-count {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.find-count[data-empty] {
+  color: var(--hunk-removed-sign-color, #d1242f);
+}
+
+.find-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.find-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--hunk-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.find-button:hover:not(:disabled) {
+  color: var(--hunk-text);
+  background: var(--hunk-panel-alt);
+}
+
+.find-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 .review-stream {
   position: relative;
   flex: 1;
@@ -1743,8 +1835,10 @@ body {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--hunk-accent) 60%, transparent);
 }
 
+/* The outline, not only a deeper tint, tells the current match from the others around it. */
 .agent-highlight[data-tone="current"] {
   background: color-mix(in srgb, var(--hunk-accent) 48%, transparent);
+  box-shadow: 0 0 0 2px var(--hunk-accent);
 }
 
 .agent-highlight[data-tone="info"] {
@@ -3337,6 +3431,28 @@ body {
   flex: none;
   place-items: center;
   width: 16px;
+}
+
+/* Fingers get larger targets, and the field the whole row. */
+@media (max-width: 600px) {
+  .find-bar {
+    padding-inline: 8px;
+  }
+
+  .find-field {
+    flex: 1;
+    height: 32px;
+  }
+
+  /* iOS zooms the page into a field with smaller text. */
+  .find-field input {
+    font-size: 16px;
+  }
+
+  .find-button {
+    width: 36px;
+    height: 36px;
+  }
 }
 
 /* Below this the buttons would leave the title a stub, so they move into the View menu. */

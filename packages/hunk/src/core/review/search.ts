@@ -1,38 +1,45 @@
 /**
- * Pure search primitives: patch text in, ordered jump targets out.
+ * Finds text in a review: patch text in, ordered jump targets out.
  *
- * Every occurrence is its own target, ordered the way the review draws it for the
- * active layout, so stepping with `n` only moves up the screen when it wraps.
+ * The terminal's bundled content search (`extensions/default/ui/search/`) and the browser page's
+ * find bar (`web/find/`) both read matches from here, so they agree on what matches, how a query
+ * folds case, that an unchanged line counts once however many columns draw it, and in which order
+ * the matches are visited. Every occurrence is its own target, ordered the way the review draws
+ * it for the active layout, so stepping forward only moves up the screen when it wraps.
  *
- * Everything here is a derivation of the changeset the host already handed the
- * extension, so it is testable without a terminal, a host, or a review. The
- * stateful half of the feature lives in `session.ts`.
+ * Pure derivations of the reviewed files' patches. The query, the current match, and when to
+ * search belong to each surface.
  */
-import type { ExtensionDiffFile, ExtensionLineHighlight } from "../../../../extension-api/types";
+import type { ReviewRowLayout } from "./geometry";
+import type { ReviewSide } from "./types";
+
+/** The parts of one reviewed file a search reads; `id` is whatever the surface addresses files by. */
+export interface ReviewSearchFile {
+  id: string;
+  path: string;
+  patch: string;
+}
 
 /** How a query string is interpreted. */
-export type SearchMode = "literal" | "regex";
+export type ReviewSearchMode = "literal" | "regex";
 
 /** Which way a repeat search walks the target list. */
-export type SearchDirection = "forward" | "backward";
+export type ReviewSearchDirection = "forward" | "backward";
 
 /** Where one match sits inside a line: `[start, end)` in UTF-16 code units. */
-export type MatchRange = readonly [number, number];
-
-/** Which concrete layout the review is drawing, as the search orders lines. */
-export type SearchLayout = "split" | "unified";
+export type ReviewSearchRange = readonly [number, number];
 
 /** One matching line inside a hunk, as it is reported back to the user. */
-export interface SearchMatchLine {
+export interface ReviewSearchLine {
   /** Hunk-local position, counted over the hunk's rendered lines. */
   offset: number;
   /** This occurrence's extent within `text`, so the diff can mark it. */
-  matchRange: MatchRange;
+  matchRange: ReviewSearchRange;
   /**
    * Line number on `side`, or `null` when the patch carried no usable numbers.
    */
   lineNumber: number | null;
-  side: "old" | "new";
+  side: ReviewSide;
   /** The line's text with its diff marker stripped. */
   text: string;
 }
@@ -43,13 +50,13 @@ export interface SearchMatchLine {
  * Several occurrences can share a line or a hunk; `rank` orders them all the way
  * the active layout draws them.
  */
-export interface SearchTarget {
+export interface ReviewSearchTarget {
   fileId: string;
   path: string;
   hunkIndex: number;
   /** The line holding this occurrence, with `matchRange` set to its extent. */
-  line: SearchMatchLine;
-  /** `[fileIndex, hunkIndex, ...lineOrderKey, matchStart]`, compared lexicographically. */
+  line: ReviewSearchLine;
+  /** `[fileIndex, hunkIndex, ...reviewSearchLineOrderKey, matchStart]`, compared lexicographically. */
   rank: readonly number[];
 }
 
@@ -60,12 +67,12 @@ export interface SearchTarget {
  * The diff marks every range and each range is its own target. Zero-width regex matches mark one
  * character.
  */
-export type CompiledQuery =
-  | { ok: true; locate: (line: string) => MatchRange[] }
+export type CompiledReviewSearch =
+  | { ok: true; locate: (line: string) => ReviewSearchRange[] }
   | { ok: false; error: string };
 
 /** One parsed patch line, tagged with the hunk it belongs to. */
-export interface PatchLine {
+export interface ReviewPatchLine {
   hunkIndex: number;
   offset: number;
   kind: "context" | "deletion" | "addition";
@@ -74,7 +81,7 @@ export interface PatchLine {
   /** Position among lines of the same kind within the group. */
   groupIndex: number;
   lineNumber: number | null;
-  side: "old" | "new";
+  side: ReviewSide;
   text: string;
 }
 
@@ -85,7 +92,7 @@ export interface PatchLine {
  * uppercase character makes the whole query case-sensitive — the convention
  * `less -I`, vim, and ripgrep users already have in their fingers.
  */
-export function compileQuery(query: string, mode: SearchMode): CompiledQuery {
+export function compileReviewSearch(query: string, mode: ReviewSearchMode): CompiledReviewSearch {
   if (query.trim().length === 0) {
     return { ok: false, error: "empty search" };
   }
@@ -98,7 +105,7 @@ export function compileQuery(query: string, mode: SearchMode): CompiledQuery {
       return {
         ok: true,
         locate: (line) => {
-          const ranges: MatchRange[] = [];
+          const ranges: ReviewSearchRange[] = [];
           pattern.lastIndex = 0;
           let found: RegExpExecArray | null;
           while ((found = pattern.exec(line)) !== null) {
@@ -121,7 +128,7 @@ export function compileQuery(query: string, mode: SearchMode): CompiledQuery {
     ok: true,
     locate: (line) => {
       const text = caseSensitive ? line : line.toLowerCase();
-      const ranges: MatchRange[] = [];
+      const ranges: ReviewSearchRange[] = [];
       let index = text.indexOf(needle);
       while (index !== -1) {
         const end = index + needle.length;
@@ -134,8 +141,8 @@ export function compileQuery(query: string, mode: SearchMode): CompiledQuery {
 }
 
 /** Parse one unified-diff patch into its searchable lines, hunk by hunk. */
-export function parsePatchLines(patch: string): PatchLine[] {
-  const lines: PatchLine[] = [];
+export function parseReviewPatchLines(patch: string): ReviewPatchLine[] {
+  const lines: ReviewPatchLine[] = [];
   let hunkIndex = -1;
   let offset = 0;
   let oldLine: number | null = null;
@@ -224,9 +231,9 @@ function readHunkStarts(header: string): { oldStart: number | null; newStart: nu
  * Hunk-local screen order of one line: unified stacks a change block's deletions above its
  * additions; split pairs them row by row, old half first.
  */
-export function lineOrderKey(
-  line: Pick<PatchLine, "kind" | "group" | "groupIndex">,
-  layout: SearchLayout,
+export function reviewSearchLineOrderKey(
+  line: Pick<ReviewPatchLine, "kind" | "group" | "groupIndex">,
+  layout: ReviewRowLayout,
 ): [number, number, number] {
   const addition = line.kind === "addition" ? 1 : 0;
   return layout === "unified"
@@ -235,7 +242,7 @@ export function lineOrderKey(
 }
 
 /** Compare two ranks lexicographically; a shorter rank sorts before its extensions. */
-export function compareRanks(a: readonly number[], b: readonly number[]): number {
+export function compareReviewSearchRanks(a: readonly number[], b: readonly number[]): number {
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index += 1) {
     const difference = (a[index] ?? 0) - (b[index] ?? 0);
@@ -250,22 +257,22 @@ export function compareRanks(a: readonly number[], b: readonly number[]): number
 /**
  * Build every jump target for one compiled query, one per match occurrence.
  *
- * Targets are sorted by rank, so the array is already the order `n` visits: files in
+ * Targets are sorted by rank, so the array is already the order they are visited in: files in
  * changeset order, hunks in render order, then lines as `layout` draws them.
  */
-export function findTargets(
-  files: readonly ExtensionDiffFile[],
-  locate: (line: string) => MatchRange[],
-  layout: SearchLayout,
-): SearchTarget[] {
-  const targets: SearchTarget[] = [];
+export function findReviewSearchTargets(
+  files: readonly ReviewSearchFile[],
+  locate: (line: string) => ReviewSearchRange[],
+  layout: ReviewRowLayout,
+): ReviewSearchTarget[] {
+  const targets: ReviewSearchTarget[] = [];
 
   for (const [fileIndex, file] of files.entries()) {
     if (typeof file.patch !== "string" || file.patch.length === 0) {
       continue;
     }
 
-    for (const line of parsePatchLines(file.patch)) {
+    for (const line of parseReviewPatchLines(file.patch)) {
       for (const matchRange of locate(line.text)) {
         targets.push({
           fileId: file.id,
@@ -278,13 +285,26 @@ export function findTargets(
             side: line.side,
             text: line.text,
           },
-          rank: [fileIndex, line.hunkIndex, ...lineOrderKey(line, layout), matchRange[0]],
+          rank: [
+            fileIndex,
+            line.hunkIndex,
+            ...reviewSearchLineOrderKey(line, layout),
+            matchRange[0],
+          ],
         });
       }
     }
   }
 
-  return targets.sort((a, b) => compareRanks(a.rank, b.rank));
+  return targets.sort((a, b) => compareReviewSearchRanks(a.rank, b.rank));
+}
+
+/** One match to paint on a line, in source coordinates. */
+export interface ReviewSearchMark {
+  side: ReviewSide;
+  line: number;
+  range: ReviewSearchRange;
+  tone: "match" | "current";
 }
 
 /**
@@ -293,22 +313,22 @@ export function findTargets(
  * Mark every occurrence, and give only the active target's own range the
  * `"current"` tone.
  */
-export function collectFileMatchMarks(
-  file: ExtensionDiffFile,
-  locate: (line: string) => MatchRange[],
+export function collectReviewSearchMarks(
+  file: ReviewSearchFile,
+  locate: (line: string) => ReviewSearchRange[],
   currentTarget: {
     fileId: string;
     hunkIndex: number;
     lineOffset: number;
     matchStart: number;
   } | null,
-): ExtensionLineHighlight[] {
+): ReviewSearchMark[] {
   if (typeof file.patch !== "string" || file.patch.length === 0) {
     return [];
   }
 
-  const marks: ExtensionLineHighlight[] = [];
-  for (const line of parsePatchLines(file.patch)) {
+  const marks: ReviewSearchMark[] = [];
+  for (const line of parseReviewPatchLines(file.patch)) {
     // A line the patch numbers ambiguously cannot be addressed; skip its mark
     // rather than guessing — the hunk jump still lands nearby.
     if (line.lineNumber === null) {
@@ -333,8 +353,23 @@ export function collectFileMatchMarks(
   return marks;
 }
 
+/** Count one file's matches without building its targets, for totals over a whole review. */
+export function countReviewSearchMatches(
+  file: ReviewSearchFile,
+  locate: (line: string) => ReviewSearchRange[],
+): number {
+  if (typeof file.patch !== "string" || file.patch.length === 0) {
+    return 0;
+  }
+
+  return parseReviewPatchLines(file.patch).reduce(
+    (count, line) => count + locate(line.text).length,
+    0,
+  );
+}
+
 /** The result of stepping through the target list. */
-export interface SearchStep {
+export interface ReviewSearchStep {
   index: number;
   /** True when the step ran off one end and continued from the other. */
   wrapped: boolean;
@@ -349,11 +384,11 @@ export interface SearchStep {
  * with the position it started from. When nothing lies beyond, the wrap brings the
  * list back around — which is why wrapping is unconditional rather than a setting.
  */
-export function stepToTarget(
-  targets: readonly SearchTarget[],
+export function stepToReviewSearchTarget(
+  targets: readonly ReviewSearchTarget[],
   from: readonly number[] | null,
-  direction: SearchDirection,
-): SearchStep | null {
+  direction: ReviewSearchDirection,
+): ReviewSearchStep | null {
   if (targets.length === 0) {
     return null;
   }
@@ -363,8 +398,8 @@ export function stepToTarget(
     return { index: direction === "forward" ? 0 : targets.length - 1, wrapped: false };
   }
 
-  const compareToFrom = (target: SearchTarget) =>
-    compareRanks(target.rank.slice(0, from.length), from);
+  const compareToFrom = (target: ReviewSearchTarget) =>
+    compareReviewSearchRanks(target.rank.slice(0, from.length), from);
 
   if (direction === "forward") {
     const index = targets.findIndex((target) => compareToFrom(target) > 0);

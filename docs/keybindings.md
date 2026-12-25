@@ -274,7 +274,7 @@ Four things differ from the commands above:
   command that held it by default in the page, and a key you give another command is taken from
   the page command that shipped with it. Giving `hunk.web.toggleViewed` the key `w` moves `w`
   off line wrapping in the page, while the terminal keeps `w` for line wrapping.
-- **Two shortcuts are fixed.** `hunk.web.commandPalette` (Ctrl+K, Cmd+K on macOS) and
-  `hunk.web.goToFile` (Ctrl+P, Cmd+P) are chords the page claims from the browser. They are
-  outside the chord grammar the page binds, so they are not remappable: an entry for either is
-  reported and ignored.
+- **Three shortcuts are fixed.** `hunk.web.commandPalette` (Ctrl+K, Cmd+K on macOS),
+  `hunk.web.goToFile` (Ctrl+P, Cmd+P), and `hunk.web.findInDiff` (Ctrl+F, Cmd+F) are chords the
+  page claims from the browser. They are outside the chord grammar the page binds, so they are
+  not remappable: an entry for any of them is reported and ignored.

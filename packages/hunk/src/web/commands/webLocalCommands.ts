@@ -7,10 +7,11 @@
  * `[keybindings]` entry for one and publishes the result in the review's keymap. The palette,
  * the help overlay, and the page's keyboard read that list beside the shared catalog.
  *
- * The two dialog chords are deliberate browser chords (Ctrl/Cmd+K, Ctrl/Cmd+P): the shared
- * grammar masks every modified chord on the page so the browser keeps its shortcuts, and these
- * two are the exceptions the page claims, matched here rather than through the keymap. Every
- * other page command binds through the page's keymap like a catalog command
+ * The palette, go to file, and find take deliberate browser chords (Ctrl/Cmd+K, Ctrl/Cmd+P,
+ * Ctrl/Cmd+F): the shared grammar masks every modified chord on the page so the browser keeps its
+ * shortcuts, and these are the exceptions the page claims, matched here rather than through the
+ * keymap. Find gives its chord back while its field has focus, so pressing it twice still reaches
+ * the browser's own find (`../find/useFindInDiff.tsx`). Every other page command binds through the page's keymap like a catalog command
  * (`../panel/panelCommands.ts`); a plain default must not collide with a catalog default
  * (`../panel/panelCommands.test.ts`).
  */

@@ -21,6 +21,7 @@ import {
   REVIEW_NAVIGATION_CONSUMERS,
   REVIEW_ORDERING_CONSUMERS,
   REVIEW_OVERVIEW_CONSUMERS,
+  REVIEW_SEARCH_CONSUMERS,
   REVIEW_SHARED_STATE_CONSUMERS,
   REVIEW_SNAPSHOT_CONSUMERS,
   REVIEW_WIRE_CONSUMERS,
@@ -31,6 +32,7 @@ import { REVIEW_NAVIGATION_FIXTURES } from "./navigationFixtures";
 import { REVIEW_NOTE_BODY_FIXTURES } from "./noteBodies";
 import { REVIEW_NOTE_SIZE_FIXTURES } from "./noteSize";
 import { REVIEW_OVERVIEW_FIXTURES } from "./overviewFixtures";
+import { REVIEW_SEARCH_FIXTURES } from "./searchFixtures";
 import { REVIEW_SHARED_STATE_FIXTURES } from "./sharedStateFixtures";
 import { REVIEW_ACTOR_POLICY_FIXTURES } from "./actorPolicyFixtures";
 import { REVIEW_SNAPSHOT_FIXTURES } from "./snapshotFixtures";
@@ -103,6 +105,10 @@ describe("review conformance corpus", () => {
       "core overview selector",
       "browser overview tab",
     ]);
+    expect(REVIEW_SEARCH_CONSUMERS.map((consumer) => consumer.name)).toEqual([
+      "terminal content search",
+      "browser find bar",
+    ]);
     expect(REVIEW_ACTOR_POLICY_CONSUMERS.map((consumer) => consumer.name)).toEqual([
       "producer action handler",
       "browser review HTTP surface",
@@ -129,6 +135,16 @@ describe("review conformance corpus", () => {
 for (const consumer of REVIEW_OVERVIEW_CONSUMERS) {
   describe(`review overview conformance: ${consumer.name}`, () => {
     for (const fixture of REVIEW_OVERVIEW_FIXTURES) {
+      test(`${fixture.id} (${fixture.findings.join(", ")})`, () => {
+        expect(consumer.project(fixture)).toEqual(fixture.expected);
+      });
+    }
+  });
+}
+
+for (const consumer of REVIEW_SEARCH_CONSUMERS) {
+  describe(`review search conformance: ${consumer.name}`, () => {
+    for (const fixture of REVIEW_SEARCH_FIXTURES) {
       test(`${fixture.id} (${fixture.findings.join(", ")})`, () => {
         expect(consumer.project(fixture)).toEqual(fixture.expected);
       });
