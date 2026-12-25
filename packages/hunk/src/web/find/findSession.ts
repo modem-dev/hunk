@@ -28,11 +28,11 @@ import {
   type ReviewSearchTarget,
 } from "../../core/review/search";
 import type { ReviewFile, ReviewSide } from "../../core/review/types";
-import {
-  MAX_LINE_HIGHLIGHTS_PER_FILE,
-  MAX_LINE_HIGHLIGHTS_PER_LINE,
-} from "../../core/highlights/validate";
 import type { ReviewAgentHighlight } from "../../session/reviewSharedState";
+
+/** The most marks one file and one line paint at once; more would hold the page while they draw. */
+const MAX_PAINTED_MARKS_PER_FILE = 2_000;
+const MAX_PAINTED_MARKS_PER_LINE = 100;
 
 /** One place in the stream, in order; `file` is absent while it loads. */
 export interface FindFile {
@@ -103,8 +103,8 @@ function boundMarks(marks: readonly ReviewSearchMark[]) {
     else byLine.set(key, [mark]);
   }
   return marksAround(
-    [...byLine.values()].flatMap((line) => marksAround(line, MAX_LINE_HIGHLIGHTS_PER_LINE)),
-    MAX_LINE_HIGHLIGHTS_PER_FILE,
+    [...byLine.values()].flatMap((line) => marksAround(line, MAX_PAINTED_MARKS_PER_LINE)),
+    MAX_PAINTED_MARKS_PER_FILE,
   );
 }
 
