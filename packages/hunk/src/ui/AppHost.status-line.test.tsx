@@ -25,11 +25,13 @@ import { TestAppHost as AppHost } from "../../../../test/helpers/app-host";
 const tempDirs: string[] = [];
 const originalConfigHome = process.env.XDG_CONFIG_HOME;
 const originalStateHome = process.env.XDG_STATE_HOME;
+const originalDataHome = process.env.XDG_DATA_HOME;
 
 beforeEach(() => {
-  // Trust decisions live in the global state file; keep every test off the developer's real one.
+  // Trust decisions and extensions are global; keep every test off the developer's real ones.
   process.env.XDG_CONFIG_HOME = createTempDir("hunk-status-line-xdg-");
   process.env.XDG_STATE_HOME = createTempDir("hunk-status-line-state-");
+  process.env.XDG_DATA_HOME = createTempDir("hunk-status-line-data-");
 });
 
 afterEach(async () => {
@@ -37,6 +39,8 @@ afterEach(async () => {
   else process.env.XDG_CONFIG_HOME = originalConfigHome;
   if (originalStateHome === undefined) delete process.env.XDG_STATE_HOME;
   else process.env.XDG_STATE_HOME = originalStateHome;
+  if (originalDataHome === undefined) delete process.env.XDG_DATA_HOME;
+  else process.env.XDG_DATA_HOME = originalDataHome;
   for (const dir of tempDirs.splice(0)) {
     await removeTestDirectory(dir);
   }

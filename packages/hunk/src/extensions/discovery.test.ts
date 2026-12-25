@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { directoryContainsExtensionEntries, discoverExtensions } from "./discovery";
@@ -315,17 +315,57 @@ describe("extension discovery", () => {
     expect(candidates).toEqual([{ id: "shared", path: repoPath, origin: "flag" }]);
   });
 
-  test("falls back to the XDG global extensions directory", () => {
-    const home = createTempDir("hunk-ext-xdg-");
-    const globalPath = writeExtensionFile(home, "hunk", "extensions", "themed.ts");
+  test("scans the XDG data directory before the legacy config directory", () => {
+    const root = createTempDir("hunk-ext-xdg-");
+    // The legacy path sorts first, so path order alone would pick the wrong duplicate.
+    const env = { XDG_CONFIG_HOME: join(root, "a"), XDG_DATA_HOME: join(root, "z") };
+    const legacyDir = join(root, "a", "hunk", "extensions");
+    const dataDir = join(root, "z", "hunk", "extensions");
+    const legacyPaths = [
+      writeExtensionFile(legacyDir, "copied.ts"),
+      writeExtensionFile(legacyDir, "installed", "managed", "index.ts"),
+      writeExtensionFile(legacyDir, "shared.ts"),
+    ];
+    const dataPaths = [
+      writeExtensionFile(dataDir, "installed", "fresh", "index.ts"),
+      writeExtensionFile(dataDir, "shared.ts"),
+    ];
 
-    const candidates = discoverExtensions({
-      cwd: home,
-      repoRoot: undefined,
-      env: { XDG_CONFIG_HOME: home } as NodeJS.ProcessEnv,
-    });
+    const candidates = discoverExtensions({ cwd: root, repoRoot: undefined, env });
 
-    expect(candidates).toEqual([{ id: "themed", path: globalPath, origin: "global" }]);
+    expect(candidates.map(({ path }) => path)).toEqual([...dataPaths, ...legacyPaths]);
+    expect(candidates.map(({ id }) => id)).toEqual([
+      "fresh",
+      "shared",
+      "copied",
+      "managed",
+      "shared",
+    ]);
+    expect(candidates.every(({ origin }) => origin === "global")).toBe(true);
+  });
+
+  test("keeps discovering legacy extensions when the data directory is missing or unusable", () => {
+    const root = createTempDir("hunk-ext-legacy-");
+    const env = { XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data") };
+    const path = writeExtensionFile(root, "config", "hunk", "extensions", "themed.ts");
+    const expected = [{ id: "themed", path, origin: "global" as const }];
+
+    expect(discoverExtensions({ cwd: root, repoRoot: undefined, env })).toEqual(expected);
+    // Discovery only reads: nothing is staged or created at the new location.
+    expect(existsSync(env.XDG_DATA_HOME)).toBe(false);
+
+    writeFileSync(env.XDG_DATA_HOME, "blocks the directory");
+    expect(discoverExtensions({ cwd: root, repoRoot: undefined, env })).toEqual(expected);
+  });
+
+  test("discovers each extension once when both XDG directories are the same", () => {
+    const root = createTempDir("hunk-ext-same-xdg-");
+    const path = writeExtensionFile(root, "hunk", "extensions", "themed.ts");
+    const env = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: root };
+
+    expect(discoverExtensions({ cwd: root, repoRoot: undefined, env })).toEqual([
+      { id: "themed", path, origin: "global" },
+    ]);
   });
 });
 

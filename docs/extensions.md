@@ -6,7 +6,7 @@ object. An entry may stand alone or be declared by a folder's optional
 `package.json` manifest; no build step is required.
 
 ```ts
-// ~/.config/hunk/extensions/hello.ts
+// ~/.local/share/hunk/extensions/hello.ts
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 export default function (hunk: HunkExtensionAPI) {
@@ -37,13 +37,26 @@ keeps its origin even if the same file is also discovered somewhere else.
 | ----- | ---------------------------------------------------- | --------------------- |
 | 1     | `--extension <path>` (repeatable)                    | runs immediately      |
 | 2     | `[extensions] paths` in your user config             | runs immediately      |
-| 3     | `~/.config/hunk/extensions/`                         | runs immediately      |
+| 3     | `~/.local/share/hunk/extensions/`                    | runs immediately      |
+| 3     | `~/.config/hunk/extensions/` (earlier location)      | runs immediately      |
 | 4     | `.hunk/extensions/` in the repo under review         | **prompts for trust** |
 | 4     | `[extensions] paths` in the repo `.hunk/config.toml` | **prompts for trust** |
 
 The two repo-local sources share a group number because they are one group:
 both are repo-controlled, so they share a trust decision and their paths are
 sorted together rather than one source being loaded ahead of the other.
+
+The global directory is `$XDG_DATA_HOME/hunk/extensions/` when `XDG_DATA_HOME` is
+an absolute path, and `~/.local/share/hunk/extensions/` otherwise. Hunk versions
+that kept global extensions in the config directory left them in
+`$XDG_CONFIG_HOME/hunk/extensions/` (by default `~/.config/hunk/extensions/`).
+Hunk still loads everything there, after the current directory, and upgrading does
+not move or copy any of it: the same files, ids, and `[extension.<id>]` tables
+keep working, as do links into a dotfiles repository and an older Hunk on the
+same machine. Older versions do not read the new directory. If both directories
+offer the same id, the current one loads and a startup notice names the one that
+was skipped. To move a hand-copied extension yourself, `mv` it into the current
+directory.
 
 A directory source matches `*.ts`, `*.tsx`, `*.js`, `*.jsx`, `*.mjs` directly
 inside it, plus one level of folder extensions, so a folder extension can keep
@@ -55,7 +68,7 @@ order, so a folder shipping both a source and a built entry resolves the same
 everywhere). The manifest field is `hunk`:
 
 ```text
-~/.config/hunk/extensions/my-ext/
+~/.local/share/hunk/extensions/my-ext/
   package.json          # {"hunk": {"extensions": ["./src/index.ts"]}}
   node_modules/         # bun install / npm install, right here
   src/
@@ -141,7 +154,7 @@ repository's own README.
 
 Extensions can be shared as Git repositories or npm packages.
 `hunk extension install` installs either source into a managed directory under
-`~/.config/hunk/extensions/installed/`, validates its extension entries, and
+`~/.local/share/hunk/extensions/installed/`, validates its extension entries, and
 records the requested source plus its resolved Git commit or npm version.
 Git and local-checkout sources keep the repository name as their install directory:
 
@@ -186,13 +199,22 @@ For npm packages, use the name shown by `list`, such as
 `hunk extension update npm:@acme/hunk-word-diff` or
 `hunk extension remove npm:@acme/hunk-word-diff`.
 
+Installs an earlier Hunk placed under `~/.config/hunk/extensions/installed/` stay
+there and keep loading. `list`, `update`, and `remove` include them; an update
+replaces the install where it is, and installing the same extension again is
+refused rather than creating a second copy. To relocate one, `remove` it and
+`install` it again. If both directories hold an install of the same name,
+commands act on the current one first, and `list` marks the other as a duplicate.
+If the new directory cannot be written, `install` fails without changing either
+one.
+
 npm directories and single-entry extension IDs use a stable `npm-` name containing
 a readable package-name prefix and its SHA-256 digest. This distinguishes scopes
 and punctuation, stays filesystem-safe, and does not change with the version.
 Use that ID in `[extension.<id>]` configuration; multi-entry manifests retain the
 existing entry-derived IDs. Failed acquisition or validation leaves the previous
 install intact. Managed installs never collide with
-extensions you copied into `~/.config/hunk/extensions/` by hand, and the
+extensions you copied into `~/.local/share/hunk/extensions/` by hand, and the
 installer refuses to overwrite an unmanaged directory of the same name.
 
 ### Publishing an extension
@@ -997,7 +1019,7 @@ Render a React component on the `left`, `right`, `top`, or `bottom` edge of the
 review. Pair it with `registerCommand` so a key opens it:
 
 ```tsx
-// ~/.config/hunk/extensions/flat-pane.tsx
+// ~/.local/share/hunk/extensions/flat-pane.tsx
 import { useMemo } from "react";
 import type { ExtensionPaneProps, HunkExtensionAPI } from "hunkdiff/extension";
 
@@ -1431,7 +1453,7 @@ geometry.
 The installable
 [`examples/extensions/rendered-markdown/`](../examples/extensions/rendered-markdown/)
 uses this contract for a parsed Markdown preview. It is intentionally not bundled
-or loaded by default; copy the folder into `~/.config/hunk/extensions/`, install
+or loaded by default; copy the folder into `~/.local/share/hunk/extensions/`, install
 its dependency there, and its View entry and `F8` command become available.
 
 ```ts
@@ -2609,7 +2631,7 @@ Collapse lockfiles and generated output out of every review, and say how many
 files were hidden.
 
 ```ts
-// ~/.config/hunk/extensions/collapse-generated.ts
+// ~/.local/share/hunk/extensions/collapse-generated.ts
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 /** Match one path against a `*`-only glob, anchored at both ends. */

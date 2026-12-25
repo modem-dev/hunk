@@ -10,7 +10,7 @@ factory**. Hunk imports it at startup and hands it an API object. No build step,
 no manifest required.
 
 ```ts
-// ~/.config/hunk/extensions/hello.ts
+// ~/.local/share/hunk/extensions/hello.ts
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 export default function (hunk: HunkExtensionAPI) {
@@ -56,7 +56,8 @@ The examples, by what they demonstrate:
 | ------------------------------------------ | ---------------- |
 | `--extension <path>` (repeatable)          | runs immediately |
 | `[extensions] paths` in user config        | runs immediately |
-| `~/.config/hunk/extensions/` (XDG-aware)   | runs immediately |
+| `~/.local/share/hunk/extensions/` (XDG)    | runs immediately |
+| `~/.config/hunk/extensions/` (earlier)     | runs immediately |
 | `.hunk/extensions/` or repo-config `paths` | **trust prompt** |
 
 Only the repo-local group is gated. Everything else — including `--extension`,
@@ -64,6 +65,11 @@ even when its path points inside the repository under review — is read as
 explicit user intent and executes with full user permissions, no prompt. Never
 pass or suggest a path you have not read, including one copied from a
 repository's own README.
+
+Put new global extensions in the first of the two global directories. Older Hunk
+versions only read the config one, and extensions already there keep loading, so
+edit those in place instead of copying them: a second copy with the same id is
+skipped with a startup notice.
 
 A directory matches `*.ts`/`*.tsx`/`*.js`/`*.jsx`/`*.mjs` at its top level, plus
 one level of folder extensions. A folder is an extension if it has a
@@ -75,7 +81,7 @@ every machine that loads it — keep a repo-shared extension dependency-free.
 
 Shared extensions install from git with `hunk extension install <source>`
 (`owner/repo[@ref]`, `git:host/path[@ref]`, a git URL, or a local path) into
-`~/.config/hunk/extensions/installed/<repo-name>/`, where they load with global
+`~/.local/share/hunk/extensions/installed/<repo-name>/`, where they load with global
 origin; `list`, `update`, and `remove` manage them. Declared `dependencies` are
 `bun install`ed at install time. The manifest may state
 `{"hunk": {"apiVersion": N}}` — the minimum extension API version — and an older

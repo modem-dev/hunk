@@ -19,9 +19,9 @@ bun run packages/hunk/src/main.tsx -- diff \
 Copy the whole folder, then install its local dependency:
 
 ```bash
-mkdir -p ~/.config/hunk/extensions
-cp -R examples/extensions/rendered-markdown ~/.config/hunk/extensions/
-cd ~/.config/hunk/extensions/rendered-markdown
+mkdir -p ~/.local/share/hunk/extensions
+cp -R examples/extensions/rendered-markdown ~/.local/share/hunk/extensions/
+cd ~/.local/share/hunk/extensions/rendered-markdown
 bun install
 ```
 

@@ -142,6 +142,7 @@ export async function startTestWebReview(
     HUNK_RUNTIME_DIR: undefined,
     XDG_RUNTIME_DIR: directories[0],
     XDG_CONFIG_HOME: directories[1],
+    XDG_DATA_HOME: directories[1],
   };
   const origin = `http://127.0.0.1:${port}`;
   const processes: ChildProcess[] = [];

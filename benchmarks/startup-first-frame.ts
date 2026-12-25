@@ -93,6 +93,7 @@ async function measureLaunch(cwd: string, configHome: string): Promise<LaunchTim
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
       XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: configHome,
       HUNK_MCP_DISABLE: "1",
       HUNK_DISABLE_UPDATE_NOTICE: "1",
     },

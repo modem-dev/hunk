@@ -53,6 +53,7 @@ function makeTempDir(prefix: string) {
 const configHome = makeTempDir("hunk-video-config-");
 const hunkEnv = {
   XDG_CONFIG_HOME: configHome,
+  XDG_DATA_HOME: configHome,
   HUNK_MCP_DISABLE: "1",
   HUNK_DISABLE_UPDATE_NOTICE: "1",
   TZ: "UTC",

@@ -552,7 +552,7 @@ mode = "split"
 
 Preference keys may appear at top level, in a command table, or in \`[pager]\`, except that user-only preferences are ignored in repository config. Theme definitions, extension tables, and keybindings belong at the root, never nested in command tables.
 
-Persistent application state uses an absolute \`$XDG_STATE_HOME/hunk/state.json\`, falling back to \`~/.local/state/hunk/state.json\` (or the platform home equivalent). On first use, Hunk copies legacy state from the config directory only when the new file is absent, retains the original, and continues using it if migration fails. Existing new state always takes precedence. Global extensions remain in \`$XDG_CONFIG_HOME/hunk/extensions/\` or \`~/.config/hunk/extensions/\`.
+Persistent application state uses an absolute \`$XDG_STATE_HOME/hunk/state.json\`, falling back to \`~/.local/state/hunk/state.json\` (or the platform home equivalent). On first use, Hunk copies legacy state from the config directory only when the new file is absent, retains the original, and continues using it if migration fails. Existing new state always takes precedence. Global extensions live in an absolute \`$XDG_DATA_HOME/hunk/extensions/\`, falling back to \`~/.local/share/hunk/extensions/\`; extensions already in the config directory's \`hunk/extensions/\` keep loading from there and are never moved.
 
 ## Preference keys
 

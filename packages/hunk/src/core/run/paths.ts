@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-export { resolveCanonicalPath } from "@hunk/vcs/path";
+import { resolveCanonicalPath } from "@hunk/vcs/path";
+
+export { resolveCanonicalPath };
 
 /**
  * Skills Hunk ships, in the order `hunk skill path` lists them.
@@ -53,6 +55,16 @@ export function resolveUserStateDir(env: NodeJS.ProcessEnv = process.env) {
   return home ? join(home, ".local", "state") : undefined;
 }
 
+/** Resolve the base data directory Hunk should use for user-scoped files. */
+function resolveUserDataDir(env: NodeJS.ProcessEnv) {
+  if (env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME)) {
+    return env.XDG_DATA_HOME;
+  }
+
+  const home = env.HOME || env.USERPROFILE;
+  return home ? join(home, ".local", "share") : undefined;
+}
+
 /** Resolve the global Hunk config file path from the current environment. */
 export function resolveGlobalConfigPath(env: NodeJS.ProcessEnv = process.env) {
   const configDir = resolveUserConfigDir(env);
@@ -67,8 +79,29 @@ export function resolveAppStatePath(env: NodeJS.ProcessEnv = process.env) {
 
 /** Resolve the user-scoped directory Hunk scans for globally installed extensions. */
 export function resolveGlobalExtensionsDir(env: NodeJS.ProcessEnv = process.env) {
+  const dataDir = resolveUserDataDir(env);
+  return dataDir ? join(dataDir, "hunk", "extensions") : undefined;
+}
+
+/** Return the legacy path unless both spellings already reach the same directory. */
+function distinctLegacyPath(legacyPath: string, path: string | undefined) {
+  return path !== undefined && resolveCanonicalPath(path) === resolveCanonicalPath(legacyPath)
+    ? undefined
+    : legacyPath;
+}
+
+/**
+ * Resolve the config-directory location that held global extensions before the data directory.
+ *
+ * Hunk keeps loading extensions from here and never moves them: they are the user's own source,
+ * often linked from dotfiles or importing files outside the folder, and older Hunk versions still
+ * read this location. Returns nothing when it is the same directory as the current location.
+ */
+export function resolveLegacyGlobalExtensionsDir(env: NodeJS.ProcessEnv = process.env) {
   const configDir = resolveUserConfigDir(env);
-  return configDir ? join(configDir, "hunk", "extensions") : undefined;
+  return configDir
+    ? distinctLegacyPath(join(configDir, "hunk", "extensions"), resolveGlobalExtensionsDir(env))
+    : undefined;
 }
 
 /**
@@ -83,6 +116,17 @@ export const INSTALLED_EXTENSIONS_DIR_NAME = "installed";
 export function resolveInstalledExtensionsRoot(env: NodeJS.ProcessEnv = process.env) {
   const extensionsDir = resolveGlobalExtensionsDir(env);
   return extensionsDir ? join(extensionsDir, INSTALLED_EXTENSIONS_DIR_NAME) : undefined;
+}
+
+/** Resolve the managed install root earlier Hunk versions wrote to, when it is a separate one. */
+export function resolveLegacyInstalledExtensionsRoot(env: NodeJS.ProcessEnv = process.env) {
+  const legacyDir = resolveLegacyGlobalExtensionsDir(env);
+  return legacyDir
+    ? distinctLegacyPath(
+        join(legacyDir, INSTALLED_EXTENSIONS_DIR_NAME),
+        resolveInstalledExtensionsRoot(env),
+      )
+    : undefined;
 }
 
 /**

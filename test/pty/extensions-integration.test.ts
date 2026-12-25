@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPtyHarness, dragMouse, lineIndexOf } from "./harness";
 
@@ -506,7 +514,7 @@ describe("PTY extensions", () => {
     }
   });
 
-  test("upgrading migrates remembered trust without prompting or moving global extensions", async () => {
+  test("upgrading migrates remembered trust without prompting", async () => {
     const configHome = harness.createIsolatedConfigHome();
     const stateHome = harness.createIsolatedConfigHome();
     const fixture = harness.createRepoExtensionFixture(TRANSFORM_EXTENSION_SOURCE);
@@ -540,9 +548,105 @@ describe("PTY extensions", () => {
       expect(snapshot).not.toContain("Run this repository's extensions?");
       expect(readTrustState(stateHome)[trustKey(fixture.dir)]).toBe("trusted");
       expect(readFileSync(legacyPath, "utf8")).toBe(legacy);
-      expect(existsSync(join(stateHome, "hunk", "extensions"))).toBe(false);
     } finally {
       session.close();
+    }
+  });
+
+  test("upgrading keeps every kind of global extension in the config directory loading", async () => {
+    const root = harness.createIsolatedConfigHome();
+    const configHome = join(root, "config");
+    const dataHome = join(root, "data");
+    const legacyDir = join(configHome, "hunk", "extensions");
+    const dataDir = join(dataHome, "hunk", "extensions");
+    const fixture = harness.createTwoFileRepoFixture();
+
+    /** Write one file, creating its parent directories. */
+    const writeTestFile = (path: string, contents: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, contents);
+    };
+    /** Build an extension that shows one marker in the status line. */
+    const statusExtension = (marker: string) => `export default function (hunk) {
+  hunk.on("startup", (_event, ctx) => ctx.statusLine.set({
+    id: "proof", spans: [{ text: ${marker} }],
+  }));
+}
+`;
+
+    writeTestFile(join(legacyDir, "copied.ts"), statusExtension('"COPIED"'));
+    // A linked file importing its sibling breaks if an upgrade copies the link's bytes elsewhere.
+    writeTestFile(join(root, "dotfiles", "marker.ts"), 'export const marker = "LINKED";\n');
+    writeTestFile(
+      join(root, "dotfiles", "linked.ts"),
+      `import { marker } from "./marker";\n${statusExtension("marker")}`,
+    );
+    symlinkSync(join(root, "dotfiles", "linked.ts"), join(legacyDir, "linked.ts"), "file");
+    const managed = join(legacyDir, "installed", "managed");
+    writeTestFile(
+      join(managed, "package.json"),
+      JSON.stringify({ hunk: { extensions: ["./main.ts"] }, dependencies: { dep: "1.0.0" } }),
+    );
+    writeTestFile(
+      join(managed, "main.ts"),
+      `import marker from "dep";\n${statusExtension("marker")}`,
+    );
+    writeTestFile(
+      join(managed, "node_modules", "dep", "package.json"),
+      JSON.stringify({ name: "dep", version: "1.0.0", main: "index.js", type: "module" }),
+    );
+    writeTestFile(
+      join(managed, "node_modules", "dep", "index.js"),
+      'export default "MANAGED_DEP";\n',
+    );
+    const legacyFiles = readdirSync(legacyDir, { recursive: true }).sort();
+    const env = {
+      XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: dataHome,
+      XDG_STATE_HOME: join(root, "state"),
+    };
+    const launch = () =>
+      harness.launchHunk({
+        args: ["diff", "--mode", "unified"],
+        cwd: fixture.dir,
+        cols: 160,
+        rows: 24,
+        env,
+      });
+
+    const upgraded = await launch();
+    try {
+      const snapshot = await harness.waitForSnapshot(
+        upgraded,
+        (text) => ["COPIED", "LINKED", "MANAGED_DEP"].every((marker) => text.includes(marker)),
+        20_000,
+      );
+      expect(snapshot).not.toMatch(/failed to load/i);
+      expect(readdirSync(legacyDir, { recursive: true }).sort()).toEqual(legacyFiles);
+      expect(existsSync(dataHome)).toBe(false);
+    } finally {
+      upgraded.close();
+    }
+
+    // A same-named copy in the data directory wins, visibly, and the rest keep loading.
+    writeTestFile(join(dataDir, "copied.ts"), statusExtension('"REPLACED"'));
+    const collided = await launch();
+    try {
+      // The startup notice and the status line share one row, so they appear in turn.
+      await harness.waitForSnapshot(
+        collided,
+        (text) => text.includes("Extension copied failed to load"),
+        20_000,
+      );
+      const snapshot = await harness.waitForSnapshot(
+        collided,
+        (text) => ["REPLACED", "LINKED", "MANAGED_DEP"].every((marker) => text.includes(marker)),
+        20_000,
+      );
+      expect(snapshot).not.toContain("COPIED");
+      expect(existsSync(join(legacyDir, "copied.ts"))).toBe(true);
+    } finally {
+      collided.close();
     }
   });
 

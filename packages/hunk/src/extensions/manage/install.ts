@@ -12,8 +12,10 @@ import { stageNpmPackage } from "./npm";
  * The CLI resolves the root once; tests use temporary storage and an isolated registry.
  */
 export interface ExtensionManageContext {
-  /** Managed install root; created on demand. */
+  /** Managed install root new installs go to; created on demand. */
   installedRoot: string;
+  /** Root earlier Hunk versions installed into; its installs stay there and remain manageable. */
+  legacyInstalledRoot?: string;
   /** Progress sink; one short line per step. */
   log: (line: string) => void;
   /** Timestamp seam so tests can pin record times. */
@@ -47,6 +49,8 @@ export interface ExtensionInstallListEntry {
   version?: string;
   /** False when the recorded directory is gone from disk. */
   present: boolean;
+  /** True when a present install of the same name in the current root takes precedence. */
+  shadowed: boolean;
 }
 
 /** Run one git invocation, returning stdout or throwing a user-facing error. */
@@ -268,26 +272,29 @@ function saveRecord(context: ExtensionManageContext, name: string, record: Exten
  *
  * Refuses a name that is already recorded (update is the explicit path for
  * that) or whose directory already exists unrecorded, so a hand-placed folder
- * is never overwritten by an install that happens to share its name.
+ * is never overwritten by an install that happens to share its name. The legacy
+ * root counts too: a second install there would shadow the first.
  */
 export function installExtension(
   context: ExtensionManageContext,
   source: ExtensionInstallSource,
 ): ExtensionInstallOutcome {
-  const records = readInstallRecords(context.installedRoot);
+  for (const root of managedRoots(context)) {
+    if (Object.hasOwn(readInstallRecords(root), source.name)) {
+      throw new HunkUserError(`"${source.name}" is already installed.`, [
+        `Run \`hunk extension update ${source.name}\` to refresh it, or \`hunk extension remove ${source.name}\` first.`,
+      ]);
+    }
+
+    const existing = join(root, source.name);
+    if (existsSync(existing)) {
+      throw new HunkUserError(
+        `${existing} already exists but is not a managed install; move it aside before installing "${source.name}".`,
+      );
+    }
+  }
+
   const directory = join(context.installedRoot, source.name);
-
-  if (Object.hasOwn(records, source.name)) {
-    throw new HunkUserError(`"${source.name}" is already installed.`, [
-      `Run \`hunk extension update ${source.name}\` to refresh it, or \`hunk extension remove ${source.name}\` first.`,
-    ]);
-  }
-
-  if (existsSync(directory)) {
-    throw new HunkUserError(
-      `${directory} already exists but is not a managed install; move it aside before installing "${source.name}".`,
-    );
-  }
 
   context.log(`installing ${source.spec}…`);
   const staged = stageSource(context, source);
@@ -352,14 +359,16 @@ export interface ExtensionUpdateOutcome extends ExtensionInstallOutcome {
  * Refresh a managed install by reacquiring its recorded source and comparing backend identity.
  * Git re-cloning avoids assumptions about shallow checkouts or moved refs. npm re-resolves
  * the original selector in isolated storage. Unchanged identities keep the installed workspace.
+ * The replacement lands in the root that already holds the install, so an update never relocates it.
  */
 export function updateExtension(
   context: ExtensionManageContext,
   name: string,
 ): ExtensionUpdateOutcome {
-  const records = readInstallRecords(context.installedRoot);
-  name = resolveManagedName(records, name);
-  const record = records[name]!;
+  const install = resolveManagedInstall(context, name);
+  const { record } = install;
+  name = install.name;
+  context = { ...context, installedRoot: install.root };
 
   const source: ExtensionInstallSource =
     record.kind === "npm"
@@ -414,45 +423,77 @@ export function updateExtension(
   };
 }
 
-/** Resolve a stored directory name or npm package alias without changing existing Git names. */
-function resolveManagedName(records: Record<string, ExtensionInstallRecord>, requested: string) {
-  if (Object.hasOwn(records, requested)) return requested;
-  const packageName = requested.startsWith("npm:") ? requested.slice(4) : requested;
-  const entry = Object.entries(records).find(
-    ([, record]) => record.kind === "npm" && record.packageName === packageName,
+/** List the roots that may hold managed installs, in the order discovery loads them. */
+function managedRoots(context: ExtensionManageContext) {
+  return context.legacyInstalledRoot !== undefined
+    ? [context.installedRoot, context.legacyInstalledRoot]
+    : [context.installedRoot];
+}
+
+/** Read every recorded install with its root, current root first. */
+function readManagedInstalls(context: ExtensionManageContext) {
+  return managedRoots(context).flatMap((root) =>
+    Object.entries(readInstallRecords(root)).map(([name, record]) => ({ root, name, record })),
   );
-  if (entry) return entry[0];
+}
+
+/**
+ * Find the managed install a stored directory name or npm package alias refers to.
+ *
+ * Exact names are checked in every root before aliases, so a Git install keeps
+ * its name even when an npm package of the same name sits in the other root.
+ */
+function resolveManagedInstall(context: ExtensionManageContext, requested: string) {
+  const installs = readManagedInstalls(context);
+  const packageName = requested.startsWith("npm:") ? requested.slice(4) : requested;
+  const install =
+    installs.find(({ name }) => name === requested) ??
+    installs.find(({ record }) => record.kind === "npm" && record.packageName === packageName);
+  if (install) return install;
 
   throw new HunkUserError(`"${requested}" is not a managed install.`, [
     "Run `hunk extension list` to see managed installs.",
   ]);
 }
 
-/** Remove one managed install's directory and record. */
+/**
+ * Remove one managed install's directory and record.
+ *
+ * When both roots record the name, only the current root's install is removed.
+ * Returns the directory of the legacy install that uncovers, so the caller can
+ * say that it now loads.
+ */
 export function removeExtension(context: ExtensionManageContext, name: string) {
-  const records = readInstallRecords(context.installedRoot);
-  name = resolveManagedName(records, name);
+  const install = resolveManagedInstall(context, name);
 
-  rmSync(join(context.installedRoot, name), { recursive: true, force: true });
-  const { [name]: _removed, ...remaining } = records;
-  writeInstallRecords(context.installedRoot, remaining);
+  rmSync(join(install.root, install.name), { recursive: true, force: true });
+  const { [install.name]: _removed, ...remaining } = readInstallRecords(install.root);
+  writeInstallRecords(install.root, remaining);
+
+  return listExtensions(context).find((entry) => entry.name === install.name && entry.present)
+    ?.directory;
 }
 
-/** List every managed install, in name order. */
+/** List every managed install in name order, with the one that loads ahead of any it shadows. */
 export function listExtensions(context: ExtensionManageContext): ExtensionInstallListEntry[] {
-  const records = readInstallRecords(context.installedRoot);
+  const presentNames = new Set<string>();
 
-  return Object.entries(records)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, record]) => {
-      const directory = join(context.installedRoot, name);
+  return readManagedInstalls(context)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ root, name, record }) => {
+      const shadowed = presentNames.has(name);
+
+      const directory = join(root, name);
       const present = existsSync(directory);
+      if (present) presentNames.add(name);
+
       const version = present ? readInstalledVersion(directory) : undefined;
       return {
         name,
         record,
         directory,
         present,
+        shadowed,
         ...(version !== undefined ? { version } : {}),
       };
     });
