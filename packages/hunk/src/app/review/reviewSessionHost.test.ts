@@ -123,6 +123,77 @@ describe("ReviewSessionHost live comments", () => {
     expect(() => host.clearLiveComments("missing.ts")).toThrow("missing.ts");
   });
 
+  test("edits one live comment in place, keeping its identity, position, and replies", () => {
+    let now = FIXED_NOW;
+    const host = new ReviewSessionHost({ files: [createTestNumberedFile()], now: () => now });
+    const target = { filePath: "alpha.ts", side: "new", line: 8 } as const;
+    host.addLiveComment(
+      { ...target, summary: "Frist", rationale: "Because", author: "agent" },
+      "mcp:1",
+    );
+    host.addLiveComment({ ...target, summary: "Second" }, "mcp:2");
+    host.addLiveComment({ replyTo: "mcp:1", summary: "Reply" }, "mcp:3");
+    const before = host.getSnapshot();
+    const original = before.liveNotes[0]!;
+
+    now += 60_000;
+    const updatedAt = new Date(now).toISOString();
+    expect(host.editLiveComment({ commentId: "mcp:1", summary: "First" })).toEqual({
+      commentId: "mcp:1",
+      updatedAt,
+    });
+    const after = host.getSnapshot();
+    expect(after.liveNotes).toEqual([
+      { ...original, note: { ...original.note, summary: "First", updatedAt } },
+      ...before.liveNotes.slice(1),
+    ]);
+    expect(after.selection).toEqual(before.selection);
+    expect(after.reveal).toEqual(before.reveal);
+
+    // An empty optional field clears it; replies are editable like any other live comment.
+    host.editLiveComment({ commentId: "mcp:1", rationale: "", author: "" });
+    host.editLiveComment({ commentId: "mcp:3", summary: "Edited reply" });
+    const [root, , reply] = host.getSnapshot().liveNotes.map((entry) => entry.note);
+    expect(root).toMatchObject({ summary: "First", createdAt: original.note.createdAt });
+    expect(root?.rationale).toBeUndefined();
+    expect(root?.author).toBeUndefined();
+    expect(reply).toMatchObject({ summary: "Edited reply", parentId: "mcp:1" });
+  });
+
+  test("refuses edits to unknown comments and to the reviewer's own notes", () => {
+    const host = createTestHost([createTestNumberedFile()]);
+    host.startUserNote({ fileId: "alpha", hunkIndex: 0 });
+    host.updateDraftNote("My question");
+    const userNoteId = host.saveDraftNote()!.note.id;
+    host.addLiveComment({ filePath: "alpha.ts", side: "new", line: 8, summary: "Line" }, "mcp:1");
+    const before = host.getSnapshot();
+
+    expect(() => host.editLiveComment({ commentId: "mcp:9", summary: "x" })).toThrow(
+      "No live comment matches id mcp:9.",
+    );
+    expect(() => host.editLiveComment({ commentId: userNoteId, summary: "x" })).toThrow(
+      `Cannot edit ${userNoteId}: it is the reviewer's own note.`,
+    );
+    expect(() => host.editLiveComment({ commentId: "mcp:1", summary: " " })).toThrow(
+      "An edited review note cannot be blank",
+    );
+    expect(() => host.editLiveComment({ commentId: "mcp:1", markup: "<b>x</b>" })).toThrow(
+      "STML markup is disabled for this session.",
+    );
+    expect(host.getSnapshot()).toBe(before);
+  });
+
+  test("leaves the reviewer's open composer alone when a comment is edited", () => {
+    const host = createTestHost([createTestNumberedFile()]);
+    host.addLiveComment({ filePath: "alpha.ts", side: "new", line: 8, summary: "Line" }, "mcp:1");
+    host.startUserNote({ fileId: "alpha", hunkIndex: 0 });
+    host.updateDraftNote("Half a thought");
+    const draft = host.getSnapshot().draftNote;
+
+    host.editLiveComment({ commentId: "mcp:1", summary: "Clearer" });
+    expect(host.getSnapshot().draftNote).toBe(draft);
+  });
+
   test("validates a whole batch before applying any of it", () => {
     const host = createTestHost([createTestNumberedFile()]);
 

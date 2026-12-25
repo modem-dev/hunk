@@ -161,6 +161,9 @@ export function connectReviewSession(files: DiffFile[], options: ReviewSessionHa
     reloadSession: () => {
       throw new Error("unused");
     },
+    editLiveComment: () => {
+      throw new Error("Editing live comments is not exercised by the review broker harness.");
+    },
     removeLiveComment: () => {
       throw new Error("unused");
     },

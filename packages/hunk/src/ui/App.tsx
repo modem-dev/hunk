@@ -987,6 +987,7 @@ export function App({
     addLiveCommentBatch: review.addLiveCommentBatch,
     clearAgentLineHighlights: review.clearAgentLineHighlights,
     clearLiveComments: review.clearLiveComments,
+    editLiveComment: review.editLiveComment,
     hostClient,
     liveCommentCount: review.liveCommentCount,
     liveCommentSummaries: review.liveCommentSummaries,

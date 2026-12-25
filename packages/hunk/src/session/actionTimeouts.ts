@@ -24,6 +24,7 @@ export const SESSION_ACTION_DISPATCH_TIMEOUT_MS = {
   reload: LONG_DISPATCH_TIMEOUT_MS,
   "comment-add": DEFAULT_DISPATCH_TIMEOUT_MS,
   "comment-apply": LONG_DISPATCH_TIMEOUT_MS,
+  "comment-edit": DEFAULT_DISPATCH_TIMEOUT_MS,
   "comment-list": 0,
   "comment-rm": DEFAULT_DISPATCH_TIMEOUT_MS,
   "comment-clear": DEFAULT_DISPATCH_TIMEOUT_MS,

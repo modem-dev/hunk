@@ -110,6 +110,15 @@ Each `comment apply` item requires `summary` and either:
 
 If you want the UI to jump to the new note, add `--focus` to `comment add` or `comment apply`.
 
+To reword a comment an agent already left, use `comment edit`. It changes only the fields you pass and keeps the comment's id, creation time, position, and replies:
+
+```bash
+hunk session comment edit --repo . <comment-id> --summary "Tighten this sentence"
+hunk session comment edit --repo . <comment-id> --rationale ""   # clears the rationale
+```
+
+It cannot move a comment to another line. Add a new comment there, then remove the old one if it has no replies; a comment with replies cannot be removed.
+
 For comment cleanup and inspection, use:
 
 ```bash

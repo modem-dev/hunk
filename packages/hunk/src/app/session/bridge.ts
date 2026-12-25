@@ -10,6 +10,7 @@ import type {
   AppliedHighlightResult,
   ClearedCommentsResult,
   ClearedHighlightsResult,
+  EditedCommentResult,
   HunkSessionCommandResult,
   HunkSessionServerMessage,
   NavigatedSelectionResult,
@@ -50,6 +51,9 @@ export interface HunkSessionBridgeHandlers {
     >["input"]["nextInput"],
     options?: { resetApp?: boolean; sourcePath?: string },
   ) => Promise<ReloadedSessionResult>;
+  editLiveComment: (
+    input: Extract<HunkSessionServerMessage, { command: "edit_comment" }>["input"],
+  ) => EditedCommentResult;
   removeLiveComment: (commentId: string) => RemovedCommentResult;
   /**
    * The producer serving this session's review, when one is mounted.
@@ -123,6 +127,8 @@ export function createHunkSessionBridge(handlers: HunkSessionBridgeHandlers) {
             resetApp: false,
             sourcePath: message.input.sourcePath,
           });
+        case "edit_comment":
+          return handlers.editLiveComment(message.input);
         case "remove_comment":
           return handlers.removeLiveComment(message.input.commentId);
         case "clear_comments":

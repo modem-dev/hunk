@@ -254,6 +254,12 @@ describe("session daemon request validation", () => {
       },
       { action: "comment-list", selector: { sessionId: "s-1" }, type: "user" },
       {
+        action: "comment-edit",
+        selector: { sessionId: "s-1" },
+        commentId: "c-1",
+        rationale: "",
+      },
+      {
         action: "comment-rm",
         selector: { sessionId: "s-1" },
         commentId: "c-1",

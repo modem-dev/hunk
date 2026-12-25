@@ -279,6 +279,15 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       return action.notes.length === 0
         ? state
         : { ...state, liveNotes: [...state.liveNotes, ...action.notes] };
+    case "notes/replace-live": {
+      const index = state.liveNotes.findIndex((entry) => entry.note.id === action.note.note.id);
+      if (index < 0) {
+        return state;
+      }
+      const liveNotes = [...state.liveNotes];
+      liveNotes[index] = action.note;
+      return { ...state, liveNotes };
+    }
     case "notes/remove-live": {
       const removed = state.liveNotes.find((entry) => entry.note.id === action.noteId);
       const liveNotes = withoutNote(state.liveNotes, action.noteId);

@@ -46,6 +46,7 @@ import {
 } from "../../core/highlights/validate";
 import {
   applyReviewIntent,
+  editStoredReviewNote,
   requireReviewNoteCapacity,
   requireReviewNoteWithinSizeLimit,
   requireReviewReplyParent,
@@ -54,6 +55,7 @@ import {
   type ReviewIntent,
   type ReviewIntentFacts,
   type ReviewIntentOutcomeByType,
+  type ReviewNoteContentChange,
 } from "../../core/review/intents";
 import { projectReviewDocument } from "../../core/review/document";
 import { reviewExpansionSide } from "../../core/review/expansion";
@@ -77,7 +79,11 @@ import { reviewNoteCapacityIssue } from "../../core/review/noteSize";
 import { createReviewStore, type ReviewStore } from "../../core/review/store";
 import type { ReviewDocument, ReviewNoteTarget, ReviewNote } from "../../core/review/types";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
-import { noDiffFileMatchesMessage } from "../../session/agent/errors";
+import {
+  noDiffFileMatchesMessage,
+  noLiveCommentMatchesMessage,
+  userNoteNotEditableMessage,
+} from "../../session/agent/errors";
 import type { ReviewAgentReveal } from "../../session/reviewSharedState";
 import type {
   AppliedCommentBatchResult,
@@ -87,6 +93,8 @@ import type {
   ClearedHighlightsResult,
   CommentBatchItemInput,
   CommentToolInput,
+  EditCommentToolInput,
+  EditedCommentResult,
   HighlightToolInput,
   HunkSessionState,
   NavigateToHunkToolInput,
@@ -895,6 +903,45 @@ export class ReviewSessionHost {
     };
   }
 
+  /**
+   * Replace the named text fields of one agent live comment, leaving everything else as it was.
+   *
+   * An empty optional field clears it. A reviewer's own note is refused: agents may remove those
+   * but never rewrite them. The review does not move, and replies stay attached because the
+   * comment keeps its id.
+   */
+  editLiveComment(
+    input: EditCommentToolInput,
+    options: { measureMarkup?: MeasureMarkupFn } = {},
+  ): EditedCommentResult {
+    const state = this.store.getSnapshot();
+    const { commentId } = input;
+    if (state.userNotes.some(({ note }) => note.id === commentId)) {
+      throw new Error(userNoteNotEditableMessage(commentId));
+    }
+    const current = state.liveNotes.find(({ note }) => note.id === commentId);
+    if (!current) {
+      throw new Error(noLiveCommentMatchesMessage(commentId));
+    }
+
+    const change: ReviewNoteContentChange = {
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
+      ...(input.rationale !== undefined ? { rationale: input.rationale || undefined } : {}),
+      ...(input.markup !== undefined ? { markup: input.markup || undefined } : {}),
+      ...(input.author !== undefined ? { author: input.author || undefined } : {}),
+    };
+    const feedback = this.markupFeedback(
+      change.markup,
+      reviewNoteAnchorLine(current.note).side,
+      options.measureMarkup,
+    );
+    const updatedAt = new Date(this.now()).toISOString();
+    const note = editStoredReviewNote(state, current, change, updatedAt);
+    this.store.dispatch({ type: "notes/replace-live", note });
+
+    return { commentId, updatedAt, ...feedback };
+  }
+
   /** Remove one daemon-addressable comment, including human notes by stable `user:*` id. */
   removeLiveComment(commentId: string): RemovedCommentResult {
     const isUserNote = commentId.startsWith("user:");
@@ -905,9 +952,7 @@ export class ReviewSessionHost {
             ? { type: "notes/remove-user", noteId: commentId }
             : { type: "notes/remove-live", noteId: commentId },
         ),
-      isUserNote
-        ? `No user note matches id ${commentId}.`
-        : `No live comment matches id ${commentId}.`,
+      isUserNote ? `No user note matches id ${commentId}.` : noLiveCommentMatchesMessage(commentId),
     );
 
     const snapshot = this.store.getSnapshot();

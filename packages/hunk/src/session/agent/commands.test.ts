@@ -69,6 +69,7 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
         "comment-add",
         "comment-apply",
         "comment-list",
+        "comment-edit",
         "comment-rm",
         "comment-clear",
         "highlight-add",
@@ -115,6 +116,10 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
       ],
     }),
     listComments: async () => [],
+    editComment: async () => ({
+      commentId: "comment-1",
+      updatedAt: "2026-05-10T00:00:00.000Z",
+    }),
     removeComment: async () => ({
       commentId: "comment-1",
       removed: true,
@@ -875,6 +880,11 @@ describe("session command compatibility checks", () => {
               },
             ];
           },
+          editComment: async (input) => {
+            calls.push("comment-edit");
+            expect(input).toMatchObject({ selector, commentId: "comment-1", summary: "Clearer" });
+            return { commentId: "comment-1", updatedAt: "2026-05-10T00:00:00.000Z" };
+          },
           removeComment: async (input) => {
             calls.push("comment-rm");
             expect(input.selector).toEqual(selector);
@@ -924,6 +934,17 @@ describe("session command compatibility checks", () => {
     expect(
       await runSessionCommand({
         kind: "session",
+        action: "comment-edit",
+        selector,
+        commentId: "comment-1",
+        summary: "Clearer",
+        output: "text",
+      } satisfies SessionCommandInput),
+    ).toBe("Edited live comment comment-1 in session session-1.\n");
+
+    expect(
+      await runSessionCommand({
+        kind: "session",
         action: "comment-rm",
         selector,
         commentId: "comment-1",
@@ -942,7 +963,13 @@ describe("session command compatibility checks", () => {
       } satisfies SessionCommandInput),
     ).toBe("Cleared 2 live comments from README.md in session session-1. Remaining comments: 0.\n");
 
-    expect(calls).toEqual(["navigate", "comment-list", "comment-rm", "comment-clear"]);
+    expect(calls).toEqual([
+      "navigate",
+      "comment-list",
+      "comment-edit",
+      "comment-rm",
+      "comment-clear",
+    ]);
   });
 
   test("routes highlight actions through the daemon and formats text output", async () => {
