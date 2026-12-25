@@ -744,6 +744,53 @@ describe("useExtensionPaneController", () => {
     }
   });
 
+  test("withholds new facts from a retained current-line pane until available answers", async () => {
+    const paneOptions = {
+      placement: "bottom",
+      height: { preferred: 3, min: 3, max: 3 },
+      defaultOpen: true,
+      currentLine: true,
+    } as const;
+    const guarded = registeredPane("meta", "guarded", {
+      ...paneOptions,
+      available: ({ currentLine }) => currentLine !== null,
+    });
+    const unguarded = registeredPane("meta", "unguarded", paneOptions);
+    const harness = await renderController({ extensions: loadResultWith([guarded, unguarded]) });
+    const isPlanned = (registered: RegisteredPane) =>
+      harness.current().paneLayout.panes.some(({ pane }) => pane.registered === registered);
+    const publishPaint = (cursorKey: string) =>
+      harness.current().onCurrentLinePaintChange({
+        status: "ready",
+        fileId: "file",
+        cursorKey,
+        paint: { side: "new", line: 1, render: () => null },
+      });
+
+    try {
+      await act(async () => {
+        harness.setCurrentLineCursor({ fileId: "file", stableKey: "first" });
+        publishPaint("first");
+      });
+      await harness.settle();
+      expect(isPlanned(guarded)).toBeTrue();
+      expect(harness.current().acceptedPanes.has(guarded)).toBeTrue();
+
+      // Moving the cursor leaves the old paint behind until the renderer publishes the new row.
+      await act(async () => harness.setCurrentLineCursor({ fileId: "file", stableKey: "second" }));
+      await harness.settle();
+      expect(isPlanned(guarded)).toBeTrue();
+      expect(harness.current().acceptedPanes.has(guarded)).toBeFalse();
+      expect(harness.current().acceptedPanes.has(unguarded)).toBeTrue();
+
+      await act(async () => publishPaint("second"));
+      await harness.settle();
+      expect(harness.current().acceptedPanes.has(guarded)).toBeTrue();
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
   test("retains an accepted current-line pane while replacement paint is pending", async () => {
     let calls = 0;
     const detail = registeredPane("meta", "line", {

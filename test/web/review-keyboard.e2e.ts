@@ -7,8 +7,10 @@
  * gap toggle, the theme menu, mouse parity for hunk selection, and the keys the page must
  * leave alone — anything typed into a field and every browser or OS chord.
  */
+import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   openTestThemeMenu,
   openTestViewMenu,
@@ -298,9 +300,9 @@ test("switches layout and view options from the keyboard", async ({ page }) => {
   await expect(page.getByTestId("layout-auto")).toHaveAttribute("aria-checked", "true");
 
   await page.keyboard.press("s");
-  await expect(page.locator("nav.sidebar")).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
   await page.keyboard.press("s");
-  await expect(page.locator("nav.sidebar")).toHaveCount(1);
+  await expect(page.locator(".sidebar")).toHaveCount(1);
 
   // The View menu's rows track the shortcuts while it is closed.
   await page.keyboard.press("w");
@@ -341,7 +343,7 @@ test("toggles the selected hunk's gap and collapses it in place", async ({ page 
   await expect(collapse).toHaveText("Hide 9 unchanged lines", { timeout: 15_000 });
   await collapse.click();
   await expect(collapse).toHaveCount(0);
-  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toHaveText(
+  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toContainText(
     "9 unchanged lines",
   );
 
@@ -375,7 +377,7 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
   await page.keyboard.type("]].1s");
   await expect(page.locator("#probe-input")).toHaveValue("]].1s");
   await expect(page.getByTestId("selected-hunk")).toHaveAttribute("data-hunk-index", "0");
-  await expect(page.locator("nav.sidebar")).toHaveCount(1);
+  await expect(page.locator(".sidebar")).toHaveCount(1);
   await expect(page.locator(".review-app")).toHaveAttribute("data-layout", "split");
   await page.locator("#probe-input").blur();
 
@@ -421,7 +423,9 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
 test("keeps focus order sane and the open theme menu accessible", async ({ page }) => {
   await openTestReview(page);
 
-  // Toolbar first, then the sidebar, then the stream.
+  // The skip link first, then the toolbar, the sidebar, and the stream.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to review" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("toggle-sidebar")).toBeFocused();
   const order: string[] = [];
@@ -452,4 +456,30 @@ test("keeps focus order sane and the open theme menu accessible", async ({ page 
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
     .map((violation) => violation.id);
   expect(serious).toEqual([]);
+});
+
+// Intent: `Y` right after `]` copies the hunk `]` selected, as the exact text git produced, and
+// a clipboard the browser refuses is reported instead of failing silently.
+test("copies the selected hunk as raw diff text", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openTestReview(page);
+  const patch = execFileSync("git", ["diff", "--staged", "--", "src/app/main.ts"], {
+    cwd: review!.repo!,
+    encoding: "utf8",
+  }).replaceAll("\r\n", "\n");
+  const secondHunk = patch.slice(patch.lastIndexOf("\n@@ ") + 1);
+
+  await page.locator(".review-stream").focus();
+  await page.keyboard.press("]");
+  await page.keyboard.press("Y");
+  await expect(page.getByTestId("toasts")).toContainText("Copied hunk to clipboard");
+  // Windows clipboards hand text back with CRLF line endings.
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replaceAll("\r\n", "\n")).toBe(secondHunk);
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await page.keyboard.press("Y");
+  await expect(page.locator('.toast[data-tone="error"]')).toContainText("Could not copy the hunk");
 });

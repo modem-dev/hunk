@@ -1,5 +1,13 @@
 import { MouseButton, type MouseEvent as TuiMouseEvent } from "@opentui/core";
-import { Component, memo, useMemo, useRef, type ReactNode } from "react";
+import {
+  Component,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type {
   ExtensionDiffFile,
   ExtensionNotifyType,
@@ -17,6 +25,7 @@ import { HUNK_FILES_PANE_KEY } from "../../../extensions/extensionIds";
 import type { ExtensionNotifySink, RegisteredPane } from "../../../extensions/types";
 import { createGuardedReviewNavigation } from "../../lib/extensionNavigation";
 import { toExtensionPaintTheme } from "../../lib/extensionPaintTheme";
+import type { PaneAvailabilityAnswers } from "../../lib/paneAvailabilityAnswers";
 import type { AppTheme } from "../../themes";
 
 function describeError(error: unknown) {
@@ -105,6 +114,48 @@ export interface ExtensionPaneHostProps {
   presentation?: ExtensionReviewPresentationControls;
   onActivateSurface?: (paneKey: string) => void;
   onRenderFailure?: () => void;
+}
+
+/** Review facts one pane render reads together, and `available` accepts or turns down together. */
+type PaneReviewFacts = Pick<
+  ExtensionPaneHostProps,
+  | "registered"
+  | "review"
+  | "reviewGeneration"
+  | "fileViews"
+  | "selectedFileId"
+  | "selectedHunkIndex"
+  | "placement"
+  | "currentLine"
+>;
+
+/** Return the current facts once accepted, otherwise the last ones that committed as accepted. */
+function useAcceptedReviewFacts(
+  accepted: boolean,
+  current: PaneReviewFacts,
+): PaneReviewFacts | null {
+  const lastAcceptedRef = useRef<PaneReviewFacts | null>(null);
+
+  useLayoutEffect(() => {
+    if (accepted) lastAcceptedRef.current = current;
+  });
+
+  return accepted ? current : lastAcceptedRef.current;
+}
+
+/** Watch nothing, for a pane mounted without availability answers. */
+const subscribeToNothing = () => () => undefined;
+
+/** Return whether a pane has accepted this round, and render again once its answer arrives. */
+function useAnsweredAvailability(
+  registered: RegisteredPane,
+  answers: PaneAvailabilityAnswers | undefined,
+  round: object | undefined,
+): boolean {
+  return useSyncExternalStore(
+    answers?.subscribe ?? subscribeToNothing,
+    () => !answers || !round || !registered.pane.available || answers.accepts(registered, round),
+  );
 }
 
 /** Mount a public pane component inside the exact rectangle planned by the host. */
@@ -251,7 +302,7 @@ function ExtensionPaneHostView({
 }
 
 /** Avoid repainting panes that did not opt into current-line updates. */
-export const ExtensionPaneHost = memo(
+const MemoizedExtensionPaneHostView = memo(
   ExtensionPaneHostView,
   (previous, next) =>
     previous.registered === next.registered &&
@@ -273,3 +324,47 @@ export const ExtensionPaneHost = memo(
     previous.onActivateSurface === next.onActivateSurface &&
     (!next.registered.pane.currentLine || previous.currentLine === next.currentLine),
 );
+
+/**
+ * Mounts a pane on the last review facts its `available` accepted.
+ *
+ * A pane outlives its answer while Hunk asks `available` about a new selection, while current-line
+ * paint is pending, and through its exit slide. Those renders keep local state and may move the
+ * pane, but the component can rely on its own `available`, so facts it has not accepted never reach
+ * it: a throw there would quarantine a pane that did nothing wrong. Bounds, theme, and host actions
+ * stay live throughout.
+ */
+export function ExtensionPaneHost({
+  accepted = true,
+  availabilityAnswers,
+  availabilityRound,
+  registered,
+  review,
+  reviewGeneration,
+  fileViews,
+  selectedFileId,
+  selectedHunkIndex,
+  placement,
+  currentLine,
+  ...host
+}: ExtensionPaneHostProps & {
+  /** False while the pane awaits, or has lost, acceptance of the current review facts. */
+  accepted?: boolean;
+  /** With the round, holds a pane that has an `available` until it answers for these facts. */
+  availabilityAnswers?: PaneAvailabilityAnswers;
+  availabilityRound?: object;
+}) {
+  const answered = useAnsweredAvailability(registered, availabilityAnswers, availabilityRound);
+  const facts = useAcceptedReviewFacts(accepted && answered, {
+    registered,
+    review,
+    reviewGeneration,
+    fileViews,
+    selectedFileId,
+    selectedHunkIndex,
+    placement,
+    currentLine,
+  });
+
+  return facts ? <MemoizedExtensionPaneHostView {...host} {...facts} /> : null;
+}

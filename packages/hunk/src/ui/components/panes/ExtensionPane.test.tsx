@@ -11,6 +11,7 @@ import type {
 } from "../../../extension-api/types";
 import { toReadOnlyFileViews } from "../../../extensions/events";
 import type { RegisteredPane } from "../../../extensions/types";
+import { createPaneAvailabilityAnswers } from "../../lib/paneAvailabilityAnswers";
 import { resolveTheme } from "../../themes";
 import { ExtensionPaneHost } from "./ExtensionPane";
 
@@ -103,6 +104,119 @@ describe("ExtensionPaneHost props", () => {
         expect(receivedGeneration).toBe("generation-a");
       },
     );
+  });
+});
+
+describe("ExtensionPaneHost availability", () => {
+  test("holds the last accepted facts while the host moves a pane it is retiring", async () => {
+    const files = createTestFiles();
+    const fileViews = toReadOnlyFileViews(files);
+    const seen: string[] = [];
+    let setFrame!: (frame: { accepted: boolean; selectedFileId: string; width: number }) => void;
+    const registered = registeredView((props) => {
+      seen.push(`${props.selectedFileId}@${props.width}`);
+      return <text content={`pane ${props.selectedFileId}`} />;
+    });
+
+    function Harness() {
+      const [frame, updateFrame] = useState({
+        accepted: false,
+        selectedFileId: "beta",
+        width: 30,
+      });
+      setFrame = updateFrame;
+      return (
+        <ExtensionPaneHost
+          {...frame}
+          registered={registered}
+          files={files}
+          fileViews={fileViews}
+          selectedHunkIndex={0}
+          theme={resolveTheme("github-dark-default", null)}
+          height={10}
+          placement="left"
+          currentLine={null}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={() => {}}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />
+      );
+    }
+
+    await withPane(<Harness />, async () => {
+      // Nothing has been accepted yet, so there is nothing the component may be shown.
+      expect(seen).toEqual([]);
+
+      await act(async () => setFrame({ accepted: true, selectedFileId: "alpha", width: 30 }));
+      await act(async () => setFrame({ accepted: false, selectedFileId: "beta", width: 30 }));
+      await act(async () => setFrame({ accepted: false, selectedFileId: "beta", width: 20 }));
+      expect(seen).toEqual(["alpha@30", "alpha@20"]);
+
+      await act(async () => setFrame({ accepted: true, selectedFileId: "beta", width: 20 }));
+      expect(seen.at(-1)).toBe("beta@20");
+    });
+  });
+
+  test("shows new facts once the pane accepts them, without its parent rendering again", async () => {
+    const files = createTestFiles();
+    const fileViews = toReadOnlyFileViews(files);
+    const answers = createPaneAvailabilityAnswers();
+    const rounds = [{}, {}, {}];
+    const seen: string[] = [];
+    let parentRenders = 0;
+    let setFrame!: (frame: { round: number; selectedFileId: string }) => void;
+    const registered = registeredView((props) => {
+      seen.push(String(props.selectedFileId));
+      return <text content={`pane ${props.selectedFileId}`} />;
+    });
+    registered.pane.available = () => true;
+    answers.publish(rounds[0]!, new Set([registered]));
+
+    function Harness() {
+      const [frame, updateFrame] = useState({ round: 0, selectedFileId: "alpha" });
+      setFrame = updateFrame;
+      parentRenders += 1;
+      return (
+        <ExtensionPaneHost
+          availabilityAnswers={answers}
+          availabilityRound={rounds[frame.round]}
+          registered={registered}
+          files={files}
+          fileViews={fileViews}
+          selectedFileId={frame.selectedFileId}
+          selectedHunkIndex={0}
+          theme={resolveTheme("github-dark-default", null)}
+          width={30}
+          height={10}
+          placement="left"
+          currentLine={null}
+          keybindings={TEST_KEYBINDINGS}
+          notify={() => {}}
+          onSelectFile={() => {}}
+          onSelectHunk={() => {}}
+          onRevealLine={() => "line"}
+        />
+      );
+    }
+
+    await withPane(<Harness />, async () => {
+      expect(seen).toEqual(["alpha"]);
+
+      await act(async () => setFrame({ round: 1, selectedFileId: "beta" }));
+      expect(seen).toEqual(["alpha"]);
+
+      const rendersBeforeAnswer = parentRenders;
+      await act(async () => answers.publish(rounds[1]!, new Set([registered])));
+      expect(seen).toEqual(["alpha", "beta"]);
+      expect(parentRenders).toBe(rendersBeforeAnswer);
+
+      // Turned down: the pane keeps the last file it accepted until the host retires it.
+      await act(async () => setFrame({ round: 2, selectedFileId: "alpha" }));
+      await act(async () => answers.publish(rounds[2]!, new Set()));
+      expect(seen).toEqual(["alpha", "beta"]);
+    });
   });
 });
 

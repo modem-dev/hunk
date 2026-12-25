@@ -416,8 +416,8 @@ describe("review metadata reloads", () => {
       }
 
       expect(committed.at(-1)?.review).toBe(fixture.bootstrap.review);
-      expect(watch.sources).toHaveLength(2);
-      expect(watch.sources[0]?.closeCount).toBe(1);
+      expect(watch.sources).toHaveLength(1);
+      expect(watch.sources[0]?.closeCount).toBe(0);
     } finally {
       await act(async () => setup.renderer.destroy());
       rmSync(fixture.directory, { recursive: true, force: true });

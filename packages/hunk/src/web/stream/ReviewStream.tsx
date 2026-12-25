@@ -4,7 +4,7 @@
  *
  * Selecting a file in the sidebar scrolls this stream to it; it never narrows the stream to
  * one file. Files mount Pierre only as they approach the viewport and unmount when they are
- * far away, and every unmounted file keeps the height it was last measured at (or the
+ * far away, and every file that is not drawn keeps the height it was last measured at (or the
  * height its row count reserves), so the scrollbar stays stable and a 2,000-file review stays
  * responsive.
  *
@@ -18,8 +18,9 @@
  *   added with `--focus`) may name an exact line or note; the hunk reveal then lands on that
  *   line or note card instead of the hunk's first row. Files drawing or landing around a
  *   revealed target change height, so the target is held in place (and keeps the selection)
- *   for a moment after the reveal, and for as long as a long review is still loading, until
- *   the reader's own wheel, touch, pointer, or key input, or a scroll command.
+ *   for as long as files are still loading or drawing, however slow the page, and for a moment
+ *   after the last one, until the reader's own wheel, touch, pointer, or key input, or a scroll
+ *   command.
  * - Viewport anchoring. When the reader scrolls by hand — wheel, scrollbar, keys, or the
  *   page's own scroll commands — and the scroll settles, the hunk nearest the viewport's
  *   middle becomes the selection through `selection/anchor`, which never moves a viewport
@@ -62,6 +63,7 @@ import {
 import type { ReviewViewedStatus } from "../viewed/viewedFiles";
 import { planReviewFileRender, reviewDrawnRows, type ReviewFileRenderPlan } from "./fileProjection";
 import { estimateReviewFileGeometry, type ReviewFileGeometry } from "./hunkGeometry";
+import { updateMountedFiles, type FileProximity } from "./mountedFiles";
 import { StreamMeasurements } from "./streamMeasurements";
 
 const NO_HIGHLIGHTS: readonly ReviewAgentHighlight[] = [];
@@ -84,9 +86,9 @@ const EDGE_HOLD_MAX_MS = 5_000;
 const SCROLL_SETTLE_MS = 120;
 
 /**
- * How long a reveal keeps its target in place after a load has finished: the target's own
- * file drawing (a hunk placed by estimate), or files around it drawing taller or shorter than
- * they reserved. Rapid jumps land before those files draw.
+ * How long a reveal keeps its target in place once nothing near it is left to load or draw:
+ * late changes such as a font or a preview still move it. Files that are loading or drawing
+ * do not spend this time, because a slow page can take longer than any fixed wait.
  */
 const REVEAL_SETTLE_MS = 3_000;
 
@@ -228,13 +230,15 @@ interface RevealHold {
   /** Where the target and the viewport were in the stream when the hold last placed it. */
   top: number;
   scrollTop: number;
-  /** Until when, once the review has loaded, layout around the target is still followed. */
+  /** Until when layout around the target is still followed, once `unsettled` is false. */
   settleUntil: number;
+  /** Whether files were still loading or drawing when the hold last placed its target. */
+  unsettled: boolean;
   /**
    * Set until the reader takes over (wheel, touch, pointer, key, or a scroll command): files
    * around the target that change height as they draw or land leave the target where the
-   * reveal put it, and the selection stays on it, for `settleUntil` and for as long as a long
-   * review is still loading.
+   * reveal put it, and the selection stays on it, while the hold is `unsettled` and then
+   * until `settleUntil`.
    */
   followLayout?: true;
 }
@@ -377,23 +381,23 @@ export function ReviewStream(props: ReviewStreamProps) {
     if (!root) return;
     const observer = new IntersectionObserver(
       (entries) => {
+        const observations: FileProximity[] = [];
+        const bodies = new Map<string, Element>();
+        for (const entry of entries) {
+          const fileKey = (entry.target as HTMLElement).dataset.fileKey;
+          if (!fileKey) continue;
+          observations.push({ fileKey, near: entry.isIntersecting });
+          const body = entry.target.querySelector(".file-body");
+          if (body) bodies.set(fileKey, body);
+        }
         setMounted((current) => {
-          let next: Set<string> | undefined;
-          for (const entry of entries) {
-            const key = (entry.target as HTMLElement).dataset.fileKey;
-            if (!key) continue;
-            if (entry.isIntersecting && !current.has(key)) {
-              next ??= new Set(current);
-              next.add(key);
-            } else if (!entry.isIntersecting && current.has(key)) {
-              const body = entry.target.querySelector(".file-body");
-              if (body) heights.set(key, body.getBoundingClientRect().height);
-              geometries.delete(key);
-              next ??= new Set(current);
-              next.delete(key);
-            }
+          const update = updateMountedFiles(current, observations);
+          for (const fileKey of update.unmounted) {
+            const body = bodies.get(fileKey);
+            if (body) heights.set(fileKey, body.getBoundingClientRect().height);
+            geometries.delete(fileKey);
           }
-          return next ?? current;
+          return update.mounted;
         });
       },
       { root, rootMargin: MOUNT_MARGIN },
@@ -441,6 +445,8 @@ export function ReviewStream(props: ReviewStreamProps) {
 
   // What the last reveal put on screen; scrolling that leaves it in place is not the reader.
   const hold = useRef<RevealHold | undefined>(undefined);
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
   const releasePin = useRef<(() => void) | undefined>(undefined);
   const layoutListeners = useRef(new Set<() => void>());
 
@@ -461,6 +467,7 @@ export function ReviewStream(props: ReviewStreamProps) {
         top: landed.top,
         scrollTop: root.scrollTop,
         settleUntil: performance.now() + REVEAL_SETTLE_MS,
+        unsettled: true,
         followLayout: true,
       };
     },
@@ -496,21 +503,32 @@ export function ReviewStream(props: ReviewStreamProps) {
   }, [hunkToken]);
 
   /**
+   * Whether files near a revealed target are still to change height: the review is loading,
+   * the target's file has not come near the viewport yet, or a mounted diff has not drawn.
+   */
+  const revealUnsettled = useCallback((root: HTMLElement, fileKey: string) => {
+    if (latest.current.props.loading === true || !mountedRef.current.has(fileKey)) return true;
+    return root.querySelector(".pierre-host[data-undrawn]") !== null;
+  }, []);
+
+  /**
    * Scroll a followed reveal's target back to its place when the stream moved it, and say
    * whether the reveal is still being followed. A target the end of the stream kept lower than
    * its place rises to it once the stream grows.
    *
-   * Once the review has loaded, following lasts `REVEAL_SETTLE_MS`, and a viewport that moved
-   * on its own (not with the target, as the browser's scroll anchoring moves it, and not
-   * clamped by a stream that shrank) is the reader, which ends it. While a long review loads,
-   * only the reader's input ends it, since landing files move the viewport in every way.
+   * Following lasts while files load or draw and `REVEAL_SETTLE_MS` after the last of them.
+   * The change that settles the last file arrives after it has drawn, so expiry reads what the
+   * previous placement saw. Once the review has loaded, a viewport that moved on its own (not
+   * toward the target, as the browser's scroll anchoring moves it, and not clamped by a stream
+   * that shrank) is the reader, which ends it. While a long review loads, only the reader's
+   * input ends it, since landing files move the viewport in every way.
    */
   const followReveal = useCallback(() => {
     const root = scrollRef.current;
     const held = hold.current;
     if (!root || !held?.followLayout) return false;
     const loading = latest.current.props.loading === true;
-    if (!loading && performance.now() > held.settleUntil) {
+    if (!held.unsettled && performance.now() > held.settleUntil) {
       releaseRevealHold(held);
       return false;
     }
@@ -522,8 +540,13 @@ export function ReviewStream(props: ReviewStreamProps) {
     if (!loading && Math.abs(root.scrollTop - top) > HOLD_TOLERANCE_PX) {
       const scrolled = root.scrollTop - held.scrollTop;
       const clamped = scrolled < 0 && root.scrollTop >= root.scrollHeight - root.clientHeight - 1;
-      const followedTarget = Math.abs(scrolled - (target.top - held.top)) <= HOLD_TOLERANCE_PX;
-      if (Math.abs(scrolled) > HOLD_TOLERANCE_PX && !clamped && !followedTarget) {
+      // Scroll anchoring follows whatever it anchored to at the top of the viewport, which can
+      // move less than the target: a hunk also shifts inside its own file as that file draws.
+      const shift = target.top - held.top;
+      const anchored =
+        scrolled >= Math.min(0, shift) - HOLD_TOLERANCE_PX &&
+        scrolled <= Math.max(0, shift) + HOLD_TOLERANCE_PX;
+      if (!clamped && !anchored) {
         releaseRevealHold(held);
         return false;
       }
@@ -532,8 +555,11 @@ export function ReviewStream(props: ReviewStreamProps) {
     held.viewportY = target.top - root.scrollTop;
     held.top = target.top;
     held.scrollTop = root.scrollTop;
+    const wasUnsettled = held.unsettled;
+    held.unsettled = revealUnsettled(root, held.fileKey);
+    if (wasUnsettled || held.unsettled) held.settleUntil = performance.now() + REVEAL_SETTLE_MS;
     return true;
-  }, [targetTop]);
+  }, [revealUnsettled, targetTop]);
 
   // A file that drew corrects a reveal that had to estimate where its hunk was, or that the
   // file pushed out of place.
@@ -760,8 +786,6 @@ export function ReviewStream(props: ReviewStreamProps) {
   // observed from the moment it is created until it is removed (`observeBody`), so a body that
   // collapsing a viewed file destroyed and expanding it re-created is measured like the first.
   // A body that is not mounted only holds its reserved height, which is not a measurement.
-  const mountedRef = useRef(mounted);
-  mountedRef.current = mounted;
   const bodyObserver = useRef<ResizeObserver | undefined>(undefined);
   const observedBodies = useRef(new Set<Element>());
   const observeBody = useCallback(

@@ -324,6 +324,33 @@ describe("startup planning", () => {
     expect(resolved).toBe(true);
   });
 
+  test("announces an interactive review before its changeset loads, and no other", async () => {
+    const plan = async (options: { stdoutIsTTY: boolean; web?: boolean }) => {
+      const order: string[] = [];
+      const input: CliInput = {
+        kind: "vcs",
+        staged: false,
+        options: { vcs: "git", ...(options.web && { web: true }) },
+      };
+      await prepareStartupPlan(["bun", "hunk", "diff"], {
+        parseCliImpl: async () => input,
+        resolveRuntimeCliInputImpl: (value) => value,
+        resolveConfiguredCliInputImpl: (value) => createTestConfigResolution(value),
+        loadAppBootstrapImpl: async (value) => {
+          order.push("changeset");
+          return createBootstrap(value);
+        },
+        usesPipedPatchInputImpl: () => false,
+        stdoutIsTTY: options.stdoutIsTTY,
+        onInteractiveReviewLoading: () => order.push("interface"),
+      });
+      return order;
+    };
+
+    expect(await plan({ stdoutIsTTY: true })).toEqual(["interface", "changeset"]);
+    expect(await plan({ stdoutIsTTY: true, web: true })).toEqual(["changeset"]);
+  });
+
   test("serves a bundled `gh pr --web` review through the headless web plan", async () => {
     const patch = [
       "diff --git a/src/a.ts b/src/a.ts",

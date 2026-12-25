@@ -6,6 +6,7 @@ import type {
 } from "../extension-api/types";
 import { toUserFacingError } from "../core/run/errors";
 import { utf8ByteLength } from "../core/review/validation";
+import { requireVcsStatusCapability } from "./vcsStatusCapability";
 
 const text = z
   .string()
@@ -246,18 +247,8 @@ export function normalizeVcsStatusSnapshot(value: unknown): ExtensionVcsStatusSn
 /** Wrap the optional public capability with bounded result checks and error translation. */
 export function toInternalVcsStatus(value: unknown): ExtensionVcsStatusCapability | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object")
-    throw new Error("VCS status must be a capability object.");
-  const capability = value as ExtensionVcsStatusCapability;
+  const capability = requireVcsStatusCapability(value);
   const { read, readSiblings, planReview, watchPlan } = capability;
-  if (
-    typeof read !== "function" ||
-    typeof readSiblings !== "function" ||
-    typeof planReview !== "function" ||
-    (watchPlan !== undefined && typeof watchPlan !== "function")
-  ) {
-    throw new Error("VCS status must provide read(), readSiblings(), and planReview() functions.");
-  }
   /** Translate failures without swallowing cancellation or publishing late results. */
   const run = async <T>(signal: AbortSignal | undefined, task: () => Promise<T>) => {
     signal?.throwIfAborted();

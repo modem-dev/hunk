@@ -13,7 +13,8 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { encodeTestPng } from "./fixtures/preview-review";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
