@@ -16,13 +16,21 @@ function openSpoolFile() {
   // Windows cannot unlink a file that is still open.
   if (process.platform === "win32") return undefined;
   let directory: string | undefined;
+  let fd: number | undefined;
   try {
     directory = mkdtempSync(join(tmpdir(), "hunk-"));
-    return openSync(join(directory, "stdout"), "wx+", 0o600);
+    fd = openSync(join(directory, "stdout"), "wx+", 0o600);
+    rmSync(directory, { recursive: true, force: true });
+    return fd;
   } catch {
+    // A network filesystem can refuse to remove the folder of an open file, so close it and retry.
+    if (fd !== undefined) closeSync(fd);
+    try {
+      if (directory) rmSync(directory, { recursive: true, force: true });
+    } catch {
+      // The private folder stays behind, but the command can still run through a pipe.
+    }
     return undefined;
-  } finally {
-    if (directory) rmSync(directory, { recursive: true, force: true });
   }
 }
 

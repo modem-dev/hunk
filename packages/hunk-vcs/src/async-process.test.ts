@@ -296,6 +296,43 @@ describe("abortable bundled VCS subprocesses", () => {
     expect(process.listenerCount("SIGINT") + process.listenerCount("exit")).toBe(before);
   });
 
+  test.skipIf(process.platform === "win32")(
+    "reads a pipe and keeps no file open when its spool folder cannot be removed at once",
+    async () => {
+      const temporaryRoot = createTestDirectory();
+      // Named imports are bound when a module loads, so the failure needs a process of its own.
+      const owner = Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          `const fs = require("node:fs");
+           const { closeSync, openSync, rmSync } = fs;
+           const open = new Set();
+           let removals = 0;
+           fs.openSync = (...args) => { const fd = openSync(...args); open.add(fd); return fd; };
+           fs.closeSync = (fd) => { closeSync(fd); open.delete(fd); };
+           fs.rmSync = (...args) => {
+             removals += 1;
+             if (removals === 1) throw new Error("directory not empty");
+             rmSync(...args);
+           };
+           const { runAbortableCommand } = await import(${JSON.stringify(resolve(import.meta.dir, "async-process.ts"))});
+           const { stdout } = await runAbortableCommand([process.execPath, "-e", "process.stdout.write('ok')"], { cwd: process.cwd(), spoolStdout: true });
+           console.log(JSON.stringify({ stdout, removals, open: open.size }));`,
+        ],
+        { env: { ...process.env, TMPDIR: temporaryRoot }, stdout: "pipe", stderr: "pipe" },
+      );
+
+      expect(await new Response(owner.stderr).text()).toBe("");
+      expect(await new Response(owner.stdout).json()).toEqual({
+        stdout: "ok",
+        removals: 2,
+        open: 0,
+      });
+      expect(readdirSync(temporaryRoot)).toEqual([]);
+    },
+  );
+
   test("reads a pipe when no spool file can be created", async () => {
     process.env.TMPDIR = join(createTestDirectory(), "missing");
 
