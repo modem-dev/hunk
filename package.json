@@ -18,6 +18,7 @@
     "generate:skill": "bun run ./scripts/generate/generate-skill.ts",
     "generate:session-wire": "bun run ./scripts/generate/generate-session-wire.ts",
     "generate:theme-colors": "bun run ./scripts/generate/generate-theme-diff-colors.ts",
+    "generate:cjk-manifest": "bun run ./test/cjk-conformance/generate.ts && oxfmt --write ./test/cjk-conformance/manifest.json",
     "generate:docs": "bun run ./scripts/generate/generate-docs.ts",
     "generate:changelog": "bun run ./scripts/generate/generate-changelog.ts",
     "generate:og": "bun run ./website/scripts/generate-og.ts",
@@ -44,6 +45,7 @@
     "test:windows": "bun run ./scripts/test/run-test-suite.ts --group=windows && bun run ./scripts/test/run-test-suite.ts --group=windows-ui",
     "test:theme-contrast": "bun test packages/hunk/src/ui/themes.test.ts --test-name-pattern contrast",
     "test:integration": "bun run ./scripts/test/run-test-suite.ts --group=integration",
+    "test:cjk": "bun test ./test/cjk-conformance",
     "test:session-broker-node": "bun run ./scripts/test/test-session-broker-node.ts",
     "test:web": "bun run build:web && playwright test --config test/web/playwright.config.ts --trace off",
     "test:tty-smoke": "HUNK_RUN_TTY_SMOKE=1 \"${npm_execpath:-bun}\" test ./test/smoke",
@@ -79,6 +81,7 @@
     "bench:resize-memory": "bun run benchmarks/resize-memory.ts",
     "bench:daemon-memory": "bun run scripts/benchmarks/daemon-memory-check.ts",
     "bench:competitors": "bun run benchmarks/competitors.ts",
+    "bench:cjk-competitors": "bun run benchmarks/cjk-competitors.ts",
     "nix:update-lock": "nix run .#update-bun-lock"
   },
   "devDependencies": {

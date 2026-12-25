@@ -15,6 +15,7 @@ test/
   session-broker-node/     real Node adapter conformance
   session-broker-runtime/  shared Bun/Node connection fixtures
   pty/                     live PTY-driven UI integration
+  cjk-conformance/         opt-in CJK/Unicode corpus, cell-grid checks, and known defects
   smoke/                   opt-in terminal transcript checks
   web/                     Playwright checks of the daemon-served browser review page
 ```
@@ -30,6 +31,8 @@ test/
 - Use `test/session-broker-node/`, `test/session-broker-runtime/`, and `test/fixtures/` for portable
   broker adapter behavior and shared cross-runtime fixtures.
 - Use `test/pty/` for resize, navigation, mouse, layout, scrolling, and note visibility in a live UI.
+- Use `test/cjk-conformance/` for text whose terminal width or cluster boundaries matter; add the
+  line to its corpus so Hunk and other tools are checked against the same declared widths.
 - Use `test/smoke/` for transcript-level rendering checks on a real TTY.
 - Use `test/web/` for the browser review page in real Chromium against a real daemon and session.
 
@@ -42,6 +45,7 @@ test/
 | `bun test ./test/review-conformance`    | Shared review fixtures and registered consumer projections                                                                              |
 | `bun run test:session-broker-node`      | Real Node listener/adapter conformance using the checked-in cross-runtime fixtures                                                      |
 | `bun run test:integration`              | PTY-backed tests under `test/pty/`                                                                                                      |
+| `bun run test:cjk`                      | Opt-in, Linux-only CJK/Unicode conformance under `test/cjk-conformance/`; about 20 seconds, not run in CI                               |
 | `bun run test:tty-smoke`                | Opt-in real-TTY smoke tests under `test/smoke/`                                                                                         |
 | `bun run build:web && bun run test:web` | Playwright tests under `test/web/` (`*.e2e.ts`) against a daemon and session from source; builds the page first                         |
 | `bun run test:install-vm`               | Opt-in Firecracker install compatibility scenarios under `test/cli/install-vm/`                                                         |
