@@ -52,6 +52,7 @@ packages/hunk/src/web/
   notes/noteCards.ts           note cards as DOM for Pierre's line annotations
   notes/stmlDom.ts             STML markup to DOM through the shared parser and roles
   notes/noteTargets.ts         a picked line or range -> hunk, target, expanded-line proof
+  notes/composerViewport.ts    the line `c` writes on; scrolling an open composer into view
   notes/composerStore.ts       open composers per tab; drafts in sessionStorage
   notes/noteActions.ts         composer -> notes/add-user or notes/edit-user; removal intents
   notes/NoteComposerView.tsx   one composer form in the diff flow
@@ -584,6 +585,12 @@ the shared-state snapshot lists only marks that still match each file's `content
   content the reader did not see.
 - **Composers.** Opening a composer (`c`, reply, edit, a gutter pick) first shows that file's
   diff: a rendered Markdown file returns to Diff and a collapsed viewed file expands.
+- **Composer placement** (`notes/composerViewport.ts`). `c` writes on the selected hunk's default
+  line while that line is in view, else on the hunk's drawn line nearest the middle of the
+  viewport, so a tall hunk never opens its composer off screen. A composer just asked for that
+  sits past an edge is scrolled clear of it, once: one that remounts as its file does never pulls
+  the viewport. Canceling gives back the place that scroll moved the reader from, unless they
+  have scrolled since.
 - **Progress.** The review bar along the bottom shows "12 of 47 viewed" over the files the
   shared filter leaves visible, counted by `countReviewViewedFiles` in `core/review/overview.ts`,
   which the Overview tab uses too. Beside it, "Next unviewed" names the first file after the
