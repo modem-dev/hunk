@@ -384,10 +384,16 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       const index = state.expandedGaps.findIndex(
         (gap) => gap.fileKey === action.fileKey && gap.gapId === action.gapId,
       );
-      if (index >= 0 && state.expandedGaps[index]!.expanded === action.expanded) {
+      const current = state.expandedGaps[index];
+      if (current?.expanded === action.expanded && current.shownLines === action.shownLines) {
         return state;
       }
-      const gap = { fileKey: action.fileKey, gapId: action.gapId, expanded: action.expanded };
+      const gap = {
+        fileKey: action.fileKey,
+        gapId: action.gapId,
+        expanded: action.expanded,
+        ...(action.shownLines !== undefined ? { shownLines: action.shownLines } : {}),
+      };
       const expandedGaps = [...state.expandedGaps];
       if (index >= 0) {
         expandedGaps[index] = gap;

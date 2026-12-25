@@ -161,7 +161,7 @@ describe("buildLineCursors", () => {
       120,
       true,
       false,
-      new Set([reviewGapId("before", 0)]),
+      new Map([[reviewGapId("before", 0), Infinity]]),
       { kind: "loaded", text: source },
     );
 

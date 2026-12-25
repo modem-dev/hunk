@@ -158,7 +158,7 @@ export interface BuildAppCommandsOptions {
   toggleAgentNotes: () => void;
   toggleCopyDecorations: () => void;
   toggleFocusArea: () => void;
-  toggleGapForSelectedHunk: () => void;
+  toggleGapForSelectedHunk: (whole?: boolean) => void;
   toggleHelp: () => void;
   toggleHunkHeaders: () => void;
   toggleLineNumbers: () => void;
@@ -303,6 +303,7 @@ function builtinCommandHandlers(
     "hunk.view.toggleHunkHeaders": { run: () => options.toggleHunkHeaders() },
     "hunk.view.toggleCopyDecorations": { run: () => options.toggleCopyDecorations() },
     "hunk.review.toggleHunkGap": { run: () => options.toggleGapForSelectedHunk() },
+    "hunk.review.toggleWholeHunkGap": { run: () => options.toggleGapForSelectedHunk(true) },
     "hunk.review.editSelectedFile": { run: () => options.triggerEditSelectedFile() },
     "hunk.review.previousHunk": {
       run: (_key, count, entry) => runSelectionMove(options, entry, count),

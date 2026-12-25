@@ -802,6 +802,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.review.previousFile": semantic,
       "hunk.review.nextFile": semantic,
       "hunk.review.toggleHunkGap": semantic,
+      "hunk.review.toggleWholeHunkGap": semantic,
       "hunk.review.previousAnnotatedHunk": semantic,
       "hunk.review.nextAnnotatedHunk": semantic,
       "hunk.review.previousAnnotatedFile": semantic,

@@ -270,6 +270,7 @@ export function App({
     reviewProducer,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
+    expandStep: bootstrap.initialExpandStep,
   });
   const initialNavigationApplied = useRef(false);
   useEffect(() => {

@@ -38,6 +38,7 @@ wrap_lines = false
 hunk_headers = true
 file_gap = 1
 hunk_gap = 0
+expand_step = 0
 menu_bar = true
 animations = true
 sidebar = "auto"
@@ -54,3 +55,5 @@ Set `animations = false` to make panes open and close immediately.
 `cursor_line` chooses how the line you are on is marked: `row` highlights the whole row, `number` marks only its line number, and `off` removes the marker and returns `k` / `j` to scrolling the view one row at a time. Switch it mid-review from the View menu, or set `--cursor-line <style>` for a single run.
 
 `file_gap` is the number of rows between files, including the `─` rule. `1` is the current look; `0` hides the rule; larger values add blank rows above it. `hunk_gap` inserts blank rows before each hunk after the first in a file.
+
+`expand_step` limits how many unchanged lines one press of `z`, or one click on a collapsed row, reveals. Lines appear next to the hunk first, and the collapsed row keeps counting what is still hidden until nothing is left; the next press collapses the gap again. The default `0` reveals the whole gap. `Z` or Shift+click always expands the rest of a gap, or collapses it once it is fully open. The browser review ignores this setting and expands whole gaps.

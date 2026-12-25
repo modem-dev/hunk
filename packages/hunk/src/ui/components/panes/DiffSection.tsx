@@ -1,4 +1,5 @@
 import { memo } from "react";
+import type { ReviewExpandedGaps } from "../../../core/review/expansion";
 import type { DiffFile } from "../../../core/changeset/model";
 import type { LayoutMode } from "../../../core/run/commandInputs";
 import type { UserNoteLineTarget } from "../../../core/liveComments";
@@ -21,7 +22,7 @@ import type { ResolvedFileViewLayout } from "../../fileViews/useFileViews";
 
 interface DiffSectionProps {
   codeHorizontalOffset: number;
-  expandedGapKeys: ReadonlySet<string>;
+  expandedGapKeys: ReviewExpandedGaps;
   /** Validated extension marks for this file, in source coordinates. */
   extensionLineHighlights?: readonly ValidatedLineHighlight[];
   file: DiffFile;
@@ -58,7 +59,7 @@ interface DiffSectionProps {
   onStartUserNoteAtHunk?: (hunkIndex: number, target?: UserNoteLineTarget) => void;
   onRowPlanChange?: (rowPlan: DiffSectionRowPlan, highlighted: boolean) => void;
   onSelect: () => void;
-  onToggleGap: (gapKey: string) => void;
+  onToggleGap: (gapKey: string, whole: boolean) => void;
 }
 
 /** Render one file section in the main review stream. */

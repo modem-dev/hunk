@@ -46,5 +46,12 @@ export type ReviewAction =
   | { type: "notes/replace-user"; note: ReviewStoredNote }
   /** Mark or unmark one file viewed at the content identity it currently has. */
   | { type: "files/set-viewed"; fileKey: string; contentIdentity: string; viewed: boolean }
-  | { type: "expansion/toggle"; fileKey: string; gapId: string; expanded: boolean }
+  /** Open or close one gap; `shownLines` opens it only that far. */
+  | {
+      type: "expansion/toggle";
+      fileKey: string;
+      gapId: string;
+      expanded: boolean;
+      shownLines?: number;
+    }
   | { type: "expansion/set-source-status"; fileKey: string; status: ReviewSourceStatus };

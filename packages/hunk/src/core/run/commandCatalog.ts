@@ -64,8 +64,8 @@ export type AppCommandReviewEffect =
   | { kind: "notes/start-reply-active" }
   /** Delete or dismiss the active stored leaf note. */
   | { kind: "notes/remove-active" }
-  /** Flip the gap the shared policy says this selection reaches. */
-  | { kind: "expansion/toggle-selected-gap" };
+  /** Flip the gap the shared policy says this selection reaches; `whole` ignores the step. */
+  | { kind: "expansion/toggle-selected-gap"; whole?: true };
 
 export interface AppCommandCatalogEntry {
   /** Stable canonical identifier, `hunk.<category>.<name>` for every built-in. */
@@ -532,6 +532,16 @@ const BUILTIN_COMMANDS = [
     closesMenu: true,
   },
   {
+    id: "hunk.review.toggleWholeHunkGap",
+    title: "Expand or collapse all context for the selected hunk",
+    category: "review",
+    defaultKeys: ["Z"],
+    locus: "semantic",
+    review: { kind: "expansion/toggle-selected-gap", whole: true },
+    publicToExtensions: true,
+    closesMenu: true,
+  },
+  {
     id: "hunk.review.editSelectedFile",
     title: "Open the selected file in your editor",
     category: "review",
@@ -698,6 +708,8 @@ export interface AppCommandLoweringContext {
    * has selected. Omitted, the note lands on the current selection.
    */
   noteLocation?: { fileKey: string; hunkIndex: number };
+  /** Lines the invoking client opens a gap by at a time; zero or omitted opens the whole gap. */
+  expandStep?: number;
 }
 
 /**
@@ -712,7 +724,7 @@ export interface AppCommandLoweringContext {
  */
 export function lowerAppCommandToReviewIntent(
   entry: AppCommandCatalogEntry,
-  { count, state, noteTarget, noteLocation }: AppCommandLoweringContext,
+  { count, state, noteTarget, noteLocation, expandStep }: AppCommandLoweringContext,
 ): ReviewIntent | undefined {
   switch (entry.review?.kind) {
     case "selection/move":
@@ -751,7 +763,10 @@ export function lowerAppCommandToReviewIntent(
     }
     case "expansion/toggle-selected-gap": {
       const target = selectReviewGapForSelection(state);
-      return target ? { type: "expansion/toggle", ...target } : undefined;
+      const step = entry.review.whole ? undefined : expandStep;
+      return target
+        ? { type: "expansion/toggle", ...target, ...(step ? { step } : {}) }
+        : undefined;
     }
     case undefined:
       return undefined;

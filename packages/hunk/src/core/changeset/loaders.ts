@@ -18,6 +18,7 @@ import { createFilePairPatch } from "../patch/filePairPatch";
 
 import { HunkUserError } from "../run/errors";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../run/reviewGap";
+import { DEFAULT_EXPAND_STEP } from "../run/expandStep";
 import { DEFAULT_SCROLL_OFF } from "../run/scrollOff";
 import { DEFAULT_TAB_WIDTH } from "../run/tabWidth";
 import { DEFAULT_WHEEL_SCROLL_LINES } from "../run/wheelScrollLines";
@@ -419,6 +420,7 @@ export async function loadAppBootstrap(
     initialHunkGap: input.options.hunkGap ?? DEFAULT_HUNK_GAP,
     initialWheelScrollLines: input.options.wheelScrollLines ?? DEFAULT_WHEEL_SCROLL_LINES,
     initialScrollOff: input.options.scrollOff ?? DEFAULT_SCROLL_OFF,
+    initialExpandStep: input.options.expandStep ?? DEFAULT_EXPAND_STEP,
     initialWrapLines: input.options.wrapLines ?? false,
     initialShowHunkHeaders: input.options.hunkHeaders ?? true,
     initialShowMenuBar: input.options.menuBar ?? true,

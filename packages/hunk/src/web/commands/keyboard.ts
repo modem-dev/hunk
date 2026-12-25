@@ -262,6 +262,7 @@ const NON_REPEATING_COMMANDS: ReadonlySet<string> = new Set([
   "hunk.view.toggleLineWrap",
   "hunk.view.toggleAgentNotes",
   "hunk.review.toggleHunkGap",
+  "hunk.review.toggleWholeHunkGap",
 ]);
 
 /** Whether holding the key down may run this command again for each auto-repeat. */

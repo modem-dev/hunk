@@ -1,4 +1,4 @@
-import { reviewExpansionSide } from "../../core/review/expansion";
+import { reviewExpansionSide, type ReviewExpandedGaps } from "../../core/review/expansion";
 import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
@@ -17,7 +17,7 @@ import {
 } from "./diffRows";
 import { buildReviewRenderPlan, type PlannedReviewRow } from "./reviewRenderPlan";
 
-const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
+const EMPTY_EXPANDED_GAP_KEYS: ReviewExpandedGaps = new Map();
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
 
 export interface DiffSectionRowPlan {
@@ -26,7 +26,7 @@ export interface DiffSectionRowPlan {
 }
 
 export interface BuildDiffSectionRowPlanOptions {
-  expandedKeys?: ReadonlySet<string>;
+  expandedKeys?: ReviewExpandedGaps;
   file: DiffFile | undefined;
   highlightedDiff?: HighlightedDiffCode | null;
   layout: Exclude<LayoutMode, "auto">;

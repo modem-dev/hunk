@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { SourceTextTooLargeError } from "../../core/changeset/fileSource";
 import type { DiffFile } from "../../core/changeset/model";
 import { MAX_REVIEW_NOTE_BYTES, MAX_REVIEW_NOTES } from "../../core/review/noteSize";
+import { selectReviewGapShownLines } from "../../core/review/selectors";
 import { STML_REFERENCE_WIDTH } from "../../core/stml/layout";
 import {
   createTestDeferred,
@@ -482,6 +483,56 @@ describe("ReviewSessionHost gap expansion", () => {
       expect(String(consoleError.mock.calls[0]?.[0])).toContain("failed to load new source");
     } finally {
       consoleError.mockRestore();
+    }
+  });
+
+  // Intent: steps accumulate until the gap is used up, the next one restores the original row, and
+  // a gap whose length waits on the source steps the same way once it is measured.
+  test("opens a gap by steps, then collapses it", async () => {
+    const before = Array.from({ length: 30 }, (_unused, index) => `line ${index + 1}`);
+    const after = before.with(14, "line 15 changed");
+    const file = createTestPartialDiffFile({ before: lines(...before), after: lines(...after) });
+
+    // Eleven lines precede the hunk's context and twelve follow it.
+    for (const gapId of ["before:0", "trailing:0"]) {
+      const host = createTestHost([file]);
+      const shown = () => {
+        const state = host.getSnapshot();
+        return selectReviewGapShownLines(state, host.fileKeyFor(file.id)!, gapId);
+      };
+
+      expect(host.toggleGap(file.id, gapId, 5)?.expanded).toBe(true);
+      expect(shown()).toBe(5);
+      await flushTestMicrotasks();
+      expect(host.toggleGap(file.id, gapId, 5)?.expanded).toBe(true);
+      expect(shown()).toBe(10);
+      host.toggleGap(file.id, gapId, 5);
+      expect(shown()).toBe(Infinity);
+      expect(host.toggleGap(file.id, gapId, 5)?.expanded).toBe(false);
+      expect(shown()).toBe(0);
+
+      // Without a step the rest of a partly open gap opens, and a whole one closes.
+      host.toggleGap(file.id, gapId, 5);
+      expect(host.toggleGap(file.id, gapId)?.expanded).toBe(true);
+      expect(shown()).toBe(Infinity);
+      expect(host.toggleGap(file.id, gapId)?.expanded).toBe(false);
+    }
+  });
+
+  test("closes a stepped gap that has no lines to show", async () => {
+    const pending = createTestHost([
+      createTestNumberedFile({ sourceFetcher: createTestSourceFetcher(() => null) }),
+    ]);
+    pending.toggleGap("alpha", "before:0", 1);
+    expect(pending.toggleGap("alpha", "before:0", 1)?.expanded).toBe(false);
+
+    for (const source of [null, "one line\n"]) {
+      const host = createTestHost([
+        createTestNumberedFile({ sourceFetcher: createTestSourceFetcher(() => source) }),
+      ]);
+      host.toggleGap("alpha", "before:0", 1);
+      await flushTestMicrotasks();
+      expect(host.toggleGap("alpha", "before:0", 1)?.expanded).toBe(false);
     }
   });
 

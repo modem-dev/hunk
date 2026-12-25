@@ -482,6 +482,24 @@ describe("config resolution", () => {
     }
   });
 
+  test("expands whole gaps by default and rejects invalid expansion steps", () => {
+    const home = createTempDir("hunk-config-expand-step-home-");
+    const repo = createTempDir("hunk-config-expand-step-repo-");
+    createRepo(repo);
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    const resolveWith = (toml: string) => {
+      writeFileSync(join(home, ".config", "hunk", "config.toml"), toml);
+      return resolveConfiguredCliInput(createPatchPagerInput(), { cwd: repo, env: { HOME: home } })
+        .input.options.expandStep;
+    };
+
+    expect(resolveWith("")).toBe(0);
+    expect(resolveWith("expand_step = 20\n")).toBe(20);
+    for (const invalid of ["-1", "1001", "1.5", '"20"']) {
+      expect(() => resolveWith(`expand_step = ${invalid}\n`)).toThrow(/expand_step/);
+    }
+  });
+
   test("resolves wheel scroll lines from user config and CLI but not repository config", () => {
     const home = createTempDir("hunk-config-wheel-home-");
     const repo = createTempDir("hunk-config-wheel-repo-");

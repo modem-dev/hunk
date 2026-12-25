@@ -235,6 +235,17 @@ describe("app command catalog", () => {
     ).toEqual({ type: "expansion/toggle", fileKey: "alpha", gapId: "before:1" });
   });
 
+  test("lowers a surface's expansion step only for the stepping command", () => {
+    const state = createTestReviewState([{ key: "alpha", sourceIdentity: "source:alpha" }]);
+    const target = { type: "expansion/toggle", fileKey: "alpha", gapId: "before:1" } as const;
+    const lower = (id: "hunk.review.toggleHunkGap" | "hunk.review.toggleWholeHunkGap", step = 20) =>
+      lowerAppCommandToReviewIntent(entry(id), { count: 1, state, expandStep: step });
+
+    expect(lower("hunk.review.toggleHunkGap")).toEqual({ ...target, step: 20 });
+    expect(lower("hunk.review.toggleHunkGap", 0)).toEqual(target);
+    expect(lower("hunk.review.toggleWholeHunkGap")).toEqual(target);
+  });
+
   // Intent: an effect with no target is a no-op everywhere rather than one client's guess.
   test("lowers nothing when a semantic effect has nothing to act on", () => {
     expect(

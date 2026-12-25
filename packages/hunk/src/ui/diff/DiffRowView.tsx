@@ -33,7 +33,7 @@ export interface DiffRowViewProps {
   showAddNoteBadge?: boolean;
   onHoverRow?: (rowKey: string) => void;
   onStartUserNoteAtHunk?: (hunkIndex: number, target?: UserNoteLineTarget) => void;
-  onToggleGap?: (gapKey: string) => void;
+  onToggleGap?: (gapKey: string, whole: boolean) => void;
 }
 
 /** Reject a planned row variant that lacks a mounted row view. */

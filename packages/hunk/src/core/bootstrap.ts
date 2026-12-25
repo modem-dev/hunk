@@ -50,6 +50,7 @@ export interface AppBootstrap<ExtensionState = unknown> {
   initialHunkGap?: number;
   initialWheelScrollLines?: WheelScrollLines;
   initialScrollOff?: number;
+  initialExpandStep?: number;
   initialWrapLines?: boolean;
   initialShowHunkHeaders?: boolean;
   initialShowMenuBar?: boolean;

@@ -522,21 +522,37 @@ export class ReviewSessionHost {
   /**
    * Toggle one collapsed gap and start loading the source text it needs.
    *
-   * Returns what the toggle did, or nothing when the file cannot expand (no source fetcher).
+   * A positive `step` opens the gap that many lines at a time. Returns what the toggle did, or
+   * nothing when the file cannot expand (no source fetcher).
    */
-  toggleGap(fileId: string, gapId: string): ReviewGapToggle | undefined {
+  toggleGap(fileId: string, gapId: string, step = 0): ReviewGapToggle | undefined {
     const fileKey = this.fileKeyFor(fileId);
     const file = fileKey ? this.fileIndex.fileByKey.get(fileKey) : undefined;
     if (!file?.sourceFetcher || !fileKey) {
       return undefined;
     }
 
-    return this.applyGapToggle(file, { type: "expansion/toggle", fileKey, gapId });
+    return this.applyGapToggle(file, {
+      type: "expansion/toggle",
+      fileKey,
+      gapId,
+      ...(step > 0 ? { step } : {}),
+    });
   }
 
-  /** Toggle the collapsed gap the catalogued "toggle unchanged context" command reaches. */
-  toggleSelectedHunkGap(): ReviewGapToggle | undefined {
-    const intent = this.lowerCommand("hunk.review.toggleHunkGap");
+  /**
+   * Toggle the gap the catalogued "toggle unchanged context" commands reach.
+   *
+   * `expandStep` is the surface's configured step; `whole` runs the command that ignores it.
+   */
+  toggleSelectedHunkGap({
+    whole = false,
+    expandStep = 0,
+  }: { whole?: boolean; expandStep?: number } = {}): ReviewGapToggle | undefined {
+    const intent = this.lowerCommand(
+      whole ? "hunk.review.toggleWholeHunkGap" : "hunk.review.toggleHunkGap",
+      { expandStep },
+    );
     if (intent?.type !== "expansion/toggle") {
       return undefined;
     }
