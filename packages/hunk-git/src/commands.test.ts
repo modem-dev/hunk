@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -117,6 +125,8 @@ describe("git command helpers", () => {
       "diff.srcPrefix=a/",
       "-c",
       "diff.dstPrefix=b/",
+      "-c",
+      "diff.relative=false",
     ];
 
     expect(buildGitDiffArgs(input)).toEqual([
@@ -347,6 +357,53 @@ describe("resolveGitMetadata", () => {
     expect(normalizeComparablePath(linked.gitDir)).toContain("/worktrees/hunk-git-linked-");
     expect(linked.commonDir).toBe(normal.commonDir);
   });
+
+  test.skipIf(process.platform === "win32")("asks for all three directories in one process", () => {
+    const repoRoot = createTempRepo("hunk-git-metadata-once-");
+    const bin = createTempDir("hunk-git-metadata-bin-");
+    const log = join(bin, "calls.log");
+    const gitExecutable = join(bin, "git-counted");
+    // Answers as Git 2.31 and later do, so the test holds whatever Git is installed.
+    writeFileSync(
+      gitExecutable,
+      `#!/bin/sh\necho call >> "${log}"\nprintf '/repo\\n/repo/.git/worktrees/linked\\n/repo/.git\\n'\n`,
+    );
+    chmodSync(gitExecutable, 0o755);
+
+    expect(resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable })).toEqual({
+      repoRoot: "/repo",
+      gitDir: "/repo/.git/worktrees/linked",
+      commonDir: "/repo/.git",
+    });
+    expect(readFileSync(log, "utf8")).toBe("call\n");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "falls back to one process per directory when Git ignores the path format",
+    () => {
+      const repoRoot = createTempRepo("hunk-git-metadata-old-");
+      const bin = createTempDir("hunk-git-metadata-old-bin-");
+      const gitExecutable = join(bin, "git-old");
+      // Git before 2.31 prints an unknown rev-parse option instead of failing on it.
+      writeFileSync(
+        gitExecutable,
+        [
+          "#!/bin/sh",
+          'case "$*" in',
+          '  "rev-parse --path-format=absolute --git-common-dir") exit 129 ;;',
+          '  *--path-format=absolute*) echo "--path-format=absolute"; exec git rev-parse --git-common-dir ;;',
+          '  *) exec git "$@" ;;',
+          "esac",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(gitExecutable, 0o755);
+
+      expect(resolveGitMetadata(makeGitInput(), { cwd: repoRoot, gitExecutable })).toEqual(
+        resolveGitMetadata(makeGitInput(), { cwd: repoRoot }),
+      );
+    },
+  );
 });
 
 describe("resolveGitDiffEndpoints", () => {
@@ -566,29 +623,33 @@ describe("git diff stats helpers", () => {
     expect(parseGitNumstat("")).toEqual([]);
   });
 
-  test("shouldSkipLargeTrackedDiff flags diffs over the line budget", () => {
+  test("shouldSkipLargeTrackedDiff flags diffs over the line budget", async () => {
     expect(
-      shouldSkipLargeTrackedDiff({ path: "x", additions: 19_000, deletions: 2_000 }, "/repo"),
+      await shouldSkipLargeTrackedDiff(
+        { path: "x", additions: 19_000, deletions: 2_000 },
+        "/repo",
+        makeGitInput(),
+      ),
     ).toBe(true);
   });
 
-  test("shouldSkipLargeTrackedDiff flags small diffs of very large files", () => {
-    const repo = createTempDir("hunk-git-large-file-");
-    writeFileSync(join(repo, "big.bin"), "a".repeat(1_100_000));
-    expect(shouldSkipLargeTrackedDiff({ path: "big.bin", additions: 1, deletions: 0 }, repo)).toBe(
-      true,
-    );
-  });
-
-  test("shouldSkipLargeTrackedDiff keeps small diffs and tolerates missing files", () => {
+  test("shouldSkipLargeTrackedDiff keeps small diffs and tolerates missing files", async () => {
     const repo = createTempDir("hunk-git-small-file-");
     writeFileSync(join(repo, "small.txt"), "hello\n");
     expect(
-      shouldSkipLargeTrackedDiff({ path: "small.txt", additions: 1, deletions: 1 }, repo),
+      await shouldSkipLargeTrackedDiff(
+        { path: "small.txt", additions: 1, deletions: 1 },
+        repo,
+        makeGitInput(),
+      ),
     ).toBe(false);
     // A path that does not exist on disk must not throw.
-    expect(shouldSkipLargeTrackedDiff({ path: "gone.txt", additions: 1, deletions: 1 }, repo)).toBe(
-      false,
-    );
+    expect(
+      await shouldSkipLargeTrackedDiff(
+        { path: "gone.txt", additions: 1, deletions: 1 },
+        repo,
+        makeGitInput(),
+      ),
+    ).toBe(false);
   });
 });

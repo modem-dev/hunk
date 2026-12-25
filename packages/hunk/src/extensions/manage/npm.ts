@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync
 import { isAbsolute, join, relative, sep } from "node:path";
 import { HunkUserError } from "../../core/run/errors";
 import { resolveExtensionContainerEntries } from "../discovery";
+import { createExtensionChildEnvironment } from "./childEnvironment";
 import type { NpmExtensionInstallSource } from "./source";
 import { resolveNpmCommand } from "./npmCommand";
 
@@ -11,7 +12,7 @@ function createNpmInstallEnvironment(
   stagingDir: string,
   env?: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
-  const environment = { ...process.env, ...env };
+  const environment = createExtensionChildEnvironment({ ...process.env, ...env });
   const policy = {
     npm_config_ignore_scripts: "true",
     npm_config_legacy_peer_deps: "true",

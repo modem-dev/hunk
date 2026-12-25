@@ -308,6 +308,38 @@ describe("PTY content search", () => {
     }
   });
 
+  test("help opened over the prompt hands the keyboard back when it closes", async () => {
+    const fixture = harness.createSearchRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--theme", "github-dark-default", "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+
+      await session.type("/");
+      await harness.waitForSnapshot(session, (text) => text.includes("/ search diff"), 5_000);
+      await session.type("zz");
+      await session.press("f10");
+      await harness.waitForSnapshot(session, (text) => text.includes("Open file in editor"), 5_000);
+      await session.type("?");
+      await harness.waitForSnapshot(session, (text) => text.includes("Controls help"), 5_000);
+      await session.press("escape");
+      await harness.waitForSnapshot(session, (text) => !text.includes("Controls help"), 5_000);
+
+      await session.type("yy");
+      await harness.waitForSnapshot(session, (text) => text.includes("/ zzyy"), 5_000);
+      await session.press("escape");
+      await harness.waitForSnapshot(session, (text) => text.includes("/ search diff"), 5_000);
+    } finally {
+      session.close();
+    }
+  });
+
   test("remapping the filter onto / takes the key back from search", async () => {
     const configHome = harness.createIsolatedConfigHome();
     mkdirSync(join(configHome, "hunk"), { recursive: true });

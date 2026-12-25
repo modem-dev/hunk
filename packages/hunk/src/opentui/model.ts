@@ -3,6 +3,7 @@ import { patchLooksBinary } from "../core/changeset/binary";
 import { normalizeDiffMetadataPaths, normalizeDiffPath } from "../core/changeset/diffPaths";
 import { countDiffStats } from "../core/changeset/diffFile";
 import { splitPatchIntoFileChunks, findPatchChunk } from "../core/patch/chunks";
+import { applySanitizedGitFilePaths } from "../core/patch/gitFormat";
 import { sanitizePatch } from "../core/patch/sanitize";
 import type { DiffFile } from "../core/changeset/model";
 import type { HunkDiffFile, HunkDiffFileInput, HunkDiffStats } from "./types";
@@ -80,9 +81,7 @@ export function createHunkDiffFilesFromPatch(patchText: string, sourceId = "patc
     .flatMap((entry) => entry.files)
     .map((metadata, index) => {
       const decodedPaths = sanitizedPatch.filePaths[index];
-      const normalizedMetadata = decodedPaths
-        ? { ...metadata, name: decodedPaths.path, prevName: decodedPaths.previousPath }
-        : metadata;
+      const normalizedMetadata = applySanitizedGitFilePaths(metadata, decodedPaths);
 
       return buildHunkDiffFile(
         {

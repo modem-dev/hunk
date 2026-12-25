@@ -30,6 +30,7 @@ describe("Git history production", () => {
       "--parents",
       "--no-show-signature",
       "--no-color",
+      "--encoding=UTF-8",
       "--abbrev=8",
       "-z",
       "--format=%H%x00%h%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00%b",
@@ -180,6 +181,49 @@ describe("Git history production", () => {
       fromRevisionId: "d".repeat(40),
       toRevisionId: "b".repeat(40),
     });
+  });
+
+  test("reads and filters messages as UTF-8 under another Git output encoding", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "hunk-git-history-encoding-"));
+    const globalConfig = join(repo, "test-gitconfig");
+    writeFileSync(
+      globalConfig,
+      [
+        "[user]",
+        "name = Zoë",
+        "email = zoe@example.com",
+        "[i18n]",
+        "logOutputEncoding = ISO-8859-1",
+      ].join("\n"),
+    );
+    const originalGlobalConfig = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalConfig;
+
+    try {
+      for (const args of [
+        ["init", "--quiet"],
+        ["commit", "--quiet", "--allow-empty", "-m", "Café menu"],
+      ]) {
+        const result = Bun.spawnSync(["git", ...args], {
+          cwd: repo,
+          env: process.env,
+          stderr: "pipe",
+        });
+        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      }
+
+      const history = createGitVcsAdapter().history!.open({ grep: "Café" }, { cwd: repo });
+      try {
+        const page = await history.read({ limit: 10 });
+        expect(page.commits).toMatchObject([{ subject: "Café menu", authorName: "Zoë" }]);
+      } finally {
+        await history.close();
+      }
+    } finally {
+      if (originalGlobalConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = originalGlobalConfig;
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   test("plans a root-inclusive direct range with Git's native empty tree", async () => {

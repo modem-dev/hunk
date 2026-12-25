@@ -275,6 +275,22 @@ describe("scoped highlighter", () => {
     expect(scoped.getRetainedBytes()).toBeGreaterThan(code.length * 2);
   });
 
+  test("forgets old look-alike states so a hostile file cannot slow every lookup", async () => {
+    // Each string has its own closing delimiter, so every state shares one rule and one depth.
+    const string = (level: number) => `a = [${"=".repeat(level)}[\nbody\n]${"=".repeat(level)}]`;
+    const code = [...Array.from({ length: 40 }, (_, level) => string(level + 1)), string(1)];
+    const { highlighter, lines } = recordTestGrammarLines(await testHighlighter("lua", "nord"));
+    const options = { lang: "lua" as never, theme: "nord" as never };
+
+    const runs = testRuns(
+      new ScopedHighlighter().attach(highlighter).codeToHast(code.join("\n"), options),
+    );
+
+    // The first string's state was dropped by the time it returns, so its body runs again.
+    expect(lines.filter((line) => line === "body")).toHaveLength(41);
+    expect(runs).toEqual(testRuns(highlighter.codeToHast(code.join("\n"), options)));
+  });
+
   test("starts over once the retained lines exceed the bound", async () => {
     const scoped = new ScopedHighlighter(4_000);
     const { highlighter, lines } = recordTestGrammarLines(

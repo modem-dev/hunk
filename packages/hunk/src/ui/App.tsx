@@ -10,6 +10,10 @@ import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
 import { DOCUMENT_COMMAND_NAMES } from "../core/run/documentCommandCatalog";
+import {
+  WEB_LOCAL_COMMAND_NAMES,
+  WEB_LOCAL_FIXED_COMMAND_NAMES,
+} from "../core/run/webLocalCommandCatalog";
 import type {
   ExtensionCanonicalResolvedLayout,
   ExtensionReviewReloadResult,
@@ -243,6 +247,7 @@ export function App({
   // App computes layout geometry below this hook call, so the controller reads
   // the current values through a ref instead of a render-time parameter.
   const noteGeometryRef = useRef<AgentNoteGeometrySnapshot | null>(null);
+  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
   const [lineCursors, setLineCursors] = useState(EMPTY_LINE_CURSORS);
   const [reviewVerticalStops, setReviewVerticalStops] = useState(EMPTY_REVIEW_VERTICAL_STOPS);
   const getReviewGeneration = useCallback(
@@ -257,10 +262,12 @@ export function App({
   const review = useTerminalReview({
     files: reviewFiles,
     initialShowAgentNotes: bootstrap.initialShowAgentNotes ?? false,
-    lineCursors,
+    lineCursors: cursorLine === "off" ? EMPTY_LINE_CURSORS : lineCursors,
+    revealableLineCursors: lineCursors,
     reviewVerticalStops,
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
+    reviewProducer,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
   });
@@ -353,7 +360,6 @@ export function App({
   const [wrapLines, setWrapLines] = useState(bootstrap.initialWrapLines ?? false);
   const [copyDecorations, setCopyDecorations] = useState(bootstrap.initialCopyDecorations ?? false);
   const [codeHorizontalOffset, setCodeHorizontalOffset] = useState(0);
-  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
   const [lineCursorAlignmentRequest, setLineCursorAlignmentRequest] = useState<{
     id: number;
     alignment: CurrentLineAlignment;
@@ -648,7 +654,10 @@ export function App({
     (message: string) => extensions?.context.notify(message, "warning"),
     [extensions],
   );
+  // Ask `available` about the same public selection the pane renders: null once a filter hides it.
+  const paneSelection = getRenderExtensionSelection();
   const {
+    acceptedPanes,
     beginPaneResize,
     createPaneControls,
     currentLinePaint,
@@ -667,8 +676,8 @@ export function App({
     availabilityContext: {
       review: bootstrap.review ?? null,
       files: getRenderExtensionFileViews(),
-      selectedFileId,
-      selectedHunkIndex,
+      selectedFileId: paneSelection.file?.id ?? null,
+      selectedHunkIndex: paneSelection.hunkIndex,
     },
     bodyHeight,
     bodyWidth,
@@ -698,7 +707,7 @@ export function App({
     [paneLayout.panes],
   );
   const { activePaneKey, activatePane, activateReview, paneSurfaceRef, reviewSurfaceRef } =
-    useActivePaneController({ renderer, visiblePaneKeys });
+    useActivePaneController({ paneLayoutSettled, renderer, visiblePaneKeys });
 
   useEffect(() => {
     if (resizingPaneKey === null) {
@@ -827,7 +836,9 @@ export function App({
           ...HISTORY_COMMAND_NAMES,
           ...DOCUMENT_COMMAND_NAMES,
           ...STATUS_COMMAND_NAMES,
+          ...WEB_LOCAL_COMMAND_NAMES,
         ]),
+        fixedCommandNames: WEB_LOCAL_FIXED_COMMAND_NAMES,
         userBindings: bootstrap.keybindings,
       }),
     [bootstrap.keybindings, registeredExtensionCommands],
@@ -1696,7 +1707,7 @@ export function App({
   const diffSeparatorWidth = Math.max(0, diffContentWidth - 2);
   const diffPaneScreenTop = (showMenuBar ? 1 : 0) + presentedPaneLayout.reviewBounds.y;
 
-  /** Render one pane from the exact accepted host rectangle. */
+  /** Render one pane from its presented rectangle, which can outlast its place in the plan. */
   const renderPane = (planned: PlannedPane) => {
     const selection = getRenderExtensionSelection();
     const { bounds, pane } = planned;
@@ -1713,6 +1724,7 @@ export function App({
         }}
       >
         <ExtensionPaneHost
+          accepted={acceptedPanes.has(pane.registered)}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}
@@ -1978,6 +1990,7 @@ export function App({
       {statusBarVisible ? (
         <StatusLine
           badge={keyboardModeHint ?? null}
+          promptCovered={showHelp || feedback.isOpen}
           snapshot={statusLineSnapshot}
           terminalWidth={terminal.width}
           theme={activeTheme}

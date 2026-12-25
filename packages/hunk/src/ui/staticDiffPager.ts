@@ -432,6 +432,7 @@ const STATIC_DIFF_MESSAGES: Record<ReviewEmptyDiffReason, string> = {
   "rename-only": "No textual changes.",
   binary: "Binary file.",
   "too-large": "Skipped because the file is too large to render.",
+  unreadable: "Contents not shown because the file could not be read.",
   "new-file": "No textual changes.",
   "deleted-file": "No textual changes.",
   "no-hunks": "No textual changes.",
@@ -444,6 +445,7 @@ function staticEmptyDiffMessage(file: DiffFile) {
       changeKind: file.metadata.type,
       binary: Boolean(file.isBinary),
       tooLarge: Boolean(file.isTooLarge),
+      statsTruncated: Boolean(file.statsTruncated),
     })
   ];
 }

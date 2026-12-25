@@ -300,6 +300,36 @@ describe("compiled headless native-library loading", () => {
     expect(nativeArtifacts(temp)).toEqual([]);
   });
 
+  compiledLinuxTest("names the temp directory when the UI library cannot be unpacked", () => {
+    const { env, temp } = createTestEnvironment();
+    const before = resolve(temp, "before.txt");
+    const after = resolve(temp, "after.txt");
+    const missing = resolve(temp, "missing");
+    writeFileSync(before, "old\n");
+    writeFileSync(after, "new\n");
+
+    const proc = Bun.spawnSync(
+      [
+        "script",
+        "-qec",
+        [executable!, "difftool", before, after].map(shellQuote).join(" "),
+        "/dev/null",
+      ],
+      {
+        env: { ...env, TERM: "xterm-256color", HUNK_MCP_DISABLE: "1", BUN_TMPDIR: missing },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const output = Buffer.from(proc.stdout).toString("utf8");
+
+    expect(proc.exitCode).toBe(1);
+    expect(output).toContain(`the temporary directory ${missing} does not exist`);
+    expect(output).toContain("BUN_TMPDIR");
+    expect(output).not.toContain("$bunfs");
+  });
+
   compiledTest("keeps the daemon and session polling paths OpenTUI-free", async () => {
     const port = await reserveFreePort();
     const { env, temp } = createTestEnvironment(port);
