@@ -122,7 +122,8 @@ function collectLineMoveKinds(patchText: string): DiffLineMoveKinds[] {
       continue;
     }
 
-    if (plainLine.startsWith(" ")) {
+    // Git writes a blank context line without its space under `diff.suppressBlankEmpty`.
+    if (plainLine.startsWith(" ") || plainLine === "") {
       additionLineIndex += 1;
       deletionLineIndex += 1;
     }

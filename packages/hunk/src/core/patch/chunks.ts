@@ -1,19 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { normalizeDiffPath } from "../changeset/diffPaths";
+import { readHunkLineCounts } from "./hunk";
 
 /** Remove git-style a/ and b/ prefixes before matching diff paths. */
 function stripPrefixes(path: string) {
   return path.replace(/^[ab]\//, "");
-}
-
-/** Read the old/new line counts a unified-diff hunk header promises, or null for other lines. */
-function readHunkLineCounts(line: string) {
-  const match = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
-  if (!match) {
-    return null;
-  }
-
-  return { old: Number(match[1] ?? 1), new: Number(match[2] ?? 1) };
 }
 
 /**
