@@ -15,6 +15,7 @@ import {
   resolveGitDiffEndpointsAsync,
   resolveGitMetadata,
   resolveGitRepoRootAsync,
+  resolveGitSubmoduleLogAsync,
   runGitTextAsync,
   type GitBackedInput,
   type GitDiffEndpoints,
@@ -376,9 +377,10 @@ export function createGitVcsAdapter({
     operations: {
       "working-tree-diff": {
         async load(input, { cwd, signal }) {
-          const [repoRoot, colorMoved] = await settleGitQueries([
+          const [repoRoot, colorMoved, submoduleLog] = await settleGitQueries([
             resolveGitRepoRootAsync(input, { cwd, gitExecutable, signal }),
             resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
           ]);
           const repoName = basename(repoRoot);
           const range = describeGitDiffTitleRange(input);
@@ -409,6 +411,7 @@ export function createGitVcsAdapter({
                 input,
                 patchInput,
                 colorMoved,
+                submoduleLog,
                 repoRoot,
                 cwd,
                 gitExecutable,
@@ -506,6 +509,10 @@ export function createGitVcsAdapter({
             )
           )[0];
           const patchInput: ExtensionVcsShowInput = { ...input, ref: revisionId };
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -513,10 +520,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} show ${input.ref}` : `${repoName} show HEAD`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitShowArgs(
-                patchInput,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitShowArgs(patchInput, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,
@@ -551,6 +555,10 @@ export function createGitVcsAdapter({
               gitExecutable,
               signal,
             );
+          const [colorMoved, submoduleLog] = await Promise.all([
+            resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+            resolveGitSubmoduleLogAsync(input, { cwd, gitExecutable, signal }),
+          ]);
 
           return {
             repoRoot,
@@ -558,10 +566,7 @@ export function createGitVcsAdapter({
             title: input.ref ? `${repoName} stash ${input.ref}` : `${repoName} stash`,
             patchText: await runGitTextAsync({
               input,
-              args: buildGitStashShowArgs(
-                input,
-                await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
-              ),
+              args: buildGitStashShowArgs(input, colorMoved, submoduleLog),
               cwd,
               gitExecutable,
               signal,

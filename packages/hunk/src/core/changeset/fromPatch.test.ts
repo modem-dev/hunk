@@ -54,6 +54,86 @@ describe("changesetFromPatch", () => {
     }
   });
 
+  test("reads blank context lines written without their leading space", () => {
+    // Git writes these under diff.suppressBlankEmpty, and whitespace-trimming tools do too.
+    const suppressed = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,6 +1,6 @@",
+      " one",
+      "",
+      "-two",
+      "+TWO",
+      "",
+      " three",
+      "",
+      "diff --git a/b.txt b/b.txt",
+      "--- a/b.txt",
+      "+++ b/b.txt",
+      "@@ -1,2 +1,2 @@",
+      "-x",
+      "+y",
+      "",
+      "",
+    ].join("\n");
+    const files = changesetFromPatch(suppressed, "title", "label", null).files;
+
+    expect(files.map((file) => [file.path, file.stats])).toEqual([
+      ["a.txt", { additions: 1, deletions: 1 }],
+      ["b.txt", { additions: 1, deletions: 1 }],
+    ]);
+    expect(files[0]?.metadata.additionLines).toEqual([
+      "one\n",
+      "\n",
+      "TWO\n",
+      "\n",
+      "three\n",
+      "\n",
+    ]);
+  });
+
+  test("keeps moved lines aligned after a suppressed blank context line", () => {
+    const patch = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1,2 +1,3 @@",
+      " one",
+      "",
+      "\x1b[1;36m+moved\x1b[m",
+      "",
+    ].join("\n");
+    const file = changesetFromPatch(patch, "title", "label", null).files[0];
+
+    expect(file?.metadata.additionLines[2]).toBe("moved\n");
+    expect(file?.lineMoveKinds?.additionLines[2]).toBe("moved");
+  });
+
+  test("leaves the blank lines between plain patches and commits out of hunks", () => {
+    const commit = (name: string) =>
+      [
+        "commit abcdef1234567890",
+        "Author: A <a@example.com>",
+        "",
+        "    Message",
+        "",
+        goodFile.replaceAll("notes.txt", name),
+        "",
+      ].join("\n");
+    const files = changesetFromPatch(
+      commit("one.txt") + commit("two.txt"),
+      "title",
+      "label",
+      null,
+    ).files;
+
+    expect(files.map((file) => [file.path, file.metadata.additionLines])).toEqual([
+      ["one.txt", ["hello\n", "world\n"]],
+      ["two.txt", ["hello\n", "world\n"]],
+    ]);
+  });
+
   test("parses a clean multi-file patch unchanged", () => {
     const changeset = changesetFromPatch(
       `${goodFile}${goodFile.replaceAll("notes.txt", "other.txt")}`,

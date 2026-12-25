@@ -2,6 +2,7 @@
 
 import { formatCliError } from "./core/run/errors";
 import { formatDiffLineMetadataHandshake } from "./core/process/diffLineMetadata";
+import { explainNativeLibraryError } from "./core/process/nativeLibraryError";
 import { pagePlainText } from "./core/process/pager";
 import { takeProgramResumeToken } from "./core/process/programResume";
 import { startBunChildrenFromProcessEnv } from "./core/process/spawnEnvironment";
@@ -331,6 +332,6 @@ async function main() {
 }
 
 await main().catch((error) => {
-  process.stderr.write(formatCliError(error));
+  process.stderr.write(formatCliError(explainNativeLibraryError(error)));
   process.exitCode = 1;
 });

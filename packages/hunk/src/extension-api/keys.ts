@@ -161,15 +161,17 @@ function isLetterBase(base: string) {
  * An event that carries a `name` is left to name-based matching: Tab is `0x09`
  * (`ctrl+i`) and Enter is `0x0d` (`ctrl+m`), and a source that decoded those
  * into `name: "tab"` / `name: "return"` has told us which key it was, so a
- * `ctrl+i` binding must not swallow Tab. Other modifier flags disqualify the
- * event for the same reason the normal path compares them exactly: a C0 byte
- * carries no modifier of its own, so a reported meta/option/shift belongs to a
- * different chord than the plain `ctrl+<letter>` one.
+ * `ctrl+i` binding must not swallow Tab. OpenTUI's `linefeed` (`0x0a`) is the
+ * exception: no key but `ctrl+j` sends it, since Enter is `0x0d`. Other
+ * modifier flags disqualify the event for the same reason the normal path
+ * compares them exactly: a C0 byte carries no modifier of its own, so a
+ * reported meta/option/shift belongs to a different chord than the plain
+ * `ctrl+<letter>` one.
  */
 function matchesControlCharacter(parsed: ParsedKeyChord, key: ExtensionKeyEvent) {
   if (!parsed.ctrl || parsed.meta || parsed.option || parsed.shift) return false;
   if (!isLetterBase(parsed.base)) return false;
-  if (key.name || key.meta || key.option || key.shift) return false;
+  if ((key.name && key.name !== "linefeed") || key.meta || key.option || key.shift) return false;
 
   // "a" is 0x61 and ctrl+a is 0x01, so the control byte is the letter less 0x60.
   return key.sequence === String.fromCharCode(parsed.base.charCodeAt(0) - 0x60);
@@ -215,13 +217,18 @@ function matchesNamedKey(base: string, key: ExtensionKeyEvent) {
   return base === "space" && (name === " " || key.sequence === " ");
 }
 
-/** Report whether an event carries the chord's modifiers across terminal protocols. */
-function matchesModifiers(parsed: ParsedKeyChord, key: ExtensionKeyEvent) {
+/**
+ * Report whether an event carries the chord's modifiers across terminal protocols.
+ *
+ * The Kitty protocol reports Command as `super`, which OpenTUI events carry beside `meta`. It counts
+ * as the chord's `meta`, so `cmd+l` matches and a plain `l` binding does not run on Command+L.
+ */
+function matchesModifiers(parsed: ParsedKeyChord, key: ExtensionKeyEvent & { super?: boolean }) {
   if (Boolean(key.ctrl) !== parsed.ctrl) {
     return false;
   }
 
-  const meta = Boolean(key.meta);
+  const meta = Boolean(key.meta || key.super);
   const option = Boolean(key.option);
 
   // Legacy terminals encode Alt as an Escape-prefixed key and can only report
