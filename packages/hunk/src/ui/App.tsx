@@ -247,6 +247,7 @@ export function App({
   // App computes layout geometry below this hook call, so the controller reads
   // the current values through a ref instead of a render-time parameter.
   const noteGeometryRef = useRef<AgentNoteGeometrySnapshot | null>(null);
+  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
   const [lineCursors, setLineCursors] = useState(EMPTY_LINE_CURSORS);
   const [reviewVerticalStops, setReviewVerticalStops] = useState(EMPTY_REVIEW_VERTICAL_STOPS);
   const getReviewGeneration = useCallback(
@@ -261,7 +262,8 @@ export function App({
   const review = useTerminalReview({
     files: reviewFiles,
     initialShowAgentNotes: bootstrap.initialShowAgentNotes ?? false,
-    lineCursors,
+    lineCursors: cursorLine === "off" ? EMPTY_LINE_CURSORS : lineCursors,
+    revealableLineCursors: lineCursors,
     reviewVerticalStops,
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
@@ -358,7 +360,6 @@ export function App({
   const [wrapLines, setWrapLines] = useState(bootstrap.initialWrapLines ?? false);
   const [copyDecorations, setCopyDecorations] = useState(bootstrap.initialCopyDecorations ?? false);
   const [codeHorizontalOffset, setCodeHorizontalOffset] = useState(0);
-  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
   const [lineCursorAlignmentRequest, setLineCursorAlignmentRequest] = useState<{
     id: number;
     alignment: CurrentLineAlignment;
