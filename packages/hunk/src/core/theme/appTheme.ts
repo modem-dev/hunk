@@ -471,8 +471,13 @@ function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
     fileModified: customTheme.fileModified ?? baseTheme.fileModified,
     fileUntracked: customTheme.fileUntracked ?? baseTheme.fileUntracked,
     noteBorder: customTheme.noteBorder ?? baseTheme.noteBorder,
-    noteBackground: customTheme.noteBackground ?? baseTheme.noteBackground,
-    noteTitleBackground: customTheme.noteTitleBackground ?? baseTheme.noteTitleBackground,
+    // Note cards sit on the panel color unless the theme names one of their own.
+    noteBackground: customTheme.noteBackground ?? customTheme.panel ?? baseTheme.noteBackground,
+    noteTitleBackground:
+      customTheme.noteTitleBackground ??
+      customTheme.noteBackground ??
+      customTheme.panel ??
+      baseTheme.noteTitleBackground,
     noteTitleText: customTheme.noteTitleText ?? baseTheme.noteTitleText,
     // Keep the source-accurate base theme and pass exact TextMate selectors through unchanged.
     // The diff highlighter registers that derived palette with Pierre by content hash.
@@ -574,5 +579,7 @@ export function withTransparentSurfaces(theme: AppTheme): AppTheme {
     contextBg: TRANSPARENT_BACKGROUND,
     contextContentBg: TRANSPARENT_BACKGROUND,
     lineNumberBg: TRANSPARENT_BACKGROUND,
+    noteBackground: TRANSPARENT_BACKGROUND,
+    noteTitleBackground: TRANSPARENT_BACKGROUND,
   };
 }
