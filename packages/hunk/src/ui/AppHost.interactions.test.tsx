@@ -1917,6 +1917,83 @@ describe("App interactions", () => {
     }
   });
 
+  // Issue #1367: the reply pushed the draft below the viewport while it kept the keyboard, so the
+  // review looked frozen. The longer reply also outruns the rows mounted around the viewport.
+  for (const words of [600, 6000]) {
+    test(`a ${words}-word live reply above an open draft keeps the draft on screen`, async () => {
+      const dir = mkdtempSync(join(process.cwd(), ".hunk-session-long-reply-"));
+      const left = join(dir, "before.ts");
+      const right = join(dir, "after.ts");
+      writeFileSync(left, "export const answer = 41;\n");
+      writeFileSync(right, "export const answer = 42;\n");
+
+      const bootstrap = await loadAppBootstrap({
+        kind: "diff",
+        left,
+        right,
+        options: { mode: "unified", agentNotes: true },
+      });
+      const { dispatchCommand, getLatestSnapshot, hostClient } = createMockHostClient();
+      const setup = await testRender(<AppHost bootstrap={bootstrap} hostClient={hostClient} />, {
+        width: 160,
+        height: 30,
+      });
+
+      /** Type into whichever surface owns the keyboard and let the frame settle. */
+      const typeText = async (text: string) => {
+        await act(async () => {
+          await setup.mockInput.typeText(text);
+        });
+        await flush(setup);
+      };
+
+      try {
+        await flush(setup);
+
+        await typeText("c");
+        await typeText("FIRST1367");
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+        const firstNote = getLatestSnapshot()?.reviewNotes?.find(
+          (note) => note.body === "FIRST1367",
+        );
+        expect(firstNote).toBeDefined();
+
+        // A second, separate note on the same line.
+        await typeText("c");
+        await typeText("DRAFT");
+        await waitForFrame(setup, (frame) => frame.includes("DRAFT"));
+
+        await act(async () => {
+          await dispatchCommand({
+            type: "command",
+            requestId: "comment-long-reply",
+            command: "comment",
+            input: {
+              sessionId: "session-1",
+              replyTo: firstNote!.noteId,
+              summary: "word ".repeat(words).trim(),
+              reveal: false,
+            },
+          });
+        });
+        await flush(setup);
+
+        await typeText("AFTER");
+        const frame = await waitForFrame(setup, (current) => current.includes("DRAFTAFTER"));
+        expect(frame).toContain("DRAFTAFTER");
+        expect(frame).toContain("Esc cancel");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+        rmSync(dir, { force: true, recursive: true });
+      }
+    });
+  }
+
   // PR #1292 review: a terminal save into a full review threw `too-many-notes` out of the key
   // handler. The composer now keeps the draft open with its text and explains the refusal in
   // the shared catalog's words.
