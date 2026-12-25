@@ -20,7 +20,7 @@ packages/hunk/src/web/
   app/ReviewControls.tsx       shared filter field, refresh, copy review link
   app/useReviewInteraction.tsx composers, note commands, shared toggles, refresh
   app/useReviewTools.tsx       palette, go-to-file, help, deep links and history
-  commands/webLocalCommands.ts the page's own hunk.web.* commands and their chords
+  commands/webLocalCommands.ts the page's Ctrl/Cmd chords; re-exports its hunk.web.* commands
   palette/paletteEntries.ts    palette rows and help sections from the command tables
   palette/PickerDialog.tsx     the combobox + listbox dialog both pickers use
   palette/HelpOverlay.tsx      the keyboard help dialog
@@ -28,6 +28,7 @@ packages/hunk/src/web/
   navigation/deepLink.ts       #at=<address> read, written, and resolved
   actions/reviewActions.ts     posts review actions; typed outcomes; the stale-generation retry
   actions/toasts.tsx           failure toasts in an aria-live region
+  actions/copyHunk.ts          copies the selected hunk's raw diff text (`Y`)
   commands/webCommandTable.ts  every catalogued command classified; handlers by catalog id
   commands/keyboard.ts         DOM key events -> shared chord grammar; browser-reserved chords
   commands/useWebKeyboard.ts   the one keydown listener that runs page commands
@@ -258,7 +259,8 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   vocabulary. Pierre's own expansion is never used, and `collapsedContextThreshold: 0` keeps
   every gap the model addresses collapsed. A folded-in gap leaves no separator, so the page
   overlays its own collapse control on the gap's first line, and the file header offers "Hide
-  expanded lines" for all of them.
+  expanded lines" for all of them. A separator also names what the next hunk is in, from the
+  `hunkContext` on that hunk (`reviewGapHunkContext`), since the page draws no `@@` rows.
 - **Windowing.** Every file is a section whose body height is reserved from the plan's row
   count (split or unified, minus folded gap lines) until mounted. Sections mount Pierre within
   1.5 viewports of the visible area and unmount beyond it, keeping their last measured height. A layout or wrap change drops every
@@ -377,12 +379,12 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   about it. Identity, titles, and chords come from the catalog; the page supplies handlers
   only for what it implements.
 
-  | Class                | Count | Commands                                                                                                                                                        |
-  | -------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | Implemented          | 37    | navigation and annotated navigation, scrolling, view keys, the gap toggle, notes (`c` `E` `R` `D`, save, previous/next), `a`, focus filter, refresh, help (`?`) |
-  | Deferred: renderer   | 1     | hunk headers (`m`): Pierre draws `@@` rows only in its built-in separator modes, which cannot coexist with the page's gap separators                            |
-  | Host-only (audit F4) | 5     | quit, edit in `$EDITOR`, agent skill, feedback, open in browser; extension commands are never in the table. Refresh is host-only but allowlisted (above)        |
-  | Terminal-only        | 13    | focus-area toggle (Tab is native), visual selection and copy (native selection), line-cursor align and styles, menu bar, copy decorations, file presentations   |
+  | Class                | Count | Commands                                                                                                                                                                         |
+  | -------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Implemented          | 38    | navigation and annotated navigation, scrolling, view keys, the gap toggle, notes (`c` `E` `R` `D`, save, previous/next), `a`, copy hunk (`Y`), focus filter, refresh, help (`?`) |
+  | Deferred: renderer   | 1     | hunk headers (`m`): Pierre draws `@@` rows only in its built-in separator modes, which cannot coexist with the page's gap separators                                             |
+  | Host-only (audit F4) | 5     | quit, edit in `$EDITOR`, agent skill, feedback, open in browser; extension commands are never in the table. Refresh is host-only but allowlisted (above)                         |
+  | Terminal-only        | 12    | focus-area toggle (Tab is native), visual selection and copy (native selection), line-cursor align and styles, menu bar, copy decorations, file presentations                    |
 
 - **Semantic commands lower, never re-derive.** Hunk and file navigation and the gap toggle go
   through `lowerAppCommandToReviewIntent` and `applyReviewIntent` on the page's local store,
@@ -390,7 +392,10 @@ imports; a page fetches only the languages and themes it shows. The largest sing
 - **Keymap.** Chords are the shared grammar (`extension-api/keys.ts`) and labels the shared
   `core/run/keyChordLabels.ts`, which the terminal's `ui/lib/keymap.ts` now re-exports (audit
   F3). The page starts from the catalog's default chords; the host's resolved keymap from the
-  shared-state route replaces them through the same `WebKeymap` shape. `keyboard.ts` maps a DOM
+  shared-state route replaces them through the same `WebKeymap` shape, and carries the page's
+  own remappable `hunk.web.*` commands beside the catalog's. The host applies the browser's
+  slash-for-filter default before resolving user bindings, so a slash remap or explicit filter
+  unbind is never replaced by a page-side fallback. `keyboard.ts` maps a DOM
   `KeyboardEvent` onto the grammar's structural key event (Caps Lock `G` is `G`, never `g`) and
   masks what the browser owns: every Ctrl, Cmd, or Alt chord (so `ctrl+d`/`ctrl+u` stay the
   browser's and `d`/`u` page), Tab, and the function keys. A printable symbol typed through
@@ -424,13 +429,18 @@ imports; a page fetches only the languages and themes it shows. The largest sing
 
 ## Palette, help, go-to-file, and deep links
 
-- **Page-only commands.** `commands/webLocalCommands.ts` declares what only a page can do under
-  `hunk.web.*` ids: the palette (`Ctrl+K`, `⌘K` on macOS), go to file (`Ctrl+P` / `⌘P`), copy
-  review link, copy link to this hunk or note, use session theme, and files as a tree or a
-  list. The rule: a command with a terminal meaning goes in the shared catalog and is
-  classified in `webCommandTable.ts`; only a command with none is declared here. These ids never
-  reach the catalog, the host keymap, or a review action. The two dialog chords are the only
-  modified chords the page claims from the browser (`Ctrl+P` would print).
+- **Page-only commands.** `core/run/webLocalCommandCatalog.ts` declares what only a page can
+  do under `hunk.web.*` ids: the palette (`Ctrl+K`, `⌘K` on macOS), go to file (`Ctrl+P` /
+  `⌘P`), copy review link, copy link to this hunk or note, use session theme, and files as a
+  tree or a list. The rule: a command with a terminal meaning goes in the shared catalog and is
+  classified in `webCommandTable.ts`; only a command with none is declared there. These ids
+  never reach the catalog or a review action. The declaration lives in `core/run` because the
+  host reads it: `app/review/sharedState.ts` folds the user's `[keybindings]` over the
+  remappable ones beside the catalog and publishes them in the review's keymap, and the
+  terminal surfaces read the names to accept an entry for one without binding it. The two
+  dialog chords are the only modified chords the page claims from the browser (`Ctrl+P` would
+  print); they are matched in `commands/webLocalCommands.ts`, never enter the keymap, and are
+  not remappable.
 - **Palette.** Lists exactly the implemented catalog commands (host-only and terminal-only ones
   never are) and the page's own, each with its title, category, and the chord the page binds
   (`paletteEntries.ts`). Fuzzy subsequence matching; recently run commands lead (ids kept in
@@ -466,11 +476,12 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   (`overview/SummaryStrip.tsx`, outside the scrolling stream so its geometry is untouched) has
   an Overview button that opens it. The toolbar's last button toggles it; the stream's width
   for `auto` layout subtracts it.
-- **Commands.** The panel's commands are page commands in `commands/webLocalCommands.ts`, so the
-  palette and help list them: `p` toggles the panel and `O` shows the Overview. A page command
-  may declare plain `keys` in the shared chord grammar; `panel/panelCommands.ts` binds those
-  through the page's keymap (merged under any chord the host resolved), and a test keeps them
-  off every catalog default.
+- **Commands.** The panel's commands are page commands in `core/run/webLocalCommandCatalog.ts`,
+  so the palette and help list them: `p` toggles the panel and `O` shows the Overview. A page
+  command may declare plain `keys` in the shared chord grammar; `panel/panelCommands.ts` binds
+  every remappable page command through the page's keymap, using the chords the host resolved
+  for it (the shipped ones only for a keymap that carries no entry for the id), and a test
+  keeps the shipped chords off every catalog default.
 - **Overview.** Every figure is `selectReviewOverview` (`core/review/overview.ts`) over the
   visible files and the shared state's notes and viewed marks: totals with a `≥` lower-bound
   mark, "meaningful" totals beside them (tests, docs, and generated files excluded by the path
