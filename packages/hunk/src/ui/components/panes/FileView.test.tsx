@@ -19,7 +19,7 @@ import type { ResolvedFileViewLayout } from "../../fileViews/useFileViews";
 import { createVisibleAgentNote } from "../../lib/agentAnnotations";
 import { reviewRowId } from "../../lib/ids";
 import { capturedTestColorToHex } from "../../../../../../test/helpers/test-color-helpers";
-import { resolveTheme } from "../../themes";
+import { resolveTheme, withTransparentSurfaces } from "../../themes";
 import { FileView, isFileViewRowSelected } from "./FileView";
 
 /** Validate a test layout and add the host identity carried by accepted runtime layouts. */
@@ -618,6 +618,97 @@ describe("FileView custom rows", () => {
       );
     } finally {
       await act(async () => setup!.renderer.destroy());
+    }
+  });
+
+  test("tints marked rows under token colors, beneath the selected-hunk and current-row paint", async () => {
+    const code = "const value = 42;";
+    const file = createTestDiffFile({ id: "row-background", path: "row-background.ts" });
+    const baseTheme = resolveTheme("github-dark-default", null);
+    const syntaxSpan = { text: code, syntax: { documentId: "code", line: 1 } };
+    const marked = resolveTestLayout(
+      {
+        codeDocuments: [{ id: "code", text: code, language: "typescript" }],
+        rows: [
+          { id: "plain", spans: [{ text: "0 " }, syntaxSpan] },
+          { id: "added", background: "added", spans: [{ text: "1 " }, syntaxSpan] },
+          { id: "removed", background: "removed", spans: [{ text: "2 " }, syntaxSpan] },
+          { id: "cursor", background: "added", spans: [{ text: "3 " }, syntaxSpan] },
+          { id: "selected", background: "removed", spans: [{ text: "4 " }, syntaxSpan] },
+          {
+            id: "component",
+            background: "added",
+            spans: [{ text: "fallback" }],
+            component: { height: 1, render: () => <text>5 painter</text> },
+          },
+        ],
+        hunkRows: [{ startRow: 4, endRow: 4 }],
+      },
+      30,
+    );
+    const geometry = measureTestGeometry(marked, 30);
+    expect(geometry.rowBounds.map((bounds) => bounds.height)).toEqual([1, 1, 1, 1, 1, 1]);
+
+    for (const theme of [baseTheme, withTransparentSurfaces(baseTheme)]) {
+      const highlighted = await loadDocumentHighlight({
+        text: code,
+        path: file.path,
+        language: "typescript",
+        theme,
+      });
+      const tokenColor = documentHighlightRunsForLine(highlighted, 0).find((run) => run.fg)?.fg;
+      expect(tokenColor).toBeDefined();
+
+      let setup: Awaited<ReturnType<typeof testRender>> | undefined;
+      await act(async () => {
+        setup = await testRender(
+          <FileView
+            file={file}
+            fileView={marked}
+            geometry={geometry}
+            cursorHighlight={{ stableKey: "file-view:cursor", side: "new", style: "row" }}
+            selectedHunkIndex={0}
+            shouldLoadHighlight
+            theme={theme}
+            width={30}
+          />,
+          { width: 30, height: geometry.bodyHeight },
+        );
+        await setup.renderOnce();
+      });
+
+      try {
+        await act(async () => {
+          await setup!.renderOnce();
+          await Bun.sleep(5);
+        });
+        await act(async () => setup!.renderOnce());
+        const { lines } = setup!.captureSpans();
+
+        // Every cell of a row shares one background, including the padding after its text.
+        const rowBackgrounds = lines
+          .slice(1)
+          .map((line) => [
+            ...new Set(line.spans.map((span) => capturedTestColorToHex(span.bg)?.toLowerCase())),
+          ]);
+        expect(rowBackgrounds).toEqual(
+          [
+            theme.addedBg,
+            theme.removedBg,
+            cursorLineHighlightBg(theme.addedBg, theme),
+            theme.selectedHunk,
+            theme.addedBg,
+          ].map((color) => [color.toLowerCase()]),
+        );
+        expect(lines[0]?.spans[0]?.bg.a).toBe(theme === baseTheme ? 1 : 0);
+
+        for (const line of lines.slice(0, 5)) {
+          const token = line.spans.find((span) => span.text.includes("const"));
+          expect(capturedTestColorToHex(token?.fg)?.toLowerCase()).toBe(tokenColor!.toLowerCase());
+        }
+      } finally {
+        await act(async () => setup!.renderer.destroy());
+      }
     }
   });
 
