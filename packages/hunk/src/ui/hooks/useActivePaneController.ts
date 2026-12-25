@@ -2,7 +2,8 @@
  * Tracks the review or docked pane the user most recently engaged.
  *
  * Pointer activation and focused descendants converge here while modal focus leaves the underlying
- * workspace surface intact. Panes that leave the committed layout fall back to the review.
+ * workspace surface intact. Panes that leave the settled layout fall back to the review; a pane
+ * missing only while its availability is asked again keeps its activation.
  */
 
 import type { BoxRenderable, CliRenderer, Renderable } from "@opentui/core";
@@ -23,9 +24,12 @@ export function paneKeyFromFocusedRenderable(
 
 /** Own logical workspace activation independently from concrete OpenTUI editor focus. */
 export function useActivePaneController({
+  paneLayoutSettled,
   renderer,
   visiblePaneKeys,
 }: {
+  /** False while the pane plan omits panes whose availability answer is still outstanding. */
+  paneLayoutSettled: boolean;
   renderer: CliRenderer;
   visiblePaneKeys: readonly string[];
 }) {
@@ -91,11 +95,13 @@ export function useActivePaneController({
   }, [renderer]);
 
   useLayoutEffect(() => {
+    // An unsettled plan cannot tell a rejected pane from one still being asked.
+    if (!paneLayoutSettled) return;
     visiblePaneKeysRef.current = visiblePaneKeys;
     setActivePaneKey((current) =>
       current !== null && !visiblePaneKeys.includes(current) ? null : current,
     );
-  }, [visiblePaneKeys]);
+  }, [paneLayoutSettled, visiblePaneKeys]);
 
   const activatePane = useCallback((paneKey: string) => setActivePaneKey(paneKey), []);
   const activateReview = useCallback(() => setActivePaneKey(null), []);

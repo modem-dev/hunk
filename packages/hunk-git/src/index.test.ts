@@ -76,6 +76,13 @@ function createTempRepo(prefix: string) {
   return dir;
 }
 
+/** Create an empty repository that has no working tree. */
+function createTempBareRepo(prefix: string) {
+  const dir = createTempDir(prefix);
+  git(dir, "init", "--bare", "--initial-branch", "master");
+  return dir;
+}
+
 /** Wrap Git and move master after review metadata captures an immutable revision. */
 function createRefMovingGitExecutable(repo: string, movedRevision: string) {
   const gitExecutable = Bun.which("git");
@@ -406,6 +413,75 @@ describe("GitVcsAdapter", () => {
     },
   );
 
+  test("reviews commits without a working tree and explains reviews that need one", async () => {
+    const repo = createTempRepo("hunk-git-adapter-bare-");
+    writeFileSync(join(repo, "file.txt"), "one\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "file.txt"), "two\n");
+    git(repo, "commit", "-am", "second");
+    const bare = createTempBareRepo("hunk-git-adapter-bare-remote-");
+    git(repo, "push", "--mirror", bare);
+    const file = { path: "file.txt", changeType: "change", isUntracked: false } as const;
+
+    for (const cwd of [bare, join(repo, ".git")]) {
+      const show: ExtensionVcsShowInput = { kind: "show", ref: "HEAD", options: {} };
+      const range: ExtensionVcsDiffInput = {
+        kind: "vcs",
+        staged: false,
+        rangeEndpoints: { from: "HEAD~1", to: "HEAD" },
+        options: {},
+      };
+      for (const result of [
+        await gitOperations["revision-show"]!.load(show, { cwd }),
+        await gitOperations["working-tree-diff"]!.load(range, { cwd }),
+      ]) {
+        expect(normalizeComparablePath(result.repoRoot)).toBe(normalizeComparablePath(cwd));
+        expect(result.patchText).toContain("+two");
+        expect(await result.readFileSource?.({ ...file, side: "old" })).toBe("one\n");
+        expect(await result.readFileSource?.({ ...file, side: "new" })).toBe("two\n");
+      }
+      expect(gitOperations["revision-show"]!.watchPlan!(show, { cwd }).targets).toHaveLength(1);
+
+      for (const input of [
+        { kind: "vcs", staged: false, options: {} },
+        { kind: "vcs", staged: true, options: {} },
+        { kind: "vcs", staged: false, range: "HEAD", options: {} },
+      ] satisfies ExtensionVcsDiffInput[]) {
+        await expect(gitOperations["working-tree-diff"]!.load(input, { cwd })).rejects.toThrow(
+          "needs a working tree",
+        );
+      }
+      await expect(
+        gitOperations["stash-show"]!.load({ kind: "stash-show", options: {} }, { cwd }),
+      ).rejects.toThrow("needs a working tree");
+    }
+  });
+
+  test("does not size a bare repository's own files as reviewed files", async () => {
+    const repo = createTempRepo("hunk-git-adapter-bare-names-");
+    writeFileSync(join(repo, "description"), "one\n");
+    git(repo, "add", "description");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "description"), "two\n");
+    git(repo, "commit", "-am", "second");
+    const bare = createTempBareRepo("hunk-git-adapter-bare-names-remote-");
+    git(repo, "push", "--mirror", bare);
+    writeFileSync(join(bare, "description"), "padding\n".repeat(200_000));
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      {
+        kind: "vcs",
+        staged: false,
+        rangeEndpoints: { from: "HEAD~1", to: "HEAD" },
+        options: {},
+      },
+      { cwd: bare },
+    );
+
+    expect(result.patchText).toContain("+two");
+  });
+
   test("returns null when no Git marker exists up to the filesystem root", () => {
     // A bare temp dir has no .git in any ancestor, exercising the walk-to-root null return.
     expect(GitVcsAdapter.detect(createTempDir("hunk-git-adapter-none-"))).toBeNull();
@@ -483,6 +559,38 @@ describe("GitVcsAdapter", () => {
       ).toBe(false);
       expect(plan.targets.some((target) => target.sources.includes("vcs-metadata"))).toBe(true);
     }
+  });
+
+  test("accepts a stash number wherever Git does", async () => {
+    const repo = createTempRepo("hunk-git-adapter-stash-number-");
+    writeFileSync(join(repo, "file.txt"), "one\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    for (const content of ["older\n", "newer\n"]) {
+      writeFileSync(join(repo, "file.txt"), content);
+      git(repo, "stash", "push", "-m", content.trim());
+    }
+
+    const file = { path: "file.txt", changeType: "change", isUntracked: false } as const;
+    for (const [ref, content] of [
+      ["0", "newer\n"],
+      ["1", "older\n"],
+      ["stash@{1}", "older\n"],
+    ] as const) {
+      const result = await gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref, options: {} },
+        { cwd: repo },
+      );
+      expect(result.patchText).toContain(`+${content}`);
+      expect(await result.readFileSource?.({ ...file, side: "old" })).toBe("one\n");
+      expect(await result.readFileSource?.({ ...file, side: "new" })).toBe(content);
+    }
+    await expect(
+      gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref: "2", options: {} },
+        { cwd: repo },
+      ),
+    ).rejects.toThrow("could not resolve stash entry `2`");
   });
 
   test("keeps stash reflogs observable for ordinal selectors", () => {

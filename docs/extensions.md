@@ -2113,7 +2113,9 @@ owned scopes automatically. It contains the opaque producer `generation`, the st
 file in authoritative review/sidebar order, and every saved live or reviewer
 note. Files carry their stable `fileKey`, transient `runtimeId`, content identity,
 paths, stats, and flags; notes carry their complete resolved old/new anchor,
-optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status.
+optional direct `parentId`, and `active`/`stale`/`orphaned` reconciliation status. A reload
+moves the anchor of a note whose lines only shifted; a note it cannot follow becomes `stale`
+at its last anchor.
 
 This is the command-time source for exporters, publishers, and audit tools. Drafts
 are excluded because they are not saved. Static sidecar annotations that never
@@ -2501,8 +2503,10 @@ export default function (hunk: HunkExtensionAPI) {
 }
 ```
 
-Bus payloads are shallow-frozen copies when they are objects. Keep nested data
-immutable if multiple extensions will read it.
+Bus payloads are shallow-frozen copies when they are arrays or plain objects.
+Other objects, such as a `Map`, a `Date`, or a class instance, reach listeners as
+the value you emitted. Keep those and nested data immutable if multiple
+extensions will read them.
 
 ### `ctx.review.requestReload()` in event handlers
 

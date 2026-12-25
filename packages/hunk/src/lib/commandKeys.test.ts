@@ -46,6 +46,29 @@ describe("terminal modifier protocols", () => {
     expect(matchesKeyChord(parsed("meta+n"), kittyAlt)).toBe(false);
     expect(matchesKeyChord(parsed("meta+n"), kittyMeta)).toBe(true);
   });
+
+  test("treats Kitty super as Command and never as the unmodified key", () => {
+    const kittyCommand = decodedKey("\u001b[110;9u", true);
+
+    expect(matchesKeyChord(parsed("cmd+n"), kittyCommand)).toBe(true);
+    expect(matchesKeyChord(parsed("n"), kittyCommand)).toBe(false);
+    expect(matchesKeyChord(parsed("alt+n"), kittyCommand)).toBe(false);
+  });
+
+  test("matches every ctrl+letter byte that no named key also sends", () => {
+    // Backspace, Tab, and Enter share their bytes with ctrl+h, ctrl+i, and ctrl+m.
+    for (const letter of "abcdefgjklnopqrstuvwxyz") {
+      const event = decodedKey(String.fromCharCode(letter.charCodeAt(0) - 0x60), false);
+      expect({ letter, matches: matchesKeyChord(parsed(`ctrl+${letter}`), event) }).toEqual({
+        letter,
+        matches: true,
+      });
+    }
+
+    const lineFeed = decodedKey("\n", false);
+    expect(matchesKeyChord(parsed("j"), lineFeed)).toBe(false);
+    expect(matchesKeyChord(parsed("enter"), lineFeed)).toBe(false);
+  });
 });
 
 describe("synthesizeKeyEvent", () => {
