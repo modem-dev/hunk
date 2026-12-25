@@ -6,6 +6,7 @@
  * headless `hunk patch` review a local patch gets, carrying the pull request's metadata. The
  * refresh button rereads the fetched patch, so the review and its metadata survive it unchanged.
  */
+import type { Page } from "@playwright/test";
 import { expect, test } from "./webTest";
 import { startTestWebReview, watchTestPageProblems, type TestWebReview } from "./webTestHarness";
 
@@ -22,6 +23,19 @@ test.afterEach(async () => {
     review = undefined;
   }
 });
+
+/** The pull request's header shows its state, title, link, author, repository, and branches. */
+async function expectPullRequestHeader(page: Page) {
+  const header = page.getByRole("region", { name: "About this review" });
+  await expect(header).toContainText("Open");
+  await expect(header).toContainText("octocat");
+  await expect(header).toContainText("modem-dev/hunk");
+  await expect(header.locator(".review-info-refs code")).toHaveText(["main", "feat/gh-web-review"]);
+  const link = header.getByRole("link", { name: "Serve GitHub reviews in the browser #1350" });
+  await expect(link).toHaveAttribute("href", "https://github.com/modem-dev/hunk/pull/1350");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+}
 
 /** The live session's context as `hunk session context --json` reports it. */
 async function readTestSessionContext() {
@@ -50,6 +64,18 @@ test("serves `hunk gh pr --web` like a local patch review, across a refresh", as
     },
   });
 
+  await expectPullRequestHeader(page);
+  // The toolbar and tab name the pull request, not the temporary file its diff was saved to.
+  await expect(page.locator(".review-title")).toHaveText("GitHub #1350");
+  await expect(page).toHaveTitle("#1350 Serve GitHub reviews in the browser — Hunk");
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectPullRequestHeader(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   const generation = await page.locator(".review-app").getAttribute("data-generation");
   const refresh = page.getByTestId("refresh");
   const [refreshed] = await Promise.all([
@@ -72,6 +98,7 @@ test("serves `hunk gh pr --web` like a local patch review, across a refresh", as
   );
   await expect(greeting).toBeVisible();
   await expect(readme).toBeVisible();
+  await expectPullRequestHeader(page);
   expect(await readTestSessionContext()).toMatchObject({
     review: { id: "#1350", title: "Serve GitHub reviews in the browser" },
   });

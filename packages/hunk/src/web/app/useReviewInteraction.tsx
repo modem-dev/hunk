@@ -13,12 +13,14 @@
  *
  * A composer renders only inside its file's diff, so every way of opening one first asks
  * `showFileDiff` to put that file's diff on screen: a rendered Markdown file returns to its
- * diff and a collapsed viewed file expands, then the composer opens where the reader sees it.
+ * diff and a collapsed viewed file expands, then the composer opens where the reader sees it:
+ * `c` writes on a line in view (`../notes/composerViewport.ts`), a composer past an edge is
+ * scrolled into view once, when it is asked for, and canceling it scrolls back.
  *
  * Owns no review state. Composers live in `session.composers`, failures with no nearer place go
  * to `session.toasts`, and everything the page shows still comes from the mirrors.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { reviewDefaultHunkLineTarget } from "../../core/review/geometry";
 import { selectStoredReviewNoteById } from "../../core/review/selectors";
 import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
@@ -30,7 +32,8 @@ import {
 import type { ReviewSharedState } from "../../session/reviewSharedState";
 import { reviewActionFailure } from "../actions/reviewActions";
 import { REVIEW_SESSION_ENDED_MESSAGE } from "../session/failureMessages";
-import type { NoteComposer } from "../notes/composerStore";
+import { noteComposerKey, type NoteComposer } from "../notes/composerStore";
+import { composerScrollDistance, noteLineInView } from "../notes/composerViewport";
 import { NoteComposerView } from "../notes/NoteComposerView";
 import { noteRemovalAction, saveNoteComposer } from "../notes/noteActions";
 import type { WebNoteActionHints, WebNoteCardAction } from "../notes/noteCards";
@@ -39,6 +42,7 @@ import { reviewNotePlacement } from "../notes/noteProjection";
 import { reviewNoteLineTarget, reviewNoteRangeTarget } from "../notes/noteTargets";
 import type { ReviewSession } from "../session/reviewSession";
 import { planReviewFileRender } from "../stream/fileProjection";
+import type { ReviewStreamController } from "../stream/ReviewStream";
 import { webNoteLocationLabel } from "../format/noteLocation";
 import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { FilterEditSequence } from "./filterEdits";
@@ -58,6 +62,12 @@ function composerLocation(composer: NoteComposer) {
   );
 }
 
+/** The drawn stream, as far as placing composers needs it. */
+export interface ComposerStream {
+  controller: RefObject<ReviewStreamController | null>;
+  layout: "split" | "unified";
+}
+
 /** The page's writing side for one session. */
 export function useReviewInteraction(
   session: ReviewSession,
@@ -65,6 +75,7 @@ export function useReviewInteraction(
   sessionEnded = false,
   showFileDiff?: (fileKey: string) => void,
   keyHint?: (commandId: WebImplementedCommandId) => string | undefined,
+  stream?: ComposerStream,
 ) {
   const { composers, actions, toasts, announcer, review } = session;
   // Opening a composer or refreshing after the session ended would write to nothing; say so
@@ -76,6 +87,56 @@ export function useReviewInteraction(
     toasts.show(REVIEW_SESSION_ENDED_MESSAGE);
     return true;
   }, [toasts]);
+
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
+  // The composer the reader just asked for, until it shows. Files unmount and mount again as the
+  // reader scrolls, and a composer coming back that way must not pull the viewport to itself.
+  const askedFor = useRef<string | undefined>(undefined);
+  // Where the stream was before a composer scrolled it, and where that left it.
+  const revealed = useRef<{ key: string; from: number; to: number } | undefined>(undefined);
+
+  /** Open a composer and note that it is to be shown. */
+  const openComposer = useCallback(
+    (composer: Parameters<typeof composers.open>[0]) => {
+      const key = noteComposerKey(composer);
+      askedFor.current = key;
+      // Saving closes a composer without canceling it, and a reopened edit has the same key. A
+      // draft that is still open keeps its record, so canceling it still returns the reader.
+      if (!composers.getSnapshot().some((open) => open.key === key)) revealed.current = undefined;
+      composers.open(composer);
+    },
+    [composers],
+  );
+
+  /** Scroll a composer the reader just asked for into view. */
+  const showComposer = useCallback((key: string, form: HTMLElement) => {
+    if (askedFor.current !== key) return;
+    askedFor.current = undefined;
+    const controller = streamRef.current?.controller.current;
+    const element = controller?.element();
+    if (!controller || !element) return;
+    const distance = composerScrollDistance(element, form);
+    if (distance === 0) return;
+    const from = element.scrollTop;
+    controller.scrollTo(from + distance);
+    revealed.current = { key, from, to: element.scrollTop };
+  }, []);
+
+  /** Close a composer without saving, returning to where the reader was if it moved them. */
+  const cancelComposer = useCallback(
+    (key: string) => {
+      const moved = revealed.current?.key === key ? revealed.current : undefined;
+      if (askedFor.current === key) askedFor.current = undefined;
+      composers.close(key);
+      if (!moved) return;
+      revealed.current = undefined;
+      const controller = streamRef.current?.controller.current;
+      // A reader who scrolled on since then stays where they went.
+      if (controller?.element()?.scrollTop === moved.to) controller.scrollTo(moved.from);
+    },
+    [composers],
+  );
 
   /** The file as the page shows it, its gaps, and its drawn hunks. */
   const fileView = useCallback(
@@ -98,7 +159,7 @@ export function useReviewInteraction(
       const pick = reviewNoteRangeTarget(view.file, view.plan.gaps, side, start, end);
       if (!pick) return;
       showFileDiff?.(fileKey);
-      composers.open({
+      openComposer({
         kind: "new",
         fileKey,
         hunkIndex: pick.hunkIndex,
@@ -109,7 +170,7 @@ export function useReviewInteraction(
         contentIdentity: view.file.contentIdentity,
       });
     },
-    [composers, fileView, refuseIfEnded, showFileDiff],
+    [fileView, openComposer, refuseIfEnded, showFileDiff],
   );
 
   /** Open a composer replying to, or editing, one stored note. */
@@ -122,7 +183,7 @@ export function useReviewInteraction(
       if (!entry || !view) return;
       const placement = reviewNotePlacement(entry.note, { hunks: view.drawn });
       showFileDiff?.(entry.note.fileKey);
-      composers.open({
+      openComposer({
         kind,
         fileKey: entry.note.fileKey,
         hunkIndex: reviewNoteOwnerHunkIndex(entry.note),
@@ -132,20 +193,27 @@ export function useReviewInteraction(
         contentIdentity: view.file.contentIdentity,
       });
     },
-    [composers, fileView, refuseIfEnded, review, showFileDiff],
+    [fileView, openComposer, refuseIfEnded, review, showFileDiff],
   );
 
-  /** Open a composer for a new note on the selected hunk's default line (`c`). */
+  /**
+   * Open a composer for a new note on the selected hunk (`c`): on its default line while that is
+   * in view, else on its line nearest the middle of the viewport.
+   */
   const openOnSelection = useCallback(() => {
     if (refuseIfEnded()) return;
     const { selection } = review.store.getSnapshot();
     const view = selection.fileKey ? fileView(selection.fileKey) : undefined;
     const hunk = view?.file.hunks[selection.hunkIndex];
     if (!view || !hunk || !selection.fileKey) return;
-    const line = reviewDefaultHunkLineTarget(hunk);
+    const element = streamRef.current?.controller.current?.element();
+    const fallback = reviewDefaultHunkLineTarget(hunk);
+    const line = element
+      ? noteLineInView(element, view.file, selection.hunkIndex, streamRef.current!.layout, fallback)
+      : fallback;
     const pick = reviewNoteLineTarget(view.file, view.plan.gaps, line.side, line.line);
     showFileDiff?.(selection.fileKey);
-    composers.open({
+    openComposer({
       kind: "new",
       fileKey: selection.fileKey,
       hunkIndex: selection.hunkIndex,
@@ -154,7 +222,7 @@ export function useReviewInteraction(
       ...(pick ? { target: pick.target } : {}),
       contentIdentity: view.file.contentIdentity,
     });
-  }, [composers, fileView, refuseIfEnded, review, showFileDiff]);
+  }, [fileView, openComposer, refuseIfEnded, review, showFileDiff]);
 
   /** Remove one stored note, as the terminal's `D` does. */
   const removeNote = useCallback(
@@ -251,11 +319,12 @@ export function useReviewInteraction(
         location={composerLocation(composer)}
         onChange={(body) => composers.update(composer.key, { body, status: "editing" })}
         onSave={() => void save(composers.getSnapshot().find((c) => c.key === composer.key)!)}
-        onCancel={() => composers.close(composer.key)}
+        onCancel={() => cancelComposer(composer.key)}
+        onFocused={(form) => showComposer(composer.key, form)}
         sessionEnded={sessionEnded}
       />
     ),
-    [composers, save, sessionEnded],
+    [cancelComposer, composers, save, sessionEnded, showComposer],
   );
 
   // The note keys act on the active note; card buttons name them in their tooltips.

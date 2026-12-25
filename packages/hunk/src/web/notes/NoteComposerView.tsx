@@ -33,6 +33,8 @@ export interface NoteComposerViewProps {
   onChange: (body: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** The composer took focus, on opening or being asked for again; its form is laid out. */
+  onFocused?: (form: HTMLFormElement) => void;
   /** The session has ended: the text stays readable and copyable, but cannot be saved. */
   sessionEnded?: boolean;
 }
@@ -44,6 +46,7 @@ export function NoteComposerView({
   onChange,
   onSave,
   onCancel,
+  onFocused,
   sessionEnded = false,
 }: NoteComposerViewProps) {
   const keepWritingRef = useRef<HTMLButtonElement | null>(null);
@@ -58,6 +61,8 @@ export function NoteComposerView({
   // Focus when the composer opens, and again when the reader opens it a second time.
   useEffect(() => {
     if (!changed) textRef.current?.focus({ preventScroll: true });
+    // The browser's own focus scroll ignores the sticky file header, so the page does its own.
+    if (textRef.current?.form) onFocused?.(textRef.current.form);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [composer.focusRequests]);
 
