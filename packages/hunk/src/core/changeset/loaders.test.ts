@@ -2133,7 +2133,7 @@ describe("loadAppBootstrap source fetcher attachment", () => {
     expect(syncCalls).toEqual([]);
     expect(asyncCalls.some((call) => call.includes("rev-parse"))).toBe(true);
     expect(asyncCalls.some((call) => call.includes("diff"))).toBe(true);
-    expect(asyncCalls).toContainEqual([gitExecutable, "show", ":value.txt"]);
+    expect(asyncCalls).toContainEqual([gitExecutable, "cat-file", "blob", ":value.txt"]);
   });
 
   test("unstaged working-tree diffs read old source from the index when it differs from HEAD", async () => {
