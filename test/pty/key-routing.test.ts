@@ -28,6 +28,42 @@ afterEach(() => {
  * the scroll box focus directly.
  */
 describe("PTY key routing", () => {
+  test("ctrl+j and cmd bindings fire, and Command does not run a letter's command", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const configDir = join(configHome, "hunk");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "config.toml"),
+      '[keybindings]\n"hunk.app.toggleHelp" = ["ctrl+j", "cmd+l"]\n',
+    );
+    const fixture = harness.createTwoFileRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split"],
+      cwd: fixture.dir,
+      cols: 220,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+
+      // A terminal without the Kitty protocol sends Ctrl+J as a line feed.
+      session.writeRaw("\n");
+      await session.waitForText(/Controls help/, { timeout: 5_000 });
+      await session.press("escape");
+      await harness.waitForSnapshot(session, (text) => !text.includes("Controls help"));
+
+      // Kitty sends Cmd+C and Cmd+L as `super`; the first is unbound and must not start a note.
+      session.writeRaw("\u001b[99;9u\u001b[108;9u");
+      expect(await session.waitForText(/Controls help/, { timeout: 5_000 })).not.toContain(
+        "Draft note",
+      );
+    } finally {
+      session.close();
+    }
+  });
+
   test("an alt binding accepts the Escape-prefixed form from legacy terminals", async () => {
     const configHome = harness.createIsolatedConfigHome();
     const configDir = join(configHome, "hunk");

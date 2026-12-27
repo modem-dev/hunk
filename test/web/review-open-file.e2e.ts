@@ -2,7 +2,7 @@
  * Opens one complete file as `hunk open <file> --web` does: every line is shown without a change
  * count, and an agent can annotate a line that no diff would contain.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   startTestWebReview,
   waitForTestCondition,

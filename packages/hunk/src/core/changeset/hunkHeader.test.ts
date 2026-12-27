@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Hunk } from "@pierre/diffs";
+import { parsePatchFiles, type Hunk } from "@pierre/diffs";
 import { formatHunkHeader } from "./hunkHeader";
 
 /**
@@ -71,6 +71,26 @@ describe("formatHunkHeader", () => {
       additionCount: 1,
       hunkContext: "function name()",
     });
+
+    expect(formatHunkHeader(hunk)).toBe("@@ -1,1 +1,1 @@ function name()");
+  });
+
+  test("shows a parsed header's function context once, as git printed it", () => {
+    const headers = ["@@ -13,2 +13,2 @@ function foo() {", "@@ -40,2 +40,2 @@ odd @@ context @@"];
+    const patch = [
+      "diff --git a/a.js b/a.js",
+      "--- a/a.js",
+      "+++ b/a.js",
+      ...headers.flatMap((header) => [header, " same", "-before", "+after"]),
+      "",
+    ].join("\n");
+    const hunks = parsePatchFiles(patch).flatMap((entry) => entry.files)[0]!.hunks;
+
+    expect(hunks.map((hunk) => formatHunkHeader(hunk))).toEqual(headers);
+  });
+
+  test("appends the context of a synthesized hunk that declares only its ranges", () => {
+    const hunk = fallbackHunk({ hunkSpecs: "@@ -1,1 +1,1 @@\n", hunkContext: "function name()" });
 
     expect(formatHunkHeader(hunk)).toBe("@@ -1,1 +1,1 @@ function name()");
   });

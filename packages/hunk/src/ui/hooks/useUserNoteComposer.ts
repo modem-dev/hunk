@@ -2,7 +2,7 @@
  * Coordinates terminal user-note targeting, draft focus, and public note events.
  * Semantic draft and saved-note transitions remain owned by the terminal review controller.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import {
   ReviewIntentPlanningError,
   type ReviewIntentPlanningErrorCode,
@@ -12,6 +12,7 @@ import type { ExtensionEventPayloads, ExtensionReviewNote } from "../../extensio
 import type { ActiveAddNoteAffordance } from "../diff/DiffSectionBody";
 import type { LineCursor } from "../lib/lineCursors";
 import type { ActiveNoteTarget } from "./useTerminalReview";
+import { useDistinctState } from "./useDistinctState";
 import type { DraftReviewNote, UserReviewNote } from "../lib/reviewNoteMapping";
 
 type ActiveAddNoteTarget = ActiveAddNoteAffordance & { fileId: string };
@@ -109,7 +110,8 @@ export function useUserNoteComposer({
   focus,
   publishEvent,
 }: UseUserNoteComposerOptions) {
-  const [activeAddNoteTarget, setActiveAddNoteTarget] = useState<ActiveAddNoteTarget | null>(null);
+  const [activeAddNoteTarget, setActiveAddNoteTarget] =
+    useDistinctState<ActiveAddNoteTarget | null>(null);
   const { draft: focusDraft, review: focusReview, blurDraft: blurDraftFocus } = focus;
 
   /**

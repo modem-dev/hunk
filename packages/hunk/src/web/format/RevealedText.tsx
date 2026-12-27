@@ -9,7 +9,7 @@
  * draws them.
  *
  * Each flagged character becomes a marker: an atomic inline-block that keeps the real character
- * (zero-sized) and shows its code point (`U+202E`) from CSS generated content. Being atomic, its
+ * (taking no space) and shows its code point (`U+202E`) from CSS generated content. Being atomic, its
  * content cannot reorder anything around it, and because generated content is never copied, a
  * copied selection still carries the exact characters the file holds; assistive technology
  * hears the code point, not the raw control, which is hidden from it. Every piece of text is
@@ -33,7 +33,7 @@ import {
 /** The class on every hidden-character marker. */
 const HIDDEN_CHARACTER_CLASS = "hidden-char";
 
-/** The class on the zero-sized element inside a marker that holds the real character. */
+/** The class on the clipped element inside a marker that holds the real character. */
 const HIDDEN_CHARACTER_SOURCE_CLASS = "hidden-char-source";
 
 /** The class on a run of isolated repository text. */
@@ -41,7 +41,8 @@ const REVEALED_TEXT_CLASS = "revealed-text";
 
 /**
  * Marker rules for shadow roots the page stylesheet cannot reach (Pierre's code view). The
- * page stylesheet carries the same rules for its own DOM.
+ * page stylesheet carries the same rules for its own DOM. The box around the real character is one
+ * pixel, taken back by its margin: Chromium leaves text in an empty clipped box out of a copy.
  */
 export const HIDDEN_CHARACTER_SHADOW_CSS = `
 .${HIDDEN_CHARACTER_CLASS} {
@@ -67,8 +68,9 @@ export const HIDDEN_CHARACTER_SHADOW_CSS = `
 }
 .${HIDDEN_CHARACTER_CLASS} > .${HIDDEN_CHARACTER_SOURCE_CLASS} {
   display: inline-block;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
   overflow: hidden;
   font-size: 0;
 }

@@ -39,6 +39,7 @@ import type {
   SessionReview,
   SessionReviewFile,
 } from "../types";
+import { SESSION_ACTION_DISPATCH_TIMEOUT_MS } from "../actionTimeouts";
 import { hunkSessionProtocolParsers } from "./protocolParsers";
 import { parseSessionRegistration, parseSessionSnapshot } from "./wire";
 import { reportSessionWireRejection } from "./wireDiagnostics";
@@ -205,6 +206,9 @@ type HunkBrokerConnection = Parameters<HunkBrokerBase["registerSession"]>[0];
  * read moments ago), so a reviewer never waits for a timer and a client cannot spin the VCS.
  */
 export const REVIEW_REFRESH_MIN_INTERVAL_MS = 2_000;
+
+/** How long the daemon waits for one session to finish reloading its review. */
+export const REVIEW_REFRESH_TIMEOUT_MS = 120_000;
 
 /** How long a read waits in line for an in-flight slot before it is refused. */
 const RESERVE_WAIT_MS = 10_000;
@@ -596,7 +600,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
       command: "refresh_review",
       input: { sessionId },
       timeoutMessage: "Timed out waiting for the session to reload its review.",
-      timeoutMs: 120_000,
+      timeoutMs: REVIEW_REFRESH_TIMEOUT_MS,
     })
       .then((result) => {
         this.recentRefreshes.set(sessionId, { settledAt: this.now(), result });
@@ -746,7 +750,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
     const reservation: ReviewResourceReservation = await this.reserveWhenFree(
       key,
       measured
-        ? descriptor.byteLength!
+        ? descriptor.byteLength
         : Math.min(REVIEW_RESOURCE_CHUNK_BYTES, reviewResourceCeiling(descriptor.kind)),
       signal,
     );
@@ -757,7 +761,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
         digest: nodeReviewDigest,
         maxBytes: reviewResourceCeiling(descriptor.kind),
         ...(measured
-          ? { expected: { byteLength: descriptor.byteLength!, digest: descriptor.digest! } }
+          ? { expected: { byteLength: descriptor.byteLength, digest: descriptor.digest } }
           : {}),
       });
 
@@ -895,7 +899,7 @@ export class HunkSessionBrokerState extends SessionBrokerState<
         },
       },
       timeoutMessage: "Timed out reading a review resource from the session.",
-      timeoutMs: 30_000,
+      timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS.review,
     });
   }
 

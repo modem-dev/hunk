@@ -11,7 +11,8 @@
  * keep the code's text content byte-for-byte so copying stays faithful.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   HIDDEN_TEXT_NOTE_SUMMARY,
   HIDDEN_TEXT_PATHS,
@@ -132,6 +133,28 @@ for (const layout of ["unified", "split"] as const) {
   });
 }
 
+test("copies the hidden characters of a selected line", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
+
+  const line = testCodeLine(testFileSection(page, HIDDEN_TEXT_PATHS.bidi), 2);
+  await expect(line.locator(".hidden-char")).toHaveCount(4);
+
+  // A real drag and copy: Chromium decides what a copy holds from how the text is drawn. The
+  // press lands on the line's leading spaces, just inside the edge that carries its sign.
+  await line.scrollIntoViewIfNeeded();
+  const box = (await line.boundingBox())!;
+  const middle = box.y + box.height / 2;
+  await page.mouse.move(box.x + 12, middle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, middle, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.press("ControlOrMeta+c");
+
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replace(/\r?\n$/, "")).toBe(TROJAN_SOURCE_LINE);
+});
+
 test("reveals a spoofed file name and warns on files with hidden characters", async ({ page }) => {
   await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
 
@@ -192,6 +215,8 @@ test("reveals hidden characters in agent notes and the Notes tab", async ({ page
   await openTestHiddenTextReview(page, { layout: "unified", sidebarMode: "flat" });
 
   const card = page.locator(".note-card").first();
+  // `markerLabels` reads the page once, so the note has to be drawn first.
+  await expect(card).toBeVisible();
   expect(await markerLabels(card.locator(".note-author"))).toEqual(["U+200B"]);
   const summary = card.locator(".note-summary");
   expect(await markerLabels(summary)).toEqual(["U+202E"]);
@@ -201,6 +226,7 @@ test("reveals hidden characters in agent notes and the Notes tab", async ({ page
   await page.getByTestId("toggle-side-panel").click();
   await page.getByRole("tab", { name: "Notes" }).click();
   const row = page.getByTestId("notes-row").first();
+  await expect(row).toBeVisible();
   expect(await markerLabels(row.locator(".notes-summary"))).toEqual(["U+202E"]);
   expect(await markerLabels(row.locator(".notes-author"))).toEqual(["U+200B"]);
 });

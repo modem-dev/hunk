@@ -6,6 +6,7 @@ import type { AppBootstrap } from "../core/bootstrap";
 import { createTestVcsAppBootstrap } from "../../../../test/helpers/app-bootstrap";
 import { createTestDiffFile, lines } from "../../../../test/helpers/diff-helpers";
 import { changesetFromPatch } from "../core/changeset/fromPatch";
+import { installJobControlInterruptSupport } from "../core/process/jobControl";
 import { measureTextWidth } from "./lib/text";
 
 // These tests drive the DiffPane mouse-drag text-selection path end to end: begin/update/end
@@ -59,6 +60,31 @@ function createWideCharSelectionBootstrap(): AppBootstrap {
     ],
     initialMode: "unified",
     initialCopyDecorations: true,
+  });
+}
+
+const LONG_CODE_LINES = [
+  "const first = 1;",
+  "x",
+  `  const third = [${"'item', ".repeat(20)}'last'];`,
+];
+
+/** Build an unwrapped code-only diff with one line shorter and one line wider than the viewport. */
+function createLongLineSelectionBootstrap(
+  initialMode: "split" | "unified" = "unified",
+): AppBootstrap {
+  return createTestVcsAppBootstrap({
+    changesetId: "changeset:copy-selection-long-lines",
+    files: [
+      createTestDiffFile({
+        id: "long",
+        path: "long.ts",
+        before: "",
+        after: lines(...LONG_CODE_LINES),
+      }),
+    ],
+    initialMode,
+    initialCopyDecorations: false,
   });
 }
 
@@ -129,7 +155,12 @@ async function renderSelectionApp(
   }: { width?: number; height?: number; osc52?: boolean } = {},
 ) {
   const { TestAppHost: AppHost } = await import("../../../../test/helpers/app-host");
-  const setup = await testRender(<AppHost bootstrap={bootstrap} />, { width, height });
+  // Leave Ctrl-C to Hunk's job-control handler, as the real session does.
+  const setup = await testRender(<AppHost bootstrap={bootstrap} />, {
+    width,
+    height,
+    exitOnCtrlC: false,
+  });
 
   const copied: string[] = [];
   setup.renderer.isOsc52Supported = () => osc52;
@@ -553,6 +584,72 @@ describe("DiffPane copy selection", () => {
     }
   });
 
+  for (const mode of ["unified", "split"] as const) {
+    for (const scrolled of [false, true]) {
+      test(`keyboard selection copies whole ${mode} lines${scrolled ? " after scrolling right" : ""}`, async () => {
+        const { setup, copied } = await renderSelectionApp(createLongLineSelectionBootstrap(mode));
+
+        try {
+          if (scrolled) {
+            for (let step = 0; step < 6; step += 1) {
+              await act(async () => setup.mockInput.pressArrow("right"));
+              await flush(setup);
+            }
+            await waitForFrame(setup, (frame) => !frame.includes("const first"), "scrolled code");
+          }
+
+          await act(async () => {
+            await setup.mockInput.pressKey("v");
+            await setup.mockInput.pressKey("j");
+            await setup.mockInput.pressKey("j");
+          });
+          await flush(setup);
+          await copyCommittedSelection(setup);
+
+          expect(copied).toEqual([LONG_CODE_LINES.join("\n")]);
+        } finally {
+          await act(async () => setup.renderer.destroy());
+        }
+      });
+    }
+  }
+
+  test("mouse selections after scrolling right keep hidden code and exact endpoints", async () => {
+    const { setup, copied } = await renderSelectionApp(createLongLineSelectionBootstrap());
+
+    try {
+      for (let step = 0; step < 6; step += 1) {
+        await act(async () => setup.mockInput.pressArrow("right"));
+        await flush(setup);
+      }
+      const frame = await waitForFrame(
+        setup,
+        (current) => !current.includes("const first"),
+        "scrolled code",
+      );
+      const first = locateText(frame, "first")!;
+      const third = locateText(frame, "third")!;
+
+      await act(async () => {
+        await setup.mockMouse.drag(first.x, first.y, third.x + 4, third.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+      await copyCommittedSelection(setup);
+      expect(copied.pop()).toBe("first = 1;\nx\n  const third");
+
+      await act(async () => {
+        for (let click = 0; click < 3; click += 1) {
+          await setup.mockMouse.click(third.x + 1, third.y, MouseButtons.LEFT);
+        }
+      });
+      await flush(setup);
+      await copyCommittedSelection(setup);
+      expect(copied.pop()).toBe(LONG_CODE_LINES[2]);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("a press and release without movement does not copy anything", async () => {
     const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
 
@@ -746,6 +843,125 @@ describe("DiffPane copy selection", () => {
       });
     }
   });
+
+  test("a VTE Ctrl-Shift-C byte copies a held selection instead of quitting", async () => {
+    const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
+    let interrupts = 0;
+    const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+      interrupts += 1;
+    });
+    // VTE sends Ctrl-Shift-C as the same ETX byte as Ctrl-C.
+    const pressVteCtrlShiftC = async () => {
+      await act(async () => {
+        setup.renderer.stdin.emit("data", Buffer.from("\x03"));
+      });
+      await flush(setup);
+    };
+
+    try {
+      // With nothing selected, Ctrl-C still ends the session.
+      await pressVteCtrlShiftC();
+      expect(interrupts).toBe(1);
+      expect(copied).toEqual([]);
+
+      const frame = setup.captureCharFrame();
+      const start = locateText(frame, "item01");
+      const end = locateText(frame, "item03");
+      expect(start).not.toBeNull();
+      expect(end).not.toBeNull();
+      await act(async () => {
+        await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+      await pressVteCtrlShiftC();
+
+      expect(interrupts).toBe(1);
+      expect(copied.at(-1)).toContain("item02");
+    } finally {
+      interrupt.dispose();
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("a second Ctrl-C quits even before the copy repaints", async () => {
+    const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
+    let interrupts = 0;
+    const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+      interrupts += 1;
+    });
+
+    try {
+      const frame = setup.captureCharFrame();
+      const start = locateText(frame, "item01");
+      const end = locateText(frame, "item03");
+      expect(start).not.toBeNull();
+      expect(end).not.toBeNull();
+      await act(async () => {
+        await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+
+      // Both bytes in one read: no render runs between them, so only the claim clears the selection.
+      await act(async () => {
+        setup.renderer.stdin.emit("data", Buffer.from("\x03\x03"));
+      });
+      await flush(setup);
+
+      expect(copied).toHaveLength(1);
+      expect(interrupts).toBe(1);
+    } finally {
+      interrupt.dispose();
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  for (const clipboard of ["unsupported", "rejected", "throws"] as const) {
+    test(`Ctrl-C claims a held selection when clipboard copy ${clipboard}`, async () => {
+      const { setup, copied } = await renderSelectionApp(createSelectionBootstrap(), {
+        osc52: clipboard !== "unsupported",
+      });
+      setup.renderer.copyToClipboardOSC52 = (text: string) => {
+        copied.push(text);
+        if (clipboard === "throws") throw new Error("Clipboard write failed");
+        return false;
+      };
+      let interrupts = 0;
+      const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+        interrupts += 1;
+      });
+
+      try {
+        const frame = setup.captureCharFrame();
+        const start = locateText(frame, "item01");
+        const end = locateText(frame, "item03");
+        expect(start).not.toBeNull();
+        expect(end).not.toBeNull();
+        await act(async () => {
+          await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("c Comment");
+
+        await act(async () => setup.renderer.stdin.emit("data", Buffer.from("\x03")));
+        await flush(setup);
+
+        expect(interrupts).toBe(0);
+        expect(copied).toHaveLength(clipboard === "unsupported" ? 0 : 1);
+        const feedback = setup.captureCharFrame();
+        expect(feedback).not.toContain("c Comment");
+        expect(feedback).toContain(
+          clipboard === "unsupported" ? "Clipboard copy unsupported" : "Clipboard copy failed",
+        );
+
+        // Clearing synchronously preserves the next interrupt, regardless of clipboard delivery.
+        await act(async () => setup.renderer.stdin.emit("data", Buffer.from("\x03")));
+        expect(interrupts).toBe(1);
+      } finally {
+        interrupt.dispose();
+        await act(async () => setup.renderer.destroy());
+      }
+    });
+  }
 });
 
 const TWO_HUNK_PATCH = [

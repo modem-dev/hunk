@@ -226,6 +226,32 @@ describe("useViewPreferenceQuitController", () => {
     }
   });
 
+  test("saves only the preferences the prompt listed", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "hunk-view-controller-scope-"));
+    const configPath = join(directory, "config.toml");
+    writeFileSync(configPath, "tab_width = 2\n");
+    const quit = createTestQuitScheduler();
+    // Launched with one-off `--mode split --wrap`, neither of which the reader touched.
+    const launched = { mode: "split", wrapLines: true } as const;
+    const harness = await renderController({
+      configPath,
+      currentPreferences: createTestPreferences(launched),
+      quitScheduler: quit.scheduler,
+    });
+
+    try {
+      await harness.update({
+        currentPreferences: createTestPreferences({ ...launched, showLineNumbers: false }),
+      });
+      await act(async () => harness.controller().saveViewPreferencesAndQuit());
+
+      expect(readFileSync(configPath, "utf8")).toBe("tab_width = 2\nline_numbers = false\n");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+      await destroyController(harness);
+    }
+  });
+
   test("saves preferences, closes the prompt, advances the baseline, and delays quit", async () => {
     const directory = mkdtempSync(join(tmpdir(), "hunk-view-controller-save-"));
     const configPath = join(directory, "config.toml");

@@ -28,7 +28,7 @@ import {
 } from "react";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { Icon } from "../icons/Icon";
-import { useCopyLinkFeedback } from "./ReviewControls";
+import { useCopyFeedback } from "./ReviewControls";
 import { ThemeMenu, type ThemeMenuOption } from "./ThemeMenu";
 
 export interface ViewMenuProps {
@@ -148,7 +148,7 @@ function RowGroup({ label, children }: { label: string; children: ReactNode }) {
 
 /** The toolbar's View button and menu. */
 export function ViewMenu(props: ViewMenuProps) {
-  const { copyLabel, copy } = useCopyLinkFeedback(props.onCopyLink);
+  const { copyLabel, copy } = useCopyFeedback(props.onCopyLink);
   const { themeMenuOpen, onThemeMenuOpen } = props;
   const [open, setOpen] = useState(false);
   const menuId = useId();

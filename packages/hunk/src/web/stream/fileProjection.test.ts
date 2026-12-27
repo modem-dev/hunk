@@ -6,6 +6,7 @@ import { reviewHunkRowFractions } from "../../core/review/geometry";
 import {
   planReviewFileRender,
   reviewDrawnRows,
+  reviewGapHunkContext,
   reviewGapIdForSeparator,
   type ReviewFileRenderPlan,
 } from "./fileProjection";
@@ -60,6 +61,24 @@ function planWith(status: ReviewSourceStatus | undefined) {
     sourceStatusByFileKey: status ? { [file.key]: status } : {},
   });
 }
+
+describe("reviewGapHunkContext", () => {
+  test("names what the next hunk is in, and nothing after the last hunk", () => {
+    const file = createTestGapFile();
+    const hunk = file.hunks[0]!;
+    const named = {
+      ...file,
+      hunks: [
+        { ...hunk, hunkContext: undefined },
+        { ...hunk, hunkContext: "function tail() {" },
+      ],
+    };
+
+    expect(reviewGapHunkContext(named, "before:0")).toBeUndefined();
+    expect(reviewGapHunkContext(named, "before:1")).toBe("function tail() {");
+    expect(reviewGapHunkContext(named, "trailing:1")).toBeUndefined();
+  });
+});
 
 describe("planReviewFileRender", () => {
   test("lists every gap with its state and reserves rows without the folded lines", () => {

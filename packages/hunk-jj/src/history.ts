@@ -341,7 +341,8 @@ export function openJjHistory(
 
   const omitGraphParents = jjHistoryUsesBoundaryTopology(input);
   const child = spawn(jjExecutable, buildJjHistoryArgs(input), {
-    cwd: repoRoot,
+    // Filesets are relative to where the user ran the command, not to the workspace root.
+    cwd,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });

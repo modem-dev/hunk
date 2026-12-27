@@ -6,6 +6,7 @@ import {
   REVIEW_PATCH_CONTENT_TYPE,
   REVIEW_RESOURCE_CHUNK_BYTES,
   reviewResourceId,
+  type ReviewResourceDescriptor,
 } from "./resources";
 
 const fileKey = "file:0123456789abcdef";
@@ -50,11 +51,31 @@ describe("resource materialization state", () => {
 
   test("is only complete when both measurements are present", () => {
     expect(isMaterializedReviewResource(descriptor)).toBe(false);
+    // @ts-expect-error A size without a digest is not a descriptor.
     expect(isMaterializedReviewResource({ ...descriptor, byteLength: 10 })).toBe(false);
+    // @ts-expect-error A digest without a size is not a descriptor.
     expect(isMaterializedReviewResource({ ...descriptor, digest: "a".repeat(64) })).toBe(false);
     expect(
       isMaterializedReviewResource({ ...descriptor, byteLength: 10, digest: "a".repeat(64) }),
     ).toBe(true);
+  });
+
+  test("narrows a measured descriptor to both concrete measurements", () => {
+    const measured: ReviewResourceDescriptor = {
+      ...descriptor,
+      byteLength: 10,
+      digest: "a".repeat(64),
+    };
+    /** Read both measurements without assertions; `bun run typecheck` proves the narrowing. */
+    const measurementOf = (
+      resource: ReviewResourceDescriptor,
+    ): { byteLength: number; digest: string } | undefined =>
+      isMaterializedReviewResource(resource)
+        ? { byteLength: resource.byteLength, digest: resource.digest }
+        : undefined;
+
+    expect(measurementOf(measured)).toEqual({ byteLength: 10, digest: "a".repeat(64) });
+    expect(measurementOf(descriptor)).toBeUndefined();
   });
 });
 

@@ -43,6 +43,15 @@ function createTestCommands() {
   return { commands: buildWebCommands(handlers), ran };
 }
 
+describe("browser key defaults", () => {
+  test("uses slash for filtering without changing the terminal catalog default", () => {
+    expect(defaultWebKeymap().get("hunk.review.focusFilter")).toEqual(["/"]);
+    expect(
+      APP_COMMAND_CATALOG.find((entry) => entry.id === "hunk.review.focusFilter")?.defaultKeys,
+    ).toEqual([]);
+  });
+});
+
 describe("webKeyEvent", () => {
   test("names the keys the chord grammar knows", () => {
     expect(webKeyEvent(createTestKey("ArrowDown"))).toMatchObject({ name: "down" });

@@ -148,6 +148,15 @@ export function collectIntersectingFileSectionIds(
   return next;
 }
 
+/** Count the rows between one file section and a viewport range, or zero when they overlap. */
+export function fileSectionRowDistance(
+  { sectionTop, sectionBottom }: Pick<FileSectionLayout, "sectionTop" | "sectionBottom">,
+  minY: number,
+  maxY: number,
+) {
+  return Math.max(0, minY - sectionBottom + 1, sectionTop - maxY + 1);
+}
+
 /** Return the file section that owns the viewport top, switching at each next header row. */
 export function findHeaderOwningFileSection(
   fileSectionLayouts: FileSectionLayout[],

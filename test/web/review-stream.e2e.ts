@@ -7,8 +7,10 @@
  * generation in place — all without a CSP violation or console error, and without a serious
  * accessibility finding.
  */
+import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   chooseTestTheme,
   openTestViewMenu,
@@ -212,6 +214,38 @@ test("draws one unchanged-lines row per gap in split view", async ({ page }) => 
   await expect(main.locator('.gap-separator[data-gap-id="before:0"]')).toHaveCount(1);
 });
 
+// Intent: a collapsed row names the function or section the next hunk is in, in the words git put
+// on that hunk's `@@` line, and a name too long for the row is cut instead of spilling out of it.
+test("names the next hunk's enclosing function on an unchanged-lines row", async ({ page }) => {
+  await openTestReview(page);
+  const patch = execFileSync("git", ["diff", "--staged", "--", "src/app/main.ts"], {
+    cwd: review!.repo!,
+    encoding: "utf8",
+  });
+  const contexts = [...patch.matchAll(/^@@ .*? @@ (.+?)\r?$/gm)].map((match) => match[1]!);
+  expect(contexts).toHaveLength(2);
+  const main = page.locator("section[data-file-key]").first();
+
+  for (const layout of ["unified", "split"]) {
+    await page.getByTestId(`layout-${layout}`).click();
+    await expect(main.locator(".gap-context")).toHaveText(contexts);
+  }
+  await expect(main.locator('.gap-separator[data-gap-id="before:0"]')).toHaveAccessibleName(
+    `9 unchanged lines ${contexts[0]}`,
+  );
+
+  await page.setViewportSize({ width: 360, height: 900 });
+  await expect
+    .poll(() =>
+      main.locator('.gap-separator[data-gap-id="before:0"]').evaluate((row) => {
+        const label = row.querySelector(".gap-context")!;
+        const spill = label.getBoundingClientRect().right - row.getBoundingClientRect().right;
+        return { cut: label.scrollWidth > label.clientWidth, spills: spill > 0 };
+      }),
+    )
+    .toEqual({ cut: true, spills: false });
+});
+
 // Intent: an "unchanged lines" row spans the diff in every layout, sits where its column does,
 // and its words never widen the line-number gutter they are slotted into.
 test("spans the diff with an unchanged-lines row and keeps the gutter narrow", async ({ page }) => {
@@ -301,7 +335,7 @@ test("expands a collapsed gap in place from the source resource", async ({ page 
   await openTestReview(page);
   const main = page.locator("section[data-file-key]").first();
   const firstGap = main.locator('.gap-separator[data-gap-id="before:0"]').first();
-  await expect(firstGap).toHaveText("9 unchanged lines", { timeout: 15_000 });
+  await expect(firstGap).toContainText("9 unchanged lines", { timeout: 15_000 });
 
   await firstGap.click();
 
@@ -314,7 +348,7 @@ test("expands a collapsed gap in place from the source resource", async ({ page 
     ),
   );
   await main.getByRole("button", { name: "Hide expanded lines" }).click();
-  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toHaveText(
+  await expect(main.locator('.gap-separator[data-gap-id="before:0"]').first()).toContainText(
     "9 unchanged lines",
   );
 });

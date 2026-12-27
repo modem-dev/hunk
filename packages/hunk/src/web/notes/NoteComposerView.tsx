@@ -33,6 +33,8 @@ export interface NoteComposerViewProps {
   onChange: (body: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** The composer took focus, on opening or being asked for again; its form is laid out. */
+  onFocused?: (form: HTMLFormElement) => void;
   /** The session has ended: the text stays readable and copyable, but cannot be saved. */
   sessionEnded?: boolean;
 }
@@ -44,8 +46,10 @@ export function NoteComposerView({
   onChange,
   onSave,
   onCancel,
+  onFocused,
   sessionEnded = false,
 }: NoteComposerViewProps) {
+  const keepWritingRef = useRef<HTMLButtonElement | null>(null);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const [confirming, setConfirming] = useState(false);
   const sending = composer.status === "sending";
@@ -57,8 +61,15 @@ export function NoteComposerView({
   // Focus when the composer opens, and again when the reader opens it a second time.
   useEffect(() => {
     if (!changed) textRef.current?.focus({ preventScroll: true });
+    // The browser's own focus scroll ignores the sticky file header, so the page does its own.
+    if (textRef.current?.form) onFocused?.(textRef.current.form);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [composer.focusRequests]);
+
+  // Asking to discard replaces the Cancel button; if it held focus, the safe answer takes it.
+  useEffect(() => {
+    if (confirming && document.activeElement === document.body) keepWritingRef.current?.focus();
+  }, [confirming]);
 
   const cancel = () => {
     if (discardLocked) return;
@@ -98,7 +109,9 @@ export function NoteComposerView({
         rows={Math.min(12, Math.max(3, composer.body.split("\n").length + 1))}
         placeholder="Write a note for this review"
         aria-label="Note text"
-        disabled={sending || changed}
+        // Read-only while sending, so focus is still here when the note lands or is refused.
+        readOnly={sending}
+        disabled={changed}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
       />
@@ -120,6 +133,7 @@ export function NoteComposerView({
             Discard
           </button>
           <button
+            ref={keepWritingRef}
             type="button"
             className="tool-button"
             onClick={() => {
@@ -135,7 +149,8 @@ export function NoteComposerView({
           <button
             type="submit"
             className="tool-button primary"
-            disabled={sending || changed || sessionEnded}
+            aria-disabled={sending || undefined}
+            disabled={changed || sessionEnded}
           >
             {sending ? "Saving…" : "Save"}
           </button>

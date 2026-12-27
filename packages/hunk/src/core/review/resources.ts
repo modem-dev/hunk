@@ -72,13 +72,23 @@ interface ReviewResourceDescriptorBase {
   id: string;
   generation: string;
   fileKey: string;
-  /**
-   * Set together once the producer has materialized the content, and never apart: a
-   * descriptor that declares one without the other cannot be verified and is a bug.
-   */
-  byteLength?: number;
-  digest?: string;
 }
+
+/** The size and digest one produced resource is verified against. */
+export interface ReviewResourceMeasurement {
+  byteLength: number;
+  digest: string;
+}
+
+/**
+ * A resource's measurement, set as a whole once the producer has materialized the content.
+ *
+ * A descriptor that declares one half without the other cannot be verified, so the type
+ * admits both fields or neither.
+ */
+export type ReviewResourceMeasurementState =
+  | ReviewResourceMeasurement
+  | { byteLength?: never; digest?: never };
 
 export interface ReviewCanonicalFileResource extends ReviewResourceDescriptorBase {
   kind: "canonical-file";
@@ -110,14 +120,18 @@ export interface ReviewBytesResource extends ReviewResourceDescriptorBase {
   side: ReviewSide;
 }
 
-export type ReviewResourceDescriptor =
+export type ReviewResourceDescriptor = (
   | ReviewCanonicalFileResource
   | ReviewPatchResource
   | ReviewSourceResource
-  | ReviewBytesResource;
+  | ReviewBytesResource
+) &
+  ReviewResourceMeasurementState;
 
 /** Whether one descriptor has been measured, and can therefore be verified when read. */
-export function isMaterializedReviewResource(descriptor: ReviewResourceDescriptor) {
+export function isMaterializedReviewResource(
+  descriptor: ReviewResourceDescriptor,
+): descriptor is ReviewResourceDescriptor & ReviewResourceMeasurement {
   return descriptor.byteLength !== undefined && descriptor.digest !== undefined;
 }
 

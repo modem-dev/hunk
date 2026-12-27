@@ -163,14 +163,22 @@ export function useDiffSelectionController({
   const copySelectionText = useCallback(
     (text: string) => {
       if (text.length === 0) return;
-      if (onCopySelectionText) {
-        onCopySelectionText(text);
-        return;
+      // A failed clipboard write must not turn a claimed copy key into a session interrupt.
+      let copied: boolean | undefined;
+      try {
+        if (onCopySelectionText) {
+          onCopySelectionText(text);
+          return;
+        }
+        if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
+          copied = renderer.copyToClipboardOSC52(text);
+        }
+      } catch {
+        copied = false;
       }
-      const supportsOsc52 = renderer.isOsc52Supported?.() ?? false;
-      if (supportsOsc52 && typeof renderer.copyToClipboardOSC52 === "function") {
-        renderer.copyToClipboardOSC52(text);
-        onCopyFeedback?.("Copied selection to clipboard");
+
+      if (copied !== undefined) {
+        onCopyFeedback?.(copied ? "Copied selection to clipboard" : "Clipboard copy failed");
         return;
       }
       onCopyFeedback?.(
@@ -210,6 +218,7 @@ export function useDiffSelectionController({
         end,
         side: resolveCopySelectionSide(selection.anchor.column, layout, diffContentWidth),
         start,
+        wholeLines: selection.wholeLines,
       }),
     );
     return true;
@@ -269,6 +278,7 @@ export function useDiffSelectionController({
         },
         moved: true,
         expanded: true,
+        wholeLines: true,
       };
       keyboardSelection.focus = focus;
       committedSelectionRef.current = selection;
@@ -407,6 +417,7 @@ export function useDiffSelectionController({
             focus: { ...point, column: expanded.endCol },
             moved: true,
             expanded: true,
+            wholeLines: clickCount === 3,
           };
           pointerDragRef.current = drag;
           setSelectionDrag(drag);

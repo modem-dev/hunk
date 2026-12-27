@@ -50,6 +50,8 @@ interface DiffSectionProps {
   /** The note the last note jump landed on, when this file draws it. */
   revealedNoteId?: string | null;
   visibleBodyBounds?: VisibleBodyBounds;
+  /** When set, code rows outside these file-local bounds keep what they last showed. */
+  redrawBodyBounds?: VisibleBodyBounds;
   viewWidth: number;
   hoverActive?: boolean;
   hoverClearSignal?: number;
@@ -93,6 +95,7 @@ function DiffSectionComponent({
   visibleAgentNotes,
   revealedNoteId = null,
   visibleBodyBounds,
+  redrawBodyBounds,
   viewWidth,
   hoverActive = true,
   hoverClearSignal = 0,
@@ -222,6 +225,7 @@ function DiffSectionComponent({
           // The parent review stream owns scrolling across files.
           scrollable={false}
           visibleBodyBounds={visibleBodyBounds}
+          redrawBodyBounds={redrawBodyBounds}
         />
       )}
     </box>
@@ -269,6 +273,7 @@ export const DiffSection = memo(DiffSectionComponent, (previous, next) => {
     previous.visibleAgentNotes === next.visibleAgentNotes &&
     previous.revealedNoteId === next.revealedNoteId &&
     previous.visibleBodyBounds === next.visibleBodyBounds &&
+    previous.redrawBodyBounds === next.redrawBodyBounds &&
     previous.viewWidth === next.viewWidth
   );
 });

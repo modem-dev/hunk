@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -51,6 +52,11 @@ function normalizeComparablePath(path: string) {
   return resolvedPath.replace(/\\/g, "/");
 }
 
+/** Remove Git's optional moved-line colors before asserting patch text semantics. */
+function stripAnsi(text: string) {
+  return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
+}
+
 function git(cwd: string, ...cmd: string[]) {
   const proc = Bun.spawnSync(["git", ...cmd], {
     cwd,
@@ -76,6 +82,13 @@ function createTempRepo(prefix: string) {
   return dir;
 }
 
+/** Create an empty repository that has no working tree. */
+function createTempBareRepo(prefix: string) {
+  const dir = createTempDir(prefix);
+  git(dir, "init", "--bare", "--initial-branch", "master");
+  return dir;
+}
+
 /** Wrap Git and move master after review metadata captures an immutable revision. */
 function createRefMovingGitExecutable(repo: string, movedRevision: string) {
   const gitExecutable = Bun.which("git");
@@ -97,6 +110,58 @@ function createRefMovingGitExecutable(repo: string, movedRevision: string) {
   );
   chmodSync(wrapper, 0o755);
   return wrapper;
+}
+
+/**
+ * Wrap Git so one review's stats or its first patch run a shell snippet before Git.
+ *
+ * `$state/patch` exists once the first patch was asked for. Later patches go straight to Git.
+ * Snippets can run the real Git as `$git`.
+ */
+function createScriptedGitExecutable({ onStats = ":", onFirstPatch = ":" }) {
+  const gitExecutable = Bun.which("git");
+  if (!gitExecutable) throw new Error("Git is required for adapter tests.");
+  const state = createTempDir("hunk-git-adapter-scripted-");
+  const wrapper = join(state, "scripted-git");
+  writeFileSync(
+    wrapper,
+    [
+      "#!/bin/sh",
+      `state=${JSON.stringify(state)}`,
+      `git=${JSON.stringify(gitExecutable)}`,
+      'case " $* " in',
+      `  *" --numstat "*) ${onStats} ;;`,
+      `  *" diff "*) if mkdir "$state/patch" 2>/dev/null; then ${onFirstPatch}; fi ;;`,
+      "esac",
+      'exec "$git" "$@"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(wrapper, 0o755);
+  return { wrapper, state };
+}
+
+/** Shell that waits for a path to exist, and fails Git when it never does. */
+function waitForPathSnippet(path: string) {
+  return `tries=0; while [ ! -e "${path}" ]; do tries=$((tries + 1)); [ "$tries" -gt 100 ] && { echo "never saw ${path}" >&2; exit 3; }; sleep 0.05; done`;
+}
+
+/** Create a repository with one unstaged edit from `one` to `two`. */
+function createEditedTempRepo() {
+  const repo = createTempRepo("hunk-git-adapter-edited-");
+  writeFileSync(join(repo, "file.txt"), "one\n");
+  git(repo, "add", "file.txt");
+  git(repo, "commit", "-m", "initial");
+  writeFileSync(join(repo, "file.txt"), "two\n");
+  return repo;
+}
+
+/** Load a working-tree review through one Git executable. */
+function loadWorkingTreeReview(repo: string, gitExecutable: string) {
+  return createGitVcsAdapter({ gitExecutable }).operations["working-tree-diff"]!.load(
+    { kind: "vcs", staged: false, options: {} },
+    { cwd: repo },
+  );
 }
 
 afterEach(() => {
@@ -152,6 +217,67 @@ describe("GitVcsAdapter", () => {
     await expect(
       GitVcsAdapter.operations["working-tree-diff"]!.load(input, { cwd: repo }),
     ).rejects.toThrow("looks like a Git option");
+  });
+
+  test("renders a small patch in a large tracked file and skips an oversized patch", async () => {
+    const repo = createTempRepo("hunk-git-large-tracked-");
+    const lines = Array.from({ length: 21_000 }, (_, i) => `${i}: ${"0".repeat(48)}\n`);
+    writeFileSync(join(repo, "large.txt"), lines.join(""));
+    writeFileSync(join(repo, "one-line[1].txt"), "old\n");
+    writeFileSync(join(repo, "deleted.txt"), lines.join(""));
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "baseline");
+    lines[10_000] = "changed line\n";
+    writeFileSync(join(repo, "large.txt"), lines.join(""));
+    writeFileSync(join(repo, "one-line[1].txt"), "x".repeat(1_100_000));
+    rmSync(join(repo, "deleted.txt"));
+
+    for (const staged of [false, true]) {
+      if (staged) git(repo, "add", "-A");
+      const result = await gitOperations["working-tree-diff"]!.load(
+        { kind: "vcs", staged, options: {} },
+        { cwd: repo },
+      );
+      expect(result.patchText).toContain("+changed line");
+      expect(result.patchText).not.toContain("one-line[1].txt");
+      expect(result.patchText).not.toContain("deleted.txt");
+      expect(result.extraFiles).toMatchObject([
+        { path: "deleted.txt", reason: "too-large" },
+        { path: "one-line[1].txt", reason: "too-large" },
+      ]);
+    }
+  });
+
+  test("excludes oversized patches from a subdirectory when diff.relative is set", async () => {
+    const repo = createTempRepo("hunk-git-relative-large-");
+    const cwd = join(repo, "nested");
+    mkdirSync(cwd);
+    git(repo, "config", "diff.relative", "true");
+    for (const name of ["many-lines.txt", "one-line[1].txt", "small.txt"]) {
+      writeFileSync(join(cwd, name), "before\n");
+    }
+    writeFileSync(join(repo, "outside.txt"), "before\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "baseline");
+
+    writeFileSync(join(cwd, "many-lines.txt"), "line\n".repeat(21_000));
+    writeFileSync(join(cwd, "one-line[1].txt"), "x".repeat(1_100_000));
+    writeFileSync(join(cwd, "small.txt"), "visible change\n");
+    writeFileSync(join(repo, "outside.txt"), "line\n".repeat(21_000));
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      { kind: "vcs", staged: false, options: {} },
+      { cwd },
+    );
+    expect(result.patchText.match(/^diff --git .*$/gm)).toEqual([
+      "diff --git a/nested/small.txt b/nested/small.txt",
+    ]);
+    expect(result.patchText).toContain("+visible change");
+    expect(result.extraFiles).toMatchObject([
+      { path: "nested/many-lines.txt", reason: "too-large" },
+      { path: "nested/one-line[1].txt", reason: "too-large" },
+      { path: "outside.txt", reason: "too-large" },
+    ]);
   });
 
   test("loads working-tree diffs with untracked files through the neutral operation", async () => {
@@ -284,6 +410,59 @@ describe("GitVcsAdapter", () => {
     expect(await result.readFileSource?.({ ...file, side: "new" })).toBe("new\ncontext\n");
   });
 
+  test("preserves per-path line-ending attributes in worktree diffs", async () => {
+    const repo = createTempRepo("hunk-git-adapter-crlf-");
+    git(repo, "config", "core.autocrlf", "false");
+    mkdirSync(join(repo, "fixtures"));
+    writeFileSync(join(repo, ".gitattributes"), "*.ts text eol=crlf\nfixtures/*.http -text\n");
+    writeFileSync(
+      join(repo, "fixtures", "request.http"),
+      "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    );
+    const originalLines = Array.from(
+      { length: 10_001 },
+      (_, index) => `export const value${index} = ${index};`,
+    );
+    writeFileSync(join(repo, "example.ts"), `${originalLines.join("\n")}\n`);
+    git(repo, "add", ".gitattributes", "example.ts", "fixtures/request.http");
+    git(repo, "commit", "-m", "initial");
+
+    // Make Git materialize the committed attributes, then preserve CRLF while editing one line.
+    writeFileSync(join(repo, "example.ts"), "dirty\n");
+    git(repo, "checkout", "--", "example.ts");
+
+    const input = {
+      kind: "vcs",
+      staged: false,
+      options: {},
+    } satisfies ExtensionVcsDiffInput;
+    const operation = GitVcsAdapter.operations["working-tree-diff"]!;
+    expect(await operation.watchSignature!(input, { cwd: repo })).toBe("");
+
+    const changedLines = [...originalLines];
+    changedLines[5_000] = "export const value5000 = 50_000;";
+    writeFileSync(join(repo, "example.ts"), `${changedLines.join("\r\n")}\r\n`);
+    writeFileSync(join(repo, "fixtures", "request.http"), "GET / HTTP/1.1\nHost: example.com\n\n");
+
+    const result = await operation.load(input, { cwd: repo });
+    const plainPatch = stripAnsi(result.patchText);
+    const patchLines = plainPatch.split("\n");
+    const stats = {
+      additions: patchLines.filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+        .length,
+      deletions: patchLines.filter((line) => line.startsWith("-") && !line.startsWith("---"))
+        .length,
+    };
+
+    expect(stats).toEqual({ additions: 4, deletions: 4 });
+    expect(result.extraFiles ?? []).toHaveLength(0);
+    expect(plainPatch).toContain("-export const value5000 = 5000;");
+    expect(plainPatch).toContain("+export const value5000 = 50_000;");
+    expect(plainPatch).toContain("diff --git a/fixtures/request.http b/fixtures/request.http");
+    expect(plainPatch).toContain("-GET / HTTP/1.1\r");
+    expect(await operation.watchSignature!(input, { cwd: repo })).toBe(plainPatch);
+  });
+
   test("loads revision and stash patches through adapter operations", async () => {
     const repo = createTempRepo("hunk-git-adapter-show-");
     writeFileSync(join(repo, "file.txt"), "one\n");
@@ -334,6 +513,106 @@ describe("GitVcsAdapter", () => {
     expect(stashResult.sourceCacheKey).toContain("git-source-v1");
     expect(stashResult.patchText).toContain("+three");
     expect("review" in stashResult).toBe(false);
+  });
+
+  test("lists files too large to render and leaves them out of the patch", async () => {
+    const repo = createTempRepo("hunk-git-adapter-large-");
+    writeFileSync(join(repo, "large.txt"), "old\n");
+    writeFileSync(join(repo, "small.txt"), "one\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "large.txt"), "line\n".repeat(20_001));
+    writeFileSync(join(repo, "small.txt"), "two\n");
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      { kind: "vcs", staged: false, options: {} },
+      { cwd: repo },
+    );
+
+    expect(result.patchText).toContain("+two");
+    expect(result.patchText).not.toContain("large.txt");
+    expect(result.extraFiles).toEqual([
+      {
+        kind: "skipped",
+        path: "large.txt",
+        reason: "too-large",
+        changeType: "change",
+        stats: { additions: 20_001, deletions: 1 },
+      },
+    ]);
+  });
+
+  // These wrap Git in a shell script.
+  describe.skipIf(process.platform === "win32")("patch loaded beside the diff stats", () => {
+    test("starts while Git is still collecting the stats", async () => {
+      const { wrapper } = createScriptedGitExecutable({
+        onStats: waitForPathSnippet("$state/patch"),
+      });
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
+
+      expect(result.patchText).toContain("+two");
+    });
+
+    test("is loaded again when Git fails, instead of showing an empty review", async () => {
+      const { wrapper } = createScriptedGitExecutable({ onFirstPatch: "exit 3" });
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
+
+      expect(result.patchText).toContain("+two");
+    });
+
+    test("is stopped and loaded again when it outgrows its bound", async () => {
+      // Never ends by itself, so only the bound lets this load finish.
+      const { wrapper } = createScriptedGitExecutable({
+        onFirstPatch: "head -c 68000000 /dev/zero; exec sleep 60",
+      });
+
+      const result = await loadWorkingTreeReview(createEditedTempRepo(), wrapper);
+
+      expect(result.patchText).toContain("+two");
+    });
+
+    test("leaves downloads a partial clone needs to the stats", async () => {
+      const source = createEditedTempRepo();
+      git(source, "commit", "-am", "edit");
+      git(source, "config", "uploadpack.allowFilter", "true");
+      const clone = join(createTempDir("hunk-git-adapter-partial-"), "clone");
+      git(
+        source,
+        "clone",
+        "--quiet",
+        "--no-checkout",
+        "--filter=blob:none",
+        `file://${source}`,
+        clone,
+      );
+      // The first patch ends before the stats start, so whatever it lacks it would have to fetch.
+      const { wrapper, state } = createScriptedGitExecutable({
+        onFirstPatch:
+          'GIT_TRACE="$state/trace" "$git" "$@"; code=$?; : > "$state/ended"; exit $code',
+        onStats: waitForPathSnippet("$state/ended"),
+      });
+
+      const result = await createGitVcsAdapter({ gitExecutable: wrapper }).operations[
+        "working-tree-diff"
+      ]!.load({ kind: "vcs", staged: false, range: "HEAD~1..HEAD", options: {} }, { cwd: clone });
+
+      expect(result.patchText).toContain("+two");
+      expect(readFileSync(join(state, "trace"), "utf8")).not.toContain("fetch");
+    });
+
+    test("is stopped when the stats fail", async () => {
+      const { wrapper, state } = createScriptedGitExecutable({
+        onFirstPatch: 'echo $$ > "$state/pid.tmp"; mv "$state/pid.tmp" "$state/pid"; exec sleep 60',
+        onStats: `${waitForPathSnippet("$state/pid")}; echo "stats failed" >&2; exit 3`,
+      });
+
+      await expect(loadWorkingTreeReview(createEditedTempRepo(), wrapper)).rejects.toThrow();
+
+      const pid = Number(readFileSync(join(state, "pid"), "utf8"));
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
   });
 
   test.skipIf(process.platform === "win32")(
@@ -405,6 +684,75 @@ describe("GitVcsAdapter", () => {
       expect(await result.readFileSource?.({ ...file, side: "new" })).toBe("two\n");
     },
   );
+
+  test("reviews commits without a working tree and explains reviews that need one", async () => {
+    const repo = createTempRepo("hunk-git-adapter-bare-");
+    writeFileSync(join(repo, "file.txt"), "one\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "file.txt"), "two\n");
+    git(repo, "commit", "-am", "second");
+    const bare = createTempBareRepo("hunk-git-adapter-bare-remote-");
+    git(repo, "push", "--mirror", bare);
+    const file = { path: "file.txt", changeType: "change", isUntracked: false } as const;
+
+    for (const cwd of [bare, join(repo, ".git")]) {
+      const show: ExtensionVcsShowInput = { kind: "show", ref: "HEAD", options: {} };
+      const range: ExtensionVcsDiffInput = {
+        kind: "vcs",
+        staged: false,
+        rangeEndpoints: { from: "HEAD~1", to: "HEAD" },
+        options: {},
+      };
+      for (const result of [
+        await gitOperations["revision-show"]!.load(show, { cwd }),
+        await gitOperations["working-tree-diff"]!.load(range, { cwd }),
+      ]) {
+        expect(normalizeComparablePath(result.repoRoot)).toBe(normalizeComparablePath(cwd));
+        expect(result.patchText).toContain("+two");
+        expect(await result.readFileSource?.({ ...file, side: "old" })).toBe("one\n");
+        expect(await result.readFileSource?.({ ...file, side: "new" })).toBe("two\n");
+      }
+      expect(gitOperations["revision-show"]!.watchPlan!(show, { cwd }).targets).toHaveLength(1);
+
+      for (const input of [
+        { kind: "vcs", staged: false, options: {} },
+        { kind: "vcs", staged: true, options: {} },
+        { kind: "vcs", staged: false, range: "HEAD", options: {} },
+      ] satisfies ExtensionVcsDiffInput[]) {
+        await expect(gitOperations["working-tree-diff"]!.load(input, { cwd })).rejects.toThrow(
+          "needs a working tree",
+        );
+      }
+      await expect(
+        gitOperations["stash-show"]!.load({ kind: "stash-show", options: {} }, { cwd }),
+      ).rejects.toThrow("needs a working tree");
+    }
+  });
+
+  test("does not size a bare repository's own files as reviewed files", async () => {
+    const repo = createTempRepo("hunk-git-adapter-bare-names-");
+    writeFileSync(join(repo, "description"), "one\n");
+    git(repo, "add", "description");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "description"), "two\n");
+    git(repo, "commit", "-am", "second");
+    const bare = createTempBareRepo("hunk-git-adapter-bare-names-remote-");
+    git(repo, "push", "--mirror", bare);
+    writeFileSync(join(bare, "description"), "padding\n".repeat(200_000));
+
+    const result = await gitOperations["working-tree-diff"]!.load(
+      {
+        kind: "vcs",
+        staged: false,
+        rangeEndpoints: { from: "HEAD~1", to: "HEAD" },
+        options: {},
+      },
+      { cwd: bare },
+    );
+
+    expect(result.patchText).toContain("+two");
+  });
 
   test("returns null when no Git marker exists up to the filesystem root", () => {
     // A bare temp dir has no .git in any ancestor, exercising the walk-to-root null return.
@@ -483,6 +831,38 @@ describe("GitVcsAdapter", () => {
       ).toBe(false);
       expect(plan.targets.some((target) => target.sources.includes("vcs-metadata"))).toBe(true);
     }
+  });
+
+  test("accepts a stash number wherever Git does", async () => {
+    const repo = createTempRepo("hunk-git-adapter-stash-number-");
+    writeFileSync(join(repo, "file.txt"), "one\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    for (const content of ["older\n", "newer\n"]) {
+      writeFileSync(join(repo, "file.txt"), content);
+      git(repo, "stash", "push", "-m", content.trim());
+    }
+
+    const file = { path: "file.txt", changeType: "change", isUntracked: false } as const;
+    for (const [ref, content] of [
+      ["0", "newer\n"],
+      ["1", "older\n"],
+      ["stash@{1}", "older\n"],
+    ] as const) {
+      const result = await gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref, options: {} },
+        { cwd: repo },
+      );
+      expect(result.patchText).toContain(`+${content}`);
+      expect(await result.readFileSource?.({ ...file, side: "old" })).toBe("one\n");
+      expect(await result.readFileSource?.({ ...file, side: "new" })).toBe(content);
+    }
+    await expect(
+      gitOperations["stash-show"]!.load(
+        { kind: "stash-show", ref: "2", options: {} },
+        { cwd: repo },
+      ),
+    ).rejects.toThrow("could not resolve stash entry `2`");
   });
 
   test("keeps stash reflogs observable for ordinal selectors", () => {
