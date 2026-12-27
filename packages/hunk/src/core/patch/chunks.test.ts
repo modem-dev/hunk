@@ -31,6 +31,17 @@ describe("patch chunk helpers", () => {
     ]);
   });
 
+  // Intent: git patches split at their own headers, whatever the text before or between them.
+  test("splits git patches into chunks that each end with one newline", () => {
+    const first = "diff --git a/one.ts b/one.ts\n--- a/one.ts\n+++ b/one.ts\n@@ -1 +1 @@\n-- a\n+x";
+    const last = "diff --git a/two.ts b/two.ts\nnew file mode 100644";
+
+    expect(splitPatchIntoFileChunks(`Subject: two files\n\n${first}\n\n\n${last}`)).toEqual([
+      `${first}\n`,
+      `${last}\n`,
+    ]);
+  });
+
   // Intent: hunk body lines that merely look like file headers stay with their own file.
   test("keeps removed -- and added ++ lines inside plain unified hunks", () => {
     const chunks = splitPatchIntoFileChunks(
@@ -104,6 +115,27 @@ describe("patch chunk helpers", () => {
   });
 
   // Intent: fallback matching works by current or previous path when index lookup misses.
+  test("keeps whitespace-only lines that end a file's last hunk", () => {
+    const file = (name: string) =>
+      [
+        `diff --git a/${name} b/${name}`,
+        `--- a/${name}`,
+        `+++ b/${name}`,
+        "@@ -1,3 +1,4 @@",
+        "-x",
+        "+y",
+        "+  ",
+        " 1",
+        " ",
+        "",
+      ].join("\n");
+
+    expect(splitPatchIntoFileChunks(`${file("a.txt")}\n${file("b.txt")}`)).toEqual([
+      file("a.txt"),
+      file("b.txt"),
+    ]);
+  });
+
   test("matches fallback chunks by normalized current or previous path", () => {
     const chunks = [
       "diff --git a/old-name.ts b/new-name.ts\n--- a/old-name.ts\n+++ b/new-name.ts\n",

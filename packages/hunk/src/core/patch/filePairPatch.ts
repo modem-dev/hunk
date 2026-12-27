@@ -547,16 +547,28 @@ function formatHeaderPath(path: string) {
     : path;
 }
 
+export interface FilePairPatchOptions {
+  context: number;
+  /**
+   * Texts to compare in place of the shown ones, for files whose decoding is lossy.
+   *
+   * Each must have the same line breaks as the text it stands in for.
+   */
+  compare?: { oldText: string; newText: string };
+}
+
 /** Create the unified patch that turns `oldText` into `newText`, both shown under `path`. */
 export function createFilePairPatch(
   path: string,
   oldText: string,
   newText: string,
-  { context }: { context: number },
+  { context, compare }: FilePairPatchOptions,
 ) {
   const oldLines = splitLines(oldText);
   const newLines = splitLines(newText);
-  const runs = diffLines(oldLines, newLines);
+  const runs = compare
+    ? diffLines(splitLines(compare.oldText), splitLines(compare.newText))
+    : diffLines(oldLines, newLines);
 
   const headerPath = formatHeaderPath(path);
   const output = [

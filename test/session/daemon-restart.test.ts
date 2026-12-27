@@ -291,7 +291,10 @@ describe("hunk daemon restart", () => {
     await waitUntil("old window told to relaunch", () =>
       oldWindow.notices.includes(HUNK_DAEMON_CLIENT_OLDER_MESSAGE) ? true : null,
     );
-    expect(newWindow.notices.at(-1)).toBeNull();
+    // The daemon lists the window before the window hears that it was accepted.
+    await waitUntil("new window's refusal notice cleared", () =>
+      newWindow.notices.at(-1) === null ? true : null,
+    );
     expect(listSessionIds(environment)).toEqual(["new-window"]);
 
     try {

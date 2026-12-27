@@ -11,7 +11,9 @@
  * stay serial unless CI or a developer explicitly chooses a validated shard count.
  */
 
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import path from "node:path";
 
 export const TEST_PATTERN_GROUPS = {
   default: [
@@ -21,8 +23,10 @@ export const TEST_PATTERN_GROUPS = {
     "./test/cli",
     "./test/helpers",
     "./test/session",
-    // The browser-test process sweep; the Playwright suites themselves run under `test:web`.
+    // The browser-test process sweep and fixture guard; the Playwright suites themselves run
+    // under `test:web`.
     "./test/web/testProcesses.test.ts",
+    "./test/web/webTest.test.ts",
   ],
   integration: ["./test/pty"],
   windows: [
@@ -33,6 +37,7 @@ export const TEST_PATTERN_GROUPS = {
     "./test/helpers",
     "./test/session",
     "./test/web/testProcesses.test.ts",
+    "./test/web/webTest.test.ts",
   ],
   "windows-ui": [
     // Status planning is renderer-free and owns portable filesystem-backed refresh behavior.
@@ -113,6 +118,25 @@ export function resolveTestInvocation(args: string[]) {
   };
 }
 
+/**
+ * Recognize a coverage run whose shards can each write their own lcov directory.
+ *
+ * Only an lcov-only run with an explicit `--coverage-dir=<path>` qualifies: each shard then
+ * writes `<path>/shard-<N>/lcov.info` for `scripts/test/coverage/report.ts` to merge. A text
+ * report covers one process, so a run that asks for one stays serial.
+ */
+export function shardsCoverageOutput(args: string[]) {
+  const reporters = args
+    .filter((arg) => arg.startsWith("--coverage-reporter="))
+    .map((arg) => arg.slice("--coverage-reporter=".length));
+  return (
+    reporters.length > 0 &&
+    reporters.every((reporter) => reporter === "lcov") &&
+    args.some((arg) => arg.startsWith("--coverage-dir=")) &&
+    !args.includes("--coverage-dir")
+  );
+}
+
 /** Keep filtered runs and shared file-backed output on one process. */
 export function requiresSerialTestExecution(args: string[]) {
   return args.some(
@@ -120,9 +144,33 @@ export function requiresSerialTestExecution(args: string[]) {
       arg === "-t" ||
       arg === "--only" ||
       arg.startsWith("--test-name-pattern") ||
-      arg.startsWith("--coverage") ||
+      (arg.startsWith("--coverage") && !shardsCoverageOutput(args)) ||
       arg.startsWith("--reporter-outfile"),
   );
+}
+
+/** Point a shardable coverage run's output at the shard's own directory. */
+export function resolveShardCoverageArgs(args: string[], shard: number) {
+  if (!shardsCoverageOutput(args)) return args;
+
+  return args.map((arg) =>
+    arg.startsWith("--coverage-dir=")
+      ? `--coverage-dir=${path.join(arg.slice("--coverage-dir=".length), `shard-${shard}`)}`
+      : arg,
+  );
+}
+
+/** Remove shard directories an earlier coverage run left, so the report merges only this run. */
+function clearShardCoverageOutput(args: string[]) {
+  if (!shardsCoverageOutput(args)) return;
+
+  const directory = args
+    .findLast((arg) => arg.startsWith("--coverage-dir="))!
+    .slice("--coverage-dir=".length);
+  if (!existsSync(directory)) return;
+  for (const entry of readdirSync(directory)) {
+    if (/^shard-\d+$/.test(entry)) rmSync(path.join(directory, entry), { recursive: true });
+  }
 }
 
 /** Build one Bun test command for an independent file shard. */
@@ -166,6 +214,7 @@ export async function main(args = Bun.argv.slice(2)) {
   );
   const shardCount = requiresSerialTestExecution(forwardedArgs) ? 1 : resolvedShardCount;
   const bunExecutable = process.execPath;
+  clearShardCoverageOutput(forwardedArgs);
 
   console.error(
     `Running the ${group} test group in ${shardCount} shard${shardCount === 1 ? "" : "s"}...`,
@@ -180,7 +229,7 @@ export async function main(args = Bun.argv.slice(2)) {
           bunExecutable,
           shard,
           shardCount,
-          forwardedArgs,
+          resolveShardCoverageArgs(forwardedArgs, shard),
           process.platform,
           patterns,
         ),

@@ -45,6 +45,8 @@ export interface ReviewPublication {
    * resource read never walks the changeset to find its file.
    */
   readonly diffFilesByKey: ReadonlyMap<string, DiffFile>;
+  /** Exact inputs `document` was projected from, for `reviewPublicationDocumentFor`. */
+  readonly projectedFrom: { files: readonly DiffFile[]; sourceLabel: string };
 }
 
 /**
@@ -135,7 +137,25 @@ export function buildReviewPublication({
         return diffFile ? [[file.key, diffFile] as const] : [];
       }),
     ),
+    projectedFrom: { files, sourceLabel: sourceLabel ?? "" },
   };
+}
+
+/**
+ * Return this generation's document when it is the projection of exactly these files.
+ *
+ * Projecting copies and hashes every line of the changeset, so a surface about to render the files
+ * that were just published takes that document instead of building an equal one.
+ */
+export function reviewPublicationDocumentFor(
+  publication: ReviewPublication,
+  files: readonly DiffFile[],
+  sourceLabel: string,
+): ReviewDocument | undefined {
+  const { projectedFrom } = publication;
+  return projectedFrom.files === files && projectedFrom.sourceLabel === sourceLabel
+    ? publication.document
+    : undefined;
 }
 
 /** Look one file up by the key it is addressed by in this generation. */

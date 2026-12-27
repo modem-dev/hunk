@@ -37,7 +37,11 @@ import { writeStdout } from "../../core/process/stdout";
 import type { StartupNotice } from "../../core/process/startupNotice";
 import { resolveStartupUpdateNotice } from "../../core/process/updateNotice";
 import { deriveReviewRefreshRequest } from "../../core/run/reviewRefresh";
-import { startInputWatch, type WatchedInputRuntime } from "../../core/watch/inputWatch";
+import {
+  startInputWatch,
+  type InputWatch,
+  type WatchedInputRuntime,
+} from "../../core/watch/inputWatch";
 import { createExtensionSession, type ExtensionSession } from "../../extensions/session";
 import type { ExtensionLoadResult } from "../../extensions/types";
 import { sanitizeTerminalLine } from "../../lib/terminalText";
@@ -387,30 +391,34 @@ export async function runHeadlessReview(
     publishSnapshot();
   };
 
-  let watch: { close(): void } | undefined;
+  let watch: InputWatch | undefined;
   let unregisterRefresh: () => void = () => {};
 
   /** Register the refresh descriptor and arm watch mode for the review now mounted. */
   const armRefresh = (generation: AppBootstrap) => {
     unregisterRefresh();
-    watch?.close();
-    watch = undefined;
     const request = deriveReviewRefreshRequest(generation.input, generation.changeset.sourceLabel);
-    if (!request) return;
-    unregisterRefresh = coordinator.registerRefreshRequest(request);
-    if (!generation.input.options.watch || coordinator.isShuttingDown()) return;
-    watch = startInputWatch({
-      input: generation.input,
-      reloadContext: generation.reloadContext,
-      runtime: deps.watchRuntime,
-      refresh: async () => {
-        await coordinator.reload(request.nextInput, {
-          reason: "watch",
-          resetApp: false,
-          sourcePath: request.sourcePath,
-        });
+    if (request) unregisterRefresh = coordinator.registerRefreshRequest(request);
+    if (!request || !generation.input.options.watch || coordinator.isShuttingDown()) {
+      watch?.close();
+      watch = undefined;
+      return;
+    }
+    watch = startInputWatch(
+      {
+        input: generation.input,
+        reloadContext: generation.reloadContext,
+        runtime: deps.watchRuntime,
+        refresh: async () => {
+          await coordinator.reload(request.nextInput, {
+            reason: "watch",
+            resetApp: false,
+            sourcePath: request.sourcePath,
+          });
+        },
       },
-    });
+      watch,
+    );
   };
 
   const coordinator = new ReviewReloadCoordinator({

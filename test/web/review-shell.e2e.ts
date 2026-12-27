@@ -18,7 +18,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { parseReviewCapabilityFragment } from "../../packages/hunk/src/session/reviewHttpProtocol";
 import {
   startTestWebReview,
@@ -395,6 +396,9 @@ test("c returns a rendered Markdown file to its diff and opens its composer", as
   await guide.scrollIntoViewIfNeeded();
   await guide.getByTestId("markdown-mode-rendered").click();
   await expect(guide.getByTestId("markdown-preview")).toBeVisible();
+  // Switching modes does not select the file, and where a scroll leaves the selection depends on
+  // how much of the short review has drawn, so the test picks the file itself.
+  await page.locator(".flat-file", { hasText: "guide.md" }).click();
   await expect(guide).toHaveAttribute("data-selected", "");
 
   await page.keyboard.press("c");

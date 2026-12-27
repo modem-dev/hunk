@@ -12,7 +12,7 @@ import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile, DiffLineMoveKind } from "../../core/changeset/model";
 import { blendHex, hexColorDistance } from "../lib/color";
 import { measureTextWidth } from "../lib/text";
-import { sanitizeTerminalLine } from "../../lib/terminalText";
+import { sanitizeTerminalLine, sanitizeTerminalSpans } from "../../lib/terminalText";
 import { MIN_EMPHASIS_SEPARATION, TRANSPARENT_BACKGROUND, type AppTheme } from "../themes";
 import { expandDiffTabs } from "./codeColumns";
 import { diffRowBlocks } from "./diffRowBlocks";
@@ -34,6 +34,7 @@ import {
   remapSourceBackedHighlight,
   type SourceBackedHighlightPlan,
 } from "./sourceBackedHighlight";
+import { preserveCrossSpanGraphemes } from "./styledSpanLayout";
 import { syntaxHighlightThemeName, themeSupportsHighlightWorker } from "./syntaxHighlightTheme";
 import {
   highlightThemeAppearance,
@@ -51,6 +52,8 @@ import { pierreHighlightRenderOptions } from "../../core/documents/highlightRend
 export interface LoadHighlightedDiffOptions {
   /** Move eligible highlighting into the syntax worker; static rendering stays inline. */
   offload?: boolean;
+  /** Rows between the file and the viewport, so the worker colors what is on screen first. */
+  viewportDistance?: () => number;
 }
 
 export interface CompactHighlightedDiffCode {
@@ -76,10 +79,6 @@ export type {
   SplitLineCell,
   UnifiedLineCell,
 } from "./diffRowModel";
-/** Expand source tabs before terminal rendering so downstream geometry stays predictable. */
-function tabify(text: string, tabWidth: number, initialColumn = 0) {
-  return expandDiffTabs(sanitizeTerminalLine(text), tabWidth, initialColumn);
-}
 
 // The expensive part after highlighting is walking Pierre's HAST line tree and flattening it
 // into terminal spans. The same highlighted line objects are reused when files remount or when
@@ -179,6 +178,25 @@ function mergeSpan(target: RenderSpan[], next: RenderSpan) {
   target.push(next);
 }
 
+/**
+ * Turn one line's highlight runs into terminal spans with expanded tabs.
+ *
+ * Syntax and word-diff runs can start inside an emoji or combining cluster. Each cluster takes the
+ * colors it starts with, so every consumer can measure and paint the spans one by one.
+ */
+function spansFromHighlightRuns(runs: RenderSpan[], tabWidth: number) {
+  const spans: RenderSpan[] = [];
+  let codeColumn = 0;
+
+  for (const run of preserveCrossSpanGraphemes(sanitizeTerminalSpans(runs))) {
+    const text = expandDiffTabs(run.text, tabWidth, codeColumn);
+    mergeSpan(spans, { text, fg: run.fg, bg: run.bg });
+    codeColumn += measureTextWidth(text);
+  }
+
+  return spans;
+}
+
 /** Flatten one highlighted HAST line into terminal-friendly styled text spans. */
 function flattenHighlightedLine(
   node: HastNode | undefined,
@@ -202,18 +220,12 @@ function flattenHighlightedLine(
   // Cache hits here are what make revisiting/remounting already-highlighted files cheap:
   // we skip the full recursive walk and return the already-flattened terminal spans.
 
-  const spans: RenderSpan[] = [];
-  let codeColumn = 0;
-
-  for (const run of collectHastHighlightRuns(node, theme.appearance)) {
-    const text = tabify(run.text, tabWidth, codeColumn);
-    mergeSpan(spans, {
-      text,
-      fg: run.fg,
-      bg: run.wordDiff ? emphasisBg : undefined,
-    });
-    codeColumn += measureTextWidth(text);
-  }
+  const runs = collectHastHighlightRuns(node, theme.appearance).map((run) => ({
+    text: run.text,
+    fg: run.fg,
+    bg: run.wordDiff ? emphasisBg : undefined,
+  }));
+  const spans = spansFromHighlightRuns(runs, tabWidth);
 
   const nextCachedByTheme = cachedByTheme ?? new Map<string, RenderSpan[]>();
   nextCachedByTheme.set(cacheKey, spans);
@@ -232,24 +244,23 @@ function flattenCompactHighlightedLine(
   tabWidth: number,
 ) {
   const source = cleanLastNewline(rawLine ?? "");
-  const spans: RenderSpan[] = [];
+  const textRuns: RenderSpan[] = [];
   let sourceColumn = 0;
-  let codeColumn = 0;
-
-  const appendText = (text: string, fg?: string, bg?: string) => {
-    const tabified = tabify(text, tabWidth, codeColumn);
-    mergeSpan(spans, { text: tabified, fg, bg });
-    codeColumn += measureTextWidth(tabified);
-  };
 
   for (const run of runs) {
-    appendText(source.slice(sourceColumn, run.start));
-    appendText(source.slice(run.start, run.end), run.fg, run.wordDiff ? emphasisBg : undefined);
+    textRuns.push(
+      { text: source.slice(sourceColumn, run.start) },
+      {
+        text: source.slice(run.start, run.end),
+        fg: run.fg,
+        bg: run.wordDiff ? emphasisBg : undefined,
+      },
+    );
     sourceColumn = run.end;
   }
-  appendText(source.slice(sourceColumn));
+  textRuns.push({ text: source.slice(sourceColumn) });
 
-  return spans;
+  return spansFromHighlightRuns(textRuns, tabWidth);
 }
 
 /** Resolve the compact worker runs for one visible patch-side line when present. */
@@ -280,7 +291,7 @@ function compactRunsForHighlightedLine(
 
 /** Normalize one raw diff line before rendering. */
 export function cleanDiffLine(line: string | undefined, tabWidth: number) {
-  return tabify(cleanLastNewline(line ?? ""), tabWidth);
+  return expandDiffTabs(sanitizeTerminalLine(cleanLastNewline(line ?? "")), tabWidth);
 }
 
 /** Build the normalized render model for one split-view cell. */
@@ -498,6 +509,61 @@ export function shouldHighlightDiff(file: DiffFile) {
   return shouldHighlightMetadata(file.metadata);
 }
 
+/**
+ * Most characters a file may need tokenized before highlighting it ahead of need costs too much.
+ *
+ * The worker cannot stop a job it has started, so a wrong guess delays the colors of whatever is on
+ * screen next by its whole length. This much ordinary code takes about a third of a second.
+ */
+const MAX_SPECULATIVE_HIGHLIGHT_CHARACTERS = 25_000;
+/** Longest line worth guessing at, because a grammar's cost per character grows with the line. */
+const MAX_SPECULATIVE_HIGHLIGHT_LINE_LENGTH = 200;
+
+/**
+ * Return whether both sides fit the speculative limits, without reading past them.
+ *
+ * The worker tokenizes a line both sides share once, so only the changed old lines add to the new
+ * side's.
+ */
+function fitsSpeculativeHighlight({ additionLines, deletionLines }: FileDiffMetadata) {
+  let characters = 0;
+  const fits = (line: string) => {
+    characters += line.length;
+    return (
+      line.length <= MAX_SPECULATIVE_HIGHLIGHT_LINE_LENGTH &&
+      characters <= MAX_SPECULATIVE_HIGHLIGHT_CHARACTERS
+    );
+  };
+
+  if (!additionLines.every(fits)) return false;
+  const shared = new Set(additionLines);
+  return deletionLines.every((line) => shared.has(line) || fits(line));
+}
+
+/** Speculation verdicts by file snapshot, because the viewport asks again on every scroll. */
+const speculationVerdicts = new WeakMap<DiffFile, Promise<boolean>>();
+
+/** Measure what highlighting one file would cover against the speculative limit. */
+async function measureSpeculation(file: DiffFile) {
+  if (!shouldHighlightDiff(file)) return false;
+
+  return fitsSpeculativeHighlight((await resolveHighlightInput(file)).metadata);
+}
+
+/**
+ * Return whether a file is small enough to highlight before anything shows it.
+ *
+ * Reads the file's source, because highlighting a small patch can cover the whole file around it.
+ */
+export function canSpeculateHighlight(file: DiffFile) {
+  let verdict = speculationVerdicts.get(file);
+  if (!verdict) {
+    verdict = measureSpeculation(file);
+    speculationVerdicts.set(file, verdict);
+  }
+  return verdict;
+}
+
 /** Return whether this interactive diff can use the bundled-theme worker path. */
 export function shouldOffloadHighlight(
   metadata: FileDiffMetadata,
@@ -511,6 +577,16 @@ export function shouldOffloadHighlight(
     themeSupportsHighlightWorker(theme) &&
     shouldHighlightMetadata(metadata)
   );
+}
+
+/** Choose what to highlight for one file: its complete source, or only its patch. */
+async function resolveHighlightInput(file: DiffFile) {
+  const sourcePlan = await loadSourceBackedHighlightPlan(file);
+  // A source graft includes every line before the visible hunk. Keep its work bounded, but fall
+  // back to the already-eligible patch fragment instead of blanking a small review diff.
+  const highlightSourcePlan =
+    sourcePlan && shouldHighlightMetadata(sourcePlan.metadata) ? sourcePlan : null;
+  return { highlightSourcePlan, metadata: highlightSourcePlan?.metadata ?? file.metadata };
 }
 
 /** Return terminal-projected source lengths for compact UTF-16 range validation. */
@@ -527,6 +603,7 @@ async function loadWorkerHighlightedDiff(
   metadata: FileDiffMetadata,
   theme: AppTheme,
   sourcePlan: SourceBackedHighlightPlan | null,
+  viewportDistance: LoadHighlightedDiffOptions["viewportDistance"],
 ) {
   const aliasContext = sourcePlan === null;
   const language = file.language ?? "text";
@@ -537,6 +614,7 @@ async function loadWorkerHighlightedDiff(
     language,
     metadata,
     theme: syntaxTheme,
+    viewportDistance,
   });
   validateCompactHighlightedDiff(payload, compactHighlightLineLengths(metadata));
 
@@ -562,16 +640,17 @@ export async function loadHighlightedDiff(
     return UNHIGHLIGHTED_DIFF;
   }
 
-  const sourcePlan = await loadSourceBackedHighlightPlan(file);
-  // A source graft includes every line before the visible hunk. Keep its work bounded, but fall
-  // back to the already-eligible patch fragment instead of blanking a small review diff.
-  const highlightSourcePlan =
-    sourcePlan && shouldHighlightMetadata(sourcePlan.metadata) ? sourcePlan : null;
-  const metadata = highlightSourcePlan?.metadata ?? file.metadata;
+  const { highlightSourcePlan, metadata } = await resolveHighlightInput(file);
 
   if (typeof theme !== "string" && shouldOffloadHighlight(metadata, theme, options)) {
     try {
-      return await loadWorkerHighlightedDiff(file, metadata, theme, highlightSourcePlan);
+      return await loadWorkerHighlightedDiff(
+        file,
+        metadata,
+        theme,
+        highlightSourcePlan,
+        options.viewportDistance,
+      );
     } catch (error) {
       // A permanent refusal (unsupported grammar or theme) falls through to the inline path,
       // whose plain-text result is cached; anything else may recover on a recreated worker.
@@ -652,24 +731,19 @@ export function spansForHighlightedSourceLine(
 ): RenderSpan[] {
   const source = cleanLastNewline(rawLine ?? "");
   const runs = documentHighlightRunsForLine(highlighted, sourceLineIndex);
-  const spans: RenderSpan[] = [];
+  const textRuns: RenderSpan[] = [];
   let sourceColumn = 0;
-  let codeColumn = 0;
-
-  /** Append one source slice after terminal sanitization and cumulative-column tab expansion. */
-  const appendText = (text: string, fg?: string) => {
-    const tabified = tabify(text, tabWidth, codeColumn);
-    mergeSpan(spans, { text: tabified, fg });
-    codeColumn += measureTextWidth(tabified);
-  };
 
   for (const run of runs) {
-    appendText(source.slice(sourceColumn, run.start));
-    appendText(source.slice(run.start, run.end), run.fg);
+    textRuns.push(
+      { text: source.slice(sourceColumn, run.start) },
+      { text: source.slice(run.start, run.end), fg: run.fg },
+    );
     sourceColumn = run.end;
   }
-  appendText(source.slice(sourceColumn));
+  textRuns.push({ text: source.slice(sourceColumn) });
 
+  const spans = spansFromHighlightRuns(textRuns, tabWidth);
   if (spans.length > 0) return spans;
   const fallbackText = cleanDiffLine(rawLine, tabWidth);
   return fallbackText.length > 0 ? [{ text: fallbackText }] : [];

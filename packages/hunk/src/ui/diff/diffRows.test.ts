@@ -5,6 +5,7 @@ import type { DiffFile } from "../../core/changeset/model";
 import {
   buildSplitRows,
   buildUnifiedRows,
+  canSpeculateHighlight,
   highlightedDiffLineCount,
   loadHighlightedDiff,
   shouldOffloadHighlight,
@@ -17,6 +18,7 @@ import { expandDiffTabs, resolveSplitPaneWidths } from "./codeColumns";
 import { renderCodeOnlyPlannedRowText, renderDecoratedPlannedRowText } from "./plannedRowText";
 import { unifiedCellPalette } from "./rowStyle";
 import { buildReviewRenderPlan } from "./reviewRenderPlan";
+import { createTestDiffFile } from "../../../../../test/helpers/diff-helpers";
 import { measureTextWidth } from "../lib/text";
 import { TRANSPARENT_BACKGROUND, resolveTheme } from "../themes";
 import { createTestSourceFetcher } from "../../../../../test/helpers/diff-helpers";
@@ -274,6 +276,36 @@ describe("Pierre diff rows", () => {
         (span) => span.text.includes("export") && typeof span.fg === "string",
       ),
     ).toBe(true);
+  });
+
+  test("judges a small patch by the whole file that highlighting it covers", async () => {
+    expect(await canSpeculateHighlight(createLargeSourceBackedDiffFile(40))).toBe(true);
+
+    const largeSource = createLargeSourceBackedDiffFile(3_000);
+    expect(highlightedDiffLineCount(largeSource.metadata)).toBeLessThan(20);
+    expect(await canSpeculateHighlight(largeSource)).toBe(false);
+  });
+
+  test("counts lines both sides share once when judging a file", async () => {
+    const lines = Array.from(
+      { length: 600 },
+      (_, line) => `export const value${line} = ${line};\n`,
+    );
+    const before = lines.join("");
+    const oneEdit = createTestDiffFile({ before, after: before.replace("= 7;", "= 8;") });
+    const rewritten = createTestDiffFile({ before, after: before.replaceAll("value", "other") });
+
+    expect(before.length).toBeGreaterThan(12_500);
+    expect(await canSpeculateHighlight(oneEdit)).toBe(true);
+    expect(await canSpeculateHighlight(rewritten)).toBe(false);
+  });
+
+  test("leaves a small file with long lines until it is shown", async () => {
+    // A grammar's cost per character grows with the line, so such a file can take seconds.
+    const table = (cells: number) => `const row = [${"1234, ".repeat(cells)}];\n`;
+
+    expect(await canSpeculateHighlight(createTestDiffFile({ after: table(25) }))).toBe(true);
+    expect(await canSpeculateHighlight(createTestDiffFile({ after: table(40) }))).toBe(false);
   });
 
   test("renders a generated-scale diff as plain rows instead of highlighting it", async () => {
@@ -978,6 +1010,40 @@ describe("Pierre diff rows", () => {
       measureTextWidth(expected),
     );
   });
+
+  test.each([
+    ["modifier", "old 👍🏻\t|x", "new 👍🏽\t|x", "old 👍🏻  |x", "new 👍🏽  |x"],
+    ["joined", "old 👩‍💻\t|x", "new 👩‍🔬\t|x", "old 👩‍💻  |x", "new 👩‍🔬  |x"],
+  ])(
+    "keeps an emoji whole when word diff starts at its changed %s scalar",
+    async (_name, before, after, left, right) => {
+      const file = createDiffFile();
+      file.path = "emoji.txt";
+      file.language = "text";
+      file.metadata = parseDiffFromFile(
+        { name: "emoji.txt", contents: `${before}\n` },
+        { name: "emoji.txt", contents: `${after}\n` },
+        { context: 3 },
+        true,
+      );
+      const highlighted = await loadHighlightedDiff(file);
+      const rows = buildSplitRows(file, highlighted, resolveTheme("github-dark-default", null), 4);
+      const row = rows.find((candidate) => candidate.type === "split-line");
+      if (row?.type !== "split-line") throw new Error("Expected a split row");
+
+      for (const [spans, text] of [
+        [row.left.spans, left],
+        [row.right.spans, right],
+      ] as const) {
+        // Tab stops and widths come from whole clusters, however the colors split the line.
+        expect(spans.length).toBeGreaterThan(1);
+        expect(spans.map((span) => span.text).join("")).toBe(text);
+        expect(spans.reduce((width, span) => width + measureTextWidth(span.text), 0)).toBe(
+          measureTextWidth(text),
+        );
+      }
+    },
+  );
 
   test("applies distinct custom palettes to expanded-source highlighting", async () => {
     const file = createDiffFile();

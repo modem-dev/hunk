@@ -25,6 +25,7 @@
  * same treatment as plain text (`treePathsOf`).
  */
 import { lazy, Suspense, useContext, useMemo } from "react";
+import { webChangeKindLabel } from "../format/fileHeader";
 import { SessionEndedContext } from "../session/sessionEnded";
 import {
   buildReviewFlatSidebarEntries,
@@ -114,7 +115,12 @@ function FlatSidebar({
               onClick={() => onSelectFile(row.id)}
               title={revealReviewHiddenText(row.name)}
             >
-              <span className="file-glyph" data-role={glyph.role}>
+              <span
+                className="file-glyph"
+                data-role={glyph.role}
+                role="img"
+                aria-label={webChangeKindLabel(glyph.role)}
+              >
                 {glyph.glyph}
               </span>
               <span className="flat-name">

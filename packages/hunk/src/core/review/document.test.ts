@@ -109,26 +109,39 @@ describe("projectReviewDocument", () => {
 });
 
 describe("reviewEmptyDiffReason", () => {
-  const plain = { changeKind: "change", binary: false, tooLarge: false } as const;
+  const plain = {
+    changeKind: "change",
+    binary: false,
+    tooLarge: false,
+    statsTruncated: false,
+  } as const;
 
   test("explains each way a file can render nothing", () => {
     expect(reviewEmptyDiffReason(plain)).toBe("no-hunks");
     expect(reviewEmptyDiffReason({ ...plain, binary: true })).toBe("binary");
     expect(reviewEmptyDiffReason({ ...plain, tooLarge: true })).toBe("too-large");
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "new" })).toBe("new-file");
+    expect(reviewEmptyDiffReason({ ...plain, changeKind: "new", statsTruncated: true })).toBe(
+      "unreadable",
+    );
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "deleted" })).toBe("deleted-file");
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "rename-pure" })).toBe("rename-only");
   });
 
   test("lets what the change is outrank how it is stored", () => {
-    expect(reviewEmptyDiffReason({ changeKind: "rename-pure", binary: true, tooLarge: true })).toBe(
-      "rename-only",
-    );
-    expect(reviewEmptyDiffReason({ changeKind: "new", binary: true, tooLarge: true })).toBe(
-      "binary",
-    );
-    expect(reviewEmptyDiffReason({ changeKind: "deleted", binary: false, tooLarge: true })).toBe(
-      "too-large",
-    );
+    expect(
+      reviewEmptyDiffReason({ ...plain, changeKind: "rename-pure", binary: true, tooLarge: true }),
+    ).toBe("rename-only");
+    expect(
+      reviewEmptyDiffReason({ ...plain, changeKind: "new", binary: true, tooLarge: true }),
+    ).toBe("binary");
+    expect(
+      reviewEmptyDiffReason({
+        ...plain,
+        changeKind: "deleted",
+        tooLarge: true,
+        statsTruncated: true,
+      }),
+    ).toBe("too-large");
   });
 });

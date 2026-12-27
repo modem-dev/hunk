@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { discoverExtensions } from "./discovery";
+import { directoryContainsExtensionEntries, discoverExtensions } from "./discovery";
 
 const tempDirs: string[] = [];
 
@@ -24,6 +24,12 @@ function writeExtensionFile(...segments: string[]) {
 function writeExtensionManifest(dir: string, contents: string) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "package.json"), contents);
+}
+
+/** Link one directory by another name; Windows junctions need no elevated privileges. */
+function linkTestDirectory(target: string, path: string) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  symlinkSync(target, path, process.platform === "win32" ? "junction" : "dir");
 }
 
 /** Create a repo root discovery can find without shelling out to a VCS. */
@@ -64,6 +70,58 @@ describe("extension discovery", () => {
     expect(candidates.map((candidate) => candidate.path)).toEqual([mjs, single, folderIndex]);
     expect(candidates.map((candidate) => candidate.id)).toEqual(["alpha", "beta", "gamma"]);
     expect(candidates.every((candidate) => candidate.origin === "global")).toBe(true);
+  });
+
+  test("follows symlinked folder extensions in every scanned directory", () => {
+    const globalDir = createTempDir("hunk-ext-global-links-");
+    const repo = createRepo("hunk-ext-repo-links-");
+    const globalLink = join(globalDir, "global-ext");
+    const installedLink = join(globalDir, "installed", "installed-ext");
+    const repoLink = join(repo, ".hunk", "extensions", "repo-ext");
+    for (const link of [globalLink, installedLink, repoLink]) {
+      const checkout = createTempDir("hunk-ext-checkout-");
+      writeExtensionFile(checkout, "src", "main.ts");
+      writeExtensionManifest(checkout, JSON.stringify({ hunk: { extensions: ["./src/main.ts"] } }));
+      linkTestDirectory(checkout, link);
+    }
+
+    const candidates = discoverExtensions({
+      cwd: repo,
+      globalExtensionsDir: globalDir,
+      repoRoot: repo,
+    });
+
+    expect(candidates.map(({ path, origin }) => ({ path, origin }))).toEqual([
+      { path: join(globalLink, "src", "main.ts"), origin: "global" },
+      { path: join(installedLink, "src", "main.ts"), origin: "global" },
+      { path: join(repoLink, "src", "main.ts"), origin: "repo" },
+    ]);
+    expect(directoryContainsExtensionEntries(globalDir)).toBe(true);
+  });
+
+  test("loads a linked checkout once when a path also names it directly", () => {
+    const checkout = createTempDir("hunk-ext-checkout-");
+    const entry = writeExtensionFile(checkout, "index.ts");
+    const globalDir = createTempDir("hunk-ext-global-links-");
+    linkTestDirectory(checkout, join(globalDir, "linked"));
+
+    const candidates = discoverExtensions({
+      cwd: globalDir,
+      configPaths: [checkout],
+      globalExtensionsDir: globalDir,
+      repoRoot: undefined,
+    });
+
+    expect(candidates.map(({ path }) => path)).toEqual([entry]);
+  });
+
+  test("ignores broken symlinks in a scanned directory", () => {
+    const globalDir = createTempDir("hunk-ext-broken-link-");
+    linkTestDirectory(join(globalDir, "missing-target"), join(globalDir, "broken"));
+
+    expect(
+      discoverExtensions({ cwd: globalDir, globalExtensionsDir: globalDir, repoRoot: undefined }),
+    ).toEqual([]);
   });
 
   test("discovers .tsx and .jsx entries everywhere .ts entries are discovered", () => {

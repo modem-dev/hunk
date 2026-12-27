@@ -18,6 +18,7 @@
 import { reviewErrorMessage } from "../../session/reviewErrorCatalog";
 import { parseReviewPagePath } from "../../session/reviewHttpProtocol";
 import { ReviewActionSender } from "../actions/reviewActions";
+import { WebAnnouncer } from "../actions/announcer";
 import { WebToasts } from "../actions/toasts";
 import { NoteComposerStore } from "../notes/composerStore";
 import { takeReviewCapability, type CapabilityStorage } from "./capability";
@@ -73,6 +74,8 @@ export interface ReviewSession {
   composers: NoteComposerStore;
   /** Outcomes with no nearer place to show. */
   toasts: WebToasts;
+  /** What screen readers are told about navigation and note changes. */
+  announcer: WebAnnouncer;
   /** This tab's capability, for "Copy review link" only. */
   capability: string;
   close(): void;
@@ -132,6 +135,7 @@ export function startReviewSession({
     storage as Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined,
   );
   const toasts = new WebToasts();
+  const announcer = new WebAnnouncer();
 
   // The store adopts each document the mirror publishes, which keeps selection and
   // expansion by file key across reloads, then the shared state of that same generation.
@@ -188,6 +192,7 @@ export function startReviewSession({
       actions,
       composers,
       toasts,
+      announcer,
       capability,
       close() {
         initial.abort();

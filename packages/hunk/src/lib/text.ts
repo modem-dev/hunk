@@ -140,6 +140,22 @@ const cachedClusterWidths = new BoundedClusterWidthCache(
   CLUSTER_WIDTH_CACHE_MAX_KEY_CODE_UNITS,
 );
 
+const halfwidthSoundMarksRegex = /[\uff9e\uff9f]/g;
+let halfwidthSoundMarksShareCell = false;
+
+/**
+ * Choose whether U+FF9E and U+FF9F share the cell of the character before them, as in `ｶﾞ`.
+ *
+ * The marks extend a grapheme cluster but are halfwidth characters of their own, so renderers
+ * disagree: OpenTUI gives the cluster its base width when it counts graphemes and adds a cell per
+ * mark when it sums code points. An interactive session sets this once from its renderer, before
+ * any row is measured, because measured geometry is cached. Text printed without a renderer keeps
+ * the separate cells of a terminal that does not cluster graphemes.
+ */
+export function setHalfwidthSoundMarksShareCell(shareCell: boolean) {
+  halfwidthSoundMarksShareCell = shareCell;
+}
+
 /** Measure one complex cluster with a small FIFO cache for repeated source glyphs. */
 function measureCachedClusterWidth(cluster: string) {
   const cached = cachedClusterWidths.get(cluster);
@@ -153,7 +169,8 @@ function measureCachedClusterWidth(cluster: string) {
 }
 
 /**
- * Measure one grapheme cluster in terminal cells, matching string-width on every input.
+ * Measure one grapheme cluster in terminal cells, matching string-width on every input unless
+ * halfwidth sound marks share the cell before them.
  *
  * A single-scalar cluster can never be an emoji sequence, and every single-scalar emoji is East
  * Asian Wide, so a zero-width check plus the EAW table reproduces string-width exactly.
@@ -174,6 +191,14 @@ export function measureClusterWidth(cluster: string): number {
 
   if (cluster.length === scalarUnitLength) {
     return zeroWidthScalarRegex.test(cluster) ? 0 : eastAsianWidth(codePoint);
+  }
+
+  if (halfwidthSoundMarksShareCell) {
+    const unmarked = cluster.replace(halfwidthSoundMarksRegex, "");
+    if (unmarked !== cluster) {
+      // A cluster of marks alone still occupies the first mark's cell.
+      return Math.max(1, measureClusterWidth(unmarked));
+    }
   }
 
   return measureCachedClusterWidth(cluster);
@@ -243,6 +268,30 @@ export function measureTextWidth(text: string) {
   return measureSanitizedTextWidth(sanitizeTerminalLine(text));
 }
 
+/** Split one word wider than a row into rows, in a single pass over its clusters. */
+function splitLongWord(word: string, wordWidth: number, width: number) {
+  const chunks = wrapSanitizedTextByWidth(word, width);
+  if (chunks.reduce((total, chunk) => total + chunk.width, 0) === wordWidth) {
+    return chunks.map((chunk) => chunk.text);
+  }
+
+  // Width is narrower than one cluster; keep that remainder on one line (fitText clamps at render
+  // time) instead of dropping it.
+  const rows: string[] = [];
+  let offset = 0;
+  while (offset < wordWidth) {
+    const chunk = sliceTextByWidth(word, offset, width);
+    if (chunk.width <= 0) {
+      const rest = sliceTextByWidth(word, offset, Number.MAX_SAFE_INTEGER);
+      if (rest.text.length > 0) rows.push(rest.text);
+      break;
+    }
+    rows.push(chunk.text);
+    offset += chunk.width;
+  }
+  return rows;
+}
+
 /** Wrap plain prose to terminal-cell width, preferring word boundaries. */
 export function wrapText(text: string, width: number) {
   if (width <= 0) {
@@ -273,21 +322,7 @@ export function wrapText(text: string, width: number) {
 
     if (wordWidth > width) {
       pushCurrent();
-      let offset = 0;
-      while (offset < wordWidth) {
-        const chunk = sliceTextByWidth(word, offset, width);
-        if (chunk.width <= 0) {
-          // Width is narrower than one cluster; keep the remainder on one
-          // line (fitText clamps at render time) instead of dropping it.
-          const rest = sliceTextByWidth(word, offset, Number.MAX_SAFE_INTEGER);
-          if (rest.text.length > 0) {
-            lines.push(rest.text);
-          }
-          break;
-        }
-        lines.push(chunk.text);
-        offset += chunk.width;
-      }
+      lines.push(...splitLongWord(word, wordWidth, width));
       continue;
     }
 

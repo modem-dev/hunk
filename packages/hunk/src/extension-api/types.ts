@@ -1584,7 +1584,12 @@ interface ExtensionPaneBase {
   replaces?: string;
   /** Opt into live current-line paint and `{ side, line }`; unrelated panes receive stable null. */
   currentLine?: boolean;
-  /** Synchronous frame-availability policy. */
+  /**
+   * Synchronous frame-availability policy.
+   *
+   * The component never renders with review facts this turned down. A rejected pane stays open and
+   * returns with the next facts it accepts.
+   */
   available?(context: ExtensionPaneAvailabilityContext): boolean;
   /**
    * Resolve the preferred width or height for the current frame.

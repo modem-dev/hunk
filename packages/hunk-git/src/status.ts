@@ -65,7 +65,7 @@ export function parseGitStatus(text: string) {
   records.pop();
   const headers = new Map<string, string>();
   const paths: ExtensionVcsStatusPath[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, ExtensionVcsStatusPath>();
   for (let i = 0; i < records.length; i++) {
     const record = records[i]!;
     if (record.startsWith("# ")) {
@@ -82,12 +82,27 @@ export function parseGitStatus(text: string) {
       record,
       kind === "1" ? 8 : kind === "2" ? 9 : kind === "u" ? 10 : 1,
     );
-    if (seen.has(path)) throw new Error("Git returned duplicate status paths.");
-    seen.add(path);
+    const earlier = seen.get(path);
+    if (earlier) {
+      // `git rm --cached` leaves the file on disk, so Git lists the path as a staged deletion and
+      // again as untracked. They are the two sides of one path.
+      if (kind === "?" && earlier.index === "deleted" && earlier.worktree === "unchanged") {
+        earlier.worktree = "untracked";
+        continue;
+      }
+      throw new Error("Git returned duplicate status paths.");
+    }
     if (paths.length >= MAX_PATHS)
       throw new Error(`Git status exceeds ${MAX_PATHS} changed paths.`);
     if (kind === "?") {
-      paths.push({ path, index: "unchanged", worktree: "untracked", conflict: false });
+      const entry: ExtensionVcsStatusPath = {
+        path,
+        index: "unchanged",
+        worktree: "untracked",
+        conflict: false,
+      };
+      seen.set(path, entry);
+      paths.push(entry);
       continue;
     }
     const xy = fields[1]!;
@@ -104,7 +119,7 @@ export function parseGitStatus(text: string) {
     if (kind === "2" && !previousPath) {
       throw new Error("Git returned an incomplete rename source.");
     }
-    paths.push({
+    const entry: ExtensionVcsStatusPath = {
       path,
       ...(previousPath === undefined ? {} : { previousPath }),
       index: states[xy[0]!]!,
@@ -119,7 +134,9 @@ export function parseGitStatus(text: string) {
             },
           }
         : {}),
-    });
+    };
+    seen.set(path, entry);
+    paths.push(entry);
   }
   const oid = headers.get("branch.oid");
   const branch = headers.get("branch.head");
