@@ -366,6 +366,25 @@ describe("config resolution", () => {
     );
   });
 
+  test("leaves copy-on-select off by default and accepts a config override", () => {
+    const home = createTempDir("hunk-config-home-");
+    const repo = createTempDir("hunk-config-repo-");
+    createRepo(repo);
+    const input = createPatchPagerInput();
+    const env = { HOME: home };
+
+    expect(resolveConfiguredCliInput(input, { cwd: repo, env }).input.options.copyOnSelect).toBe(
+      false,
+    );
+
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    writeFileSync(join(home, ".config", "hunk", "config.toml"), "copy_on_select = true\n");
+
+    expect(resolveConfiguredCliInput(input, { cwd: repo, env }).input.options.copyOnSelect).toBe(
+      true,
+    );
+  });
+
   test("defaults tab width to 4 and rejects invalid configured widths", () => {
     const home = createTempDir("hunk-config-home-");
     const repo = createTempDir("hunk-config-repo-");

@@ -1911,6 +1911,7 @@ export function App({
             selectionCopyKeyLabel={selectionCopyKeyLabel}
             codeHorizontalOffset={codeHorizontalOffset}
             copyDecorations={copyDecorations}
+            copyOnSelect={bootstrap.input.options.copyOnSelect}
             diffContentWidth={diffContentWidth}
             expandedGapsByFileId={review.expandedGapsByFileId}
             fileViews={fileViewLayouts}

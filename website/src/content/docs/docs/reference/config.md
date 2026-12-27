@@ -305,6 +305,14 @@ Include diff signs and line numbers in copied selections.
 - **Accepted:** `true` or `false`
 - **Built-in default:** `false`
 
+#### `copy_on_select`
+
+Copy a mouse selection to the clipboard when you release the button, instead of opening the selection action bar.
+
+- **Type:** boolean
+- **Accepted:** `true` or `false`
+- **Built-in default:** `false`
+
 ### Saving preferences
 
 #### `prompt_save_view_preferences`

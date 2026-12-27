@@ -348,6 +348,7 @@ export function DiffPane({
   pagerMode = false,
   scrollFocused = pagerMode,
   copyDecorations = false,
+  copyOnSelect = false,
   screenTop = 0,
   showTopChrome,
   showTopBorder,
@@ -441,6 +442,7 @@ export function DiffPane({
   /** Give the scrollbox keyboard focus only while the host review owns input. */
   scrollFocused?: boolean;
   copyDecorations?: boolean;
+  copyOnSelect?: boolean;
   screenTop?: number;
   showTopChrome?: boolean;
   /** Draw the top rule; hosts disable it when a planned pane divider already owns that edge. */
@@ -1651,6 +1653,7 @@ export function DiffPane({
     selectionActionsRef,
     selectionGeometryKey,
     context: copySelectionContext,
+    copyOnSelect,
     effectiveScrollTop,
     height,
     lineCursorBoundsOf,

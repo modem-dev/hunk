@@ -963,6 +963,117 @@ describe("DiffPane copy selection", () => {
   }
 });
 
+describe("copy_on_select", () => {
+  /** Turn the setting on for the standard selection review. */
+  function createCopyOnSelectBootstrap(): AppBootstrap {
+    const bootstrap = createSelectionBootstrap();
+    bootstrap.input.options.copyOnSelect = true;
+    return bootstrap;
+  }
+
+  /** Drag from the first item to the third with the left button. */
+  async function dragItems(setup: Harness) {
+    const frame = setup.captureCharFrame();
+    const start = locateText(frame, "item01")!;
+    const end = locateText(frame, "item03")!;
+    await act(async () => {
+      await setup.mockMouse.drag(start.x, start.y, end.x + 5, end.y, MouseButtons.LEFT);
+    });
+    await flush(setup);
+  }
+
+  test("releasing a drag copies once without opening the action bar", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyOnSelectBootstrap());
+
+    try {
+      await dragItems(setup);
+
+      expect(copied).toHaveLength(1);
+      expect(copied[0]).toStartWith("item01");
+      expect(copied[0]).toEndWith("item03");
+      const frame = await waitForFrame(
+        setup,
+        (text) => text.includes("Copied selection to clipboard"),
+        "copied-selection notice",
+      );
+      expect(frame).not.toContain("Esc Clear");
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("a triple-click leaves the whole line on the clipboard", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyOnSelectBootstrap());
+
+    try {
+      const { x, y } = locateText(setup.captureCharFrame(), "item06")!;
+      await act(async () => {
+        for (let click = 0; click < 3; click += 1) {
+          await setup.mockMouse.click(x + 2, y, MouseButtons.LEFT);
+        }
+      });
+      await flush(setup);
+
+      expect(copied.at(-1)).toContain("export const item06 = 6;");
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("the copied range stays selected for a comment", async () => {
+    const { setup } = await renderSelectionApp(createCopyOnSelectBootstrap());
+
+    try {
+      await dragItems(setup);
+      await act(async () => setup.mockInput.pressKey("c"));
+
+      const frame = await waitForFrame(
+        setup,
+        (text) => text.includes("Write a note"),
+        "range note composer",
+      );
+      expect(frame).toMatch(/selection\.ts L1\D+3/);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("clicking a header with a one-cell slip leaves the clipboard alone", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyOnSelectBootstrap());
+
+    try {
+      const { x, y } = locateText(setup.captureCharFrame(), "selection.ts")!;
+      await act(async () => {
+        await setup.mockMouse.drag(x + 1, y, x + 2, y, MouseButtons.LEFT);
+      });
+      await flush(setup);
+
+      expect(copied).toEqual([]);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("a keyboard selection still waits for the copy key", async () => {
+    const { setup, copied } = await renderSelectionApp(createCopyOnSelectBootstrap());
+
+    try {
+      await act(async () => {
+        await setup.mockInput.pressKey("v");
+        await setup.mockInput.pressKey("j");
+      });
+      await flush(setup);
+      expect(copied).toEqual([]);
+      expect(setup.captureCharFrame()).toContain("y Copy");
+
+      await copyCommittedSelection(setup);
+      expect(copied).toHaveLength(1);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+});
+
 const TWO_HUNK_PATCH = [
   "diff --git a/hunks.ts b/hunks.ts",
   "index 1111111..2222222 100644",
