@@ -501,3 +501,20 @@ test("has no serious accessibility violations with a composer open", async ({ pa
     .map((violation) => violation.id);
   expect(serious).toEqual([]);
 });
+
+test("a new comment follows the centered hunk while a note still has focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 660 });
+  await openTestReview(page);
+  await page.keyboard.press("c");
+  await writeAndSave(page, "First hunk note.");
+
+  const card = noteCard(page, "First hunk note.");
+  await expect(card).toBeFocused();
+  const target = mainSection(page).locator('[data-line="45"]').last();
+  await target.evaluate((line) => line.scrollIntoView({ block: "center" }));
+  await expect(card).toBeInViewport();
+  await expect(card).toBeFocused();
+
+  await page.keyboard.press("c");
+  await expect(page.locator(".note-composer .note-range")).toHaveText(/^line 4[2-8]$/);
+});
