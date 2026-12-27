@@ -226,6 +226,10 @@ test("selects, edits, replies to, and deletes a note with the keyboard alone", a
   await writeAndSave(page, "Keyboard root, edited.");
   await expect(noteCard(page, "Keyboard root, edited.")).toBeVisible();
 
+  // Force deferred viewport settlement to run with the next key, as it can after edit redraw.
+  await expect(noteCard(page, "Keyboard root, edited.")).toBeFocused();
+  await page.getByTestId("review-stream").dispatchEvent("scroll");
+
   // Reply acts on the same note.
   await page.keyboard.press("Shift+R");
   await writeAndSave(page, "Keyboard reply.");

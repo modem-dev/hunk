@@ -135,6 +135,7 @@ import { copySelectedHunk } from "../actions/copyHunk";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
 import {
+  activeNoteHasVisibleFocus,
   focusReviewStream,
   ReturnFocusOnUnmount,
   REVIEW_MAIN_ID,
@@ -502,8 +503,12 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   // The reader scrolled and the viewport settled here; adopt it without moving anything.
   const anchorToViewport = useCallback(
     (fileKey: string, hunkIndex: number) => {
-      const { document, selection } = session.review.store.getSnapshot();
+      const { document, selection, activeNoteId } = session.review.store.getSnapshot();
       if (!document.files.some((file) => file.key === fileKey)) return;
+      const stream = activeNoteId ? streamController.current?.element() : undefined;
+      // Closing a composer can shift the viewport to another hunk without moving keyboard
+      // focus. Keep note shortcuts on the visible card; scrolling it away still anchors normally.
+      if (stream && activeNoteId && activeNoteHasVisibleFocus(stream, activeNoteId)) return;
       reportFocus(fileKey, hunkIndex);
       if (selection.fileKey === fileKey && selection.hunkIndex === hunkIndex) return;
       session.review.apply({ type: "selection/anchor", fileKey, hunkIndex });
