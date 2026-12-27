@@ -131,6 +131,8 @@ function renderBody(card: WebNoteCard) {
 export function renderNoteCard(card: WebNoteCard, hints: WebNoteActionHints = {}): HTMLElement {
   const article = document.createElement("article");
   article.className = "note-card";
+  // Takes focus from a closing composer (`app/focusReturn.ts`) without joining the tab order.
+  article.tabIndex = -1;
   article.dataset.noteId = card.id;
   article.dataset.origin = card.origin;
   article.dataset.source = card.note.source;

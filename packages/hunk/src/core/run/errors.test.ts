@@ -20,6 +20,15 @@ describe("formatCliError", () => {
     );
   });
 
+  test("removes terminal controls that a message quotes from repository input", () => {
+    const hostile = "theme \u001b]0;title\u0007name\u001b[31m";
+
+    expect(formatCliError(new HunkUserError(hostile, [hostile]))).toBe(
+      "hunk: theme name\n\ntheme name\n",
+    );
+    expect(formatCliError(new Error(hostile))).toBe("hunk: theme name\n");
+  });
+
   test("hides unexpected stacks unless debug output is explicitly enabled", () => {
     const error = new Error("Boom");
     error.stack = "Error: Boom\n    at internal";

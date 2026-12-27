@@ -125,6 +125,31 @@ const NOTIFY_EXTENSION_SOURCE = `export default function (hunk) {
 }
 `;
 
+/** A pane whose component throws for every file its own `available` turns down. */
+const GUARDED_PANE_EXTENSION_SOURCE = `import { appendFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+const logPath = join(dirname(dirname(fileURLToPath(import.meta.url))), "guarded-pane.log");
+const pathOf = ({ files, selectedFileId }) =>
+  files.find((file) => file.id === selectedFileId)?.path;
+export default function (hunk) {
+  hunk.registerPane({
+    id: "guarded",
+    placement: "right",
+    width: { preferred: 24, min: 12 },
+    defaultOpen: true,
+    available: (context) => pathOf(context) === "alpha.ts",
+    component: (props) => {
+      const path = pathOf(props);
+      appendFileSync(logPath, path + "\\n");
+      if (path !== "alpha.ts") throw new Error("rendered for " + path);
+      return createElement("text", {}, "GUARDED " + path);
+    },
+  });
+}
+`;
+
 /** An extension that records whether terminal interrupts deliver graceful shutdown. */
 const INTERRUPT_SHUTDOWN_EXTENSION_SOURCE = `import { appendFileSync } from "node:fs";
 export default function (hunk) {
@@ -197,6 +222,22 @@ export default function (hunk) {
         createElement("text", { content: "PANE ACTIVATE TARGET" }),
       ),
     ),
+  });
+}
+`;
+
+/** A pane whose `available` accepts every file, so each selection change asks it again. */
+const AVAILABLE_PANE_EXTENSION_SOURCE = `import { createElement } from "react";
+const pathOf = ({ files, selectedFileId }) =>
+  files.find((file) => file.id === selectedFileId)?.path;
+export default function (hunk) {
+  hunk.registerPane({
+    id: "available",
+    placement: "right",
+    width: { preferred: 32, min: 20 },
+    defaultOpen: true,
+    available: (context) => pathOf(context) !== undefined,
+    component: (props) => createElement("text", {}, "AVAILABLE " + pathOf(props)),
   });
 }
 `;
@@ -814,6 +855,47 @@ export default function (hunk) {
     }
   });
 
+  test("a pane slides away from a file it turns down and returns with one it accepts", async () => {
+    const fixture = harness.createRepoExtensionFixture(GUARDED_PANE_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 160,
+      rows: 24,
+      // Bun's test environment turns pane motion off; this pane has to survive its exit slide.
+      env: { NODE_ENV: "production" },
+    });
+
+    try {
+      await session.waitForText(/GUARDED alpha\.ts/, { timeout: 20_000 });
+      await harness.ensureKeyboardIsLive(session);
+
+      for (let visit = 0; visit < 2; visit += 1) {
+        session.writeRaw("]");
+        const away = await harness.waitForSnapshot(
+          session,
+          (text) => !text.includes("GUARDED"),
+          20_000,
+        );
+        expect(away).not.toContain("failed rendering");
+
+        session.writeRaw("[");
+        await session.waitForText(/GUARDED alpha\.ts/, { timeout: 20_000 });
+      }
+
+      const seen = readFileSync(join(fixture.dir, ".hunk", "guarded-pane.log"), "utf8");
+      expect(new Set(seen.trim().split("\n"))).toEqual(new Set(["alpha.ts"]));
+    } finally {
+      session.close();
+    }
+  });
+
   test("a guide visibility toggle leaves the responsively hidden files pane alone", async () => {
     const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createRepoExtensionFixture(INDEPENDENT_GUIDE_EXTENSION_SOURCE);
@@ -894,6 +976,43 @@ export default function (hunk) {
         await Bun.sleep(20);
       }
       expect(readFileSync(activationLog, "utf8")).toBe("pane\n");
+    } finally {
+      session.close();
+    }
+  });
+
+  test("an active pane stays active when it accepts the next file", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(AVAILABLE_PANE_EXTENSION_SOURCE);
+    const session = await harness.launchHunk({
+      args: [
+        "diff",
+        "--mode",
+        "unified",
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      ],
+      cwd: fixture.dir,
+      cols: 240,
+      rows: 24,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const frame = await session.waitForText(/AVAILABLE alpha\.ts/, { timeout: 20_000 });
+      const targetRow = lineIndexOf(frame, "AVAILABLE alpha.ts");
+      const targetStart = frame.split("\n")[targetRow]!.indexOf("AVAILABLE alpha.ts");
+      const dividerGlyph = (text: string) => text.split("\n")[targetRow]?.[targetStart - 1];
+      expect(dividerGlyph(frame)).toBe("│");
+      await harness.ensureKeyboardIsLive(session);
+
+      // Stay clear of the pane divider's intentional multi-cell resize hit area.
+      await session.clickAt(targetStart + 5, targetRow);
+      await harness.waitForSnapshot(session, (text) => dividerGlyph(text) === "┃", 5_000);
+
+      session.writeRaw("]");
+      const moved = await session.waitForText(/AVAILABLE beta\.ts/, { timeout: 20_000 });
+      expect(dividerGlyph(moved)).toBe("┃");
     } finally {
       session.close();
     }

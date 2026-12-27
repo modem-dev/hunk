@@ -5,10 +5,8 @@ import {
   type SessionBrokerSignedRequestInit,
 } from "@hunk/session-broker";
 import type { SessionTerminalLocation, SessionTerminalMetadata } from "@hunk/session-broker-core";
-import {
-  HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS,
-  withSessionDaemonHttpTimeout,
-} from "../client/daemonHttp";
+import { sessionActionHttpTimeoutMs } from "../actionTimeouts";
+import { withSessionDaemonHttpTimeout } from "../client/daemonHttp";
 import { loadOrCreateHunkSessionBrokerCredentials } from "../broker/credentials";
 import {
   HUNK_SESSION_BROKER_APP_ID,
@@ -101,7 +99,7 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
   private callerPromise: Promise<HunkCallerTransport> | null = null;
 
   constructor(
-    private readonly timeoutMs = HUNK_SESSION_DAEMON_HTTP_TIMEOUT_MS,
+    private readonly timeoutMs?: number,
     private readonly injectedCaller?: HunkCallerTransport,
   ) {}
 
@@ -128,7 +126,7 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
   ): Promise<SessionDaemonResponses[Action]> {
     return withSessionDaemonHttpTimeout({
       operation: `complete session ${input.action}`,
-      timeoutMs: this.timeoutMs,
+      timeoutMs: this.timeoutMs ?? sessionActionHttpTimeoutMs(input.action),
       task: async (signal) => {
         const caller = await this.caller();
         const response = await caller.request(
@@ -510,19 +508,22 @@ export function formatReviewOutput(review: SessionReview) {
     `Agent notes visible: ${review.showAgentNotes ? "yes" : "no"}`,
     `Live comments: ${review.liveCommentCount}`,
     `Review notes: ${review.reviewNoteCount ?? review.reviewNotes?.length ?? 0}`,
-    ...(review.reviewNotes
+    ...((review.reviewNotes?.length ?? 0) > 0
       ? [
           "Notes:",
-          ...review.reviewNotes.map(
+          ...review.reviewNotes!.map(
             (note) =>
-              `  - ${note.noteId} [${note.source}] ${formatSessionPath(note.filePath)}: ${note.body}`,
+              `  - ${sanitizeTerminalText(note.noteId)} [${note.source}] ${formatSessionPath(note.filePath)}: ${sanitizeTerminalText(note.body)}`,
           ),
         ]
       : []),
     "Files:",
     ...review.files.flatMap((file) => [
       `  - ${formatSessionPath(file.path)} (+${file.additions} -${file.deletions}, hunks: ${file.hunkCount})`,
-      ...file.hunks.map((hunk) => `      hunk ${hunk.index + 1}: ${hunk.header}`),
+      ...file.hunks.map(
+        (hunk) => `      hunk ${hunk.index + 1}: ${sanitizeTerminalText(hunk.header)}`,
+      ),
+      ...(file.patch === undefined ? [] : ["      patch:", sanitizeTerminalText(file.patch)]),
     ]),
     "",
   ].join("\n");
@@ -593,8 +594,8 @@ export function formatCommentListOutput(
       [
         `${comment.commentId}  ${formatSessionPath(comment.filePath)}:${comment.line} (${comment.side})`,
         `  hunk: ${comment.hunkIndex + 1}`,
-        `  summary: ${comment.summary}`,
-        ...(comment.author ? [`  author: ${comment.author}`] : []),
+        `  summary: ${sanitizeTerminalText(comment.summary)}`,
+        ...(comment.author ? [`  author: ${sanitizeTerminalText(comment.author)}`] : []),
       ].join("\n"),
     )
     .join("\n\n")}\n`;
@@ -619,10 +620,10 @@ export function formatNoteListOutput(
   return `${notes
     .map((note) =>
       [
-        `${note.noteId}  ${formatSessionPath(note.filePath)} [${note.source}]`,
+        `${sanitizeTerminalText(note.noteId)}  ${formatSessionPath(note.filePath)} [${note.source}]`,
         ...(note.hunkIndex !== undefined ? [`  hunk: ${note.hunkIndex + 1}`] : []),
-        `  body: ${note.body}`,
-        ...(note.author ? [`  author: ${note.author}`] : []),
+        `  body: ${sanitizeTerminalText(note.body)}`,
+        ...(note.author ? [`  author: ${sanitizeTerminalText(note.author)}`] : []),
       ].join("\n"),
     )
     .join("\n\n")}\n`;

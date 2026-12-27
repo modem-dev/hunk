@@ -11,6 +11,7 @@
  */
 import { forwardRef, useState } from "react";
 import { Icon } from "../icons/Icon";
+import { focusReviewStream } from "./focusReturn";
 
 export interface FilterFieldProps {
   filterText: string;
@@ -44,7 +45,7 @@ export const FilterField = forwardRef<HTMLInputElement, FilterFieldProps>(
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
-              (event.target as HTMLInputElement).blur();
+              focusReviewStream();
             }
           }}
         />
@@ -70,15 +71,14 @@ export interface ReviewActionsProps {
   sessionEnded?: boolean;
 }
 
-/** Shows the clipboard result briefly on the control that initiated the copy. */
-export function useCopyLinkFeedback(onCopyLink: ReviewActionsProps["onCopyLink"]) {
+/** Shows the clipboard result briefly on the control, named `label`, that initiated the copy. */
+export function useCopyFeedback(onCopy: () => Promise<boolean>, label = "Copy link") {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
-  const copyLabel =
-    copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy link";
+  const copyLabel = copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : label;
 
-  /** Copies the link and clears the result after two seconds. */
+  /** Copies and clears the result after two seconds. */
   async function copy() {
-    setCopied((await onCopyLink()) ? "copied" : "failed");
+    setCopied((await onCopy()) ? "copied" : "failed");
     setTimeout(() => setCopied("idle"), 2_000);
   }
 
@@ -87,7 +87,7 @@ export function useCopyLinkFeedback(onCopyLink: ReviewActionsProps["onCopyLink"]
 
 /** The refresh and copy-link icon buttons. */
 export function ReviewActions(props: ReviewActionsProps) {
-  const { copied, copyLabel, copy } = useCopyLinkFeedback(props.onCopyLink);
+  const { copied, copyLabel, copy } = useCopyFeedback(props.onCopyLink);
 
   return (
     <>
@@ -96,13 +96,15 @@ export function ReviewActions(props: ReviewActionsProps) {
         className="tool-button icon-button toolbar-action"
         data-testid="refresh"
         aria-busy={props.refreshing}
-        disabled={props.refreshing || props.sessionEnded}
+        // Not `disabled` while refreshing: that would drop the focus of whoever pressed it.
+        aria-disabled={props.refreshing || undefined}
+        disabled={props.sessionEnded}
         title={
           props.refreshKeyHint
             ? `Reload the review's input (${props.refreshKeyHint})`
             : "Reload the review's input"
         }
-        onClick={props.onRefresh}
+        onClick={props.refreshing ? undefined : props.onRefresh}
       >
         <Icon name="refresh" className={props.refreshing ? "spinning" : undefined} />
         <span className="visually-hidden">{props.refreshing ? "Refreshing…" : "Refresh"}</span>

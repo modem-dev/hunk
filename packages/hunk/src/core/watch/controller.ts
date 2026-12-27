@@ -59,6 +59,13 @@ export interface WatchControllerState {
 
 export interface WatchController {
   close(): void;
+  /**
+   * Continue watching after the same targets were reloaded, comparing later checks with the
+   * signature that reload captured before it read its content. Returns false when the caller
+   * should start a new controller instead: this one is closed, or degraded and a new one may
+   * recover its event source.
+   */
+  rebase(initialSignature: string | undefined): boolean;
   getState(): Readonly<WatchControllerState>;
 }
 
@@ -123,6 +130,8 @@ export function createWatchController(options: WatchControllerOptions): WatchCon
   let quietDeadline: number | undefined;
   let maximumDeadline: number | undefined;
   let safetyDeadline: number | undefined;
+  /** Counts rebases, so a refresh can tell whether its own reload already set the baseline. */
+  let rebaseCount = 0;
   const reportedAt = new Map<string, number>();
   const signatureAbort = new AbortController();
 
@@ -218,6 +227,7 @@ export function createWatchController(options: WatchControllerOptions): WatchCon
     }
 
     state.phase = "refreshing";
+    const rebasesBeforeRefresh = rebaseCount;
     try {
       await options.refresh();
     } catch (error) {
@@ -227,7 +237,8 @@ export function createWatchController(options: WatchControllerOptions): WatchCon
       return;
     }
     if (isClosed()) return;
-    state.appliedSignature = signature;
+    // The reload's own baseline is newer than the signature that asked for it.
+    if (rebaseCount === rebasesBeforeRefresh) state.appliedSignature = signature;
     finishCheck();
   };
 
@@ -365,6 +376,22 @@ export function createWatchController(options: WatchControllerOptions): WatchCon
       safetyDeadline = undefined;
       clearTimer();
       closeEventSource();
+    },
+    /** Adopt a reload's baseline while keeping the event source and any pending check. */
+    rebase(initialSignature) {
+      if (isClosed() || state.degraded) return false;
+      if (initialSignature !== undefined) {
+        state.appliedSignature = initialSignature;
+        rebaseCount++;
+        return true;
+      }
+      // While refreshing, the signature that asked for this reload predates its content and still
+      // attests it. Any other reload without a baseline is unverified, so check it at once.
+      if (state.phase === "refreshing") return true;
+      state.appliedSignature = undefined;
+      if (state.phase === "checking") state.dirty = true;
+      else if (sourceStatus !== "starting") void beginCheck();
+      return true;
     },
     /** Expose a snapshot for diagnostics without allowing state mutation. */
     getState() {

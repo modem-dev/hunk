@@ -99,6 +99,33 @@ describe("parseReviewSharedState", () => {
     expect(parseReviewSharedState(orphanMark)).toBeUndefined();
   });
 
+  test("carries what the review is of, and refuses a descriptor that fails validation", () => {
+    const described = createTestSharedState();
+    described.presentation.review = {
+      kind: "change-request",
+      provider: "GitHub",
+      id: "#7",
+      title: "Fix it",
+      url: "https://github.com/modem-dev/hunk/pull/7",
+      state: "open",
+    };
+    expect(parseReviewSharedState(structuredClone(described))).toEqual(described);
+
+    for (const change of [
+      { url: "javascript:alert(1)" },
+      { url: "http://github.com/modem-dev/hunk/pull/7" },
+      { title: "" },
+      { state: "reopened" },
+      { extra: true },
+    ]) {
+      const refused = structuredClone(described) as unknown as {
+        presentation: { review: Record<string, unknown> };
+      };
+      Object.assign(refused.presentation.review, change);
+      expect(parseReviewSharedState(refused)).toBeUndefined();
+    }
+  });
+
   test("refuses malformed marks, reveals, and notes over the shared size bound", () => {
     const emptyMarks = createTestSharedState();
     emptyMarks.agentHighlights = { "file:aa": [] };

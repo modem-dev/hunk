@@ -1065,9 +1065,9 @@ function parseSessionCommentApplyPayload(raw: string): SessionCommentApplyItemIn
   });
 }
 
-/** Canonicalize a `--repo` path without assuming which VCS owns it. */
-function resolveRepoSelectorRoot(repoPath: string): string {
-  const resolved = resolve(repoPath);
+/** Canonicalize a `--repo` or `--session-path` path without assuming which VCS owns it. */
+function resolveSelectorDirectory(path: string): string {
+  const resolved = resolve(path);
   return existsSync(resolved) ? realpathSync.native(resolved) : resolved;
 }
 
@@ -1084,7 +1084,7 @@ function resolveExplicitSessionSelector(
     throw new Error("Specify one live Hunk session with <session-id> or --repo <path>.");
   }
 
-  return sessionId ? { sessionId } : { repoRoot: resolveRepoSelectorRoot(repoRoot!) };
+  return sessionId ? { sessionId } : { repoRoot: resolveSelectorDirectory(repoRoot!) };
 }
 
 function resolveReloadSelector(
@@ -1117,14 +1117,14 @@ function resolveReloadSelector(
 
   if (sessionPath) {
     return {
-      selector: { sessionPath: resolve(sessionPath) },
+      selector: { sessionPath: resolveSelectorDirectory(sessionPath) },
       sourcePath: resolvedSource,
     };
   }
 
   if (repoRoot) {
     return {
-      selector: { repoRoot: resolveRepoSelectorRoot(repoRoot) },
+      selector: { repoRoot: resolveSelectorDirectory(repoRoot) },
       sourcePath: resolvedSource,
     };
   }
@@ -1713,16 +1713,18 @@ async function parseSessionNavigateCommand(tokens: string[]): Promise<ParsedCliI
 
   await parseStandaloneCommand(command, tokens);
 
-  // A comment id is resolved by the daemon and must not silently discard another selector.
+  // A comment id or a direction is resolved by the daemon and must not silently discard another
+  // selector, so every selector combination is rejected rather than ranked.
+  const hasAbsoluteTarget =
+    parsedOptions.file !== undefined ||
+    parsedOptions.hunk !== undefined ||
+    parsedOptions.oldLine !== undefined ||
+    parsedOptions.newLine !== undefined;
+  const hasCommentDirection =
+    parsedOptions.nextComment === true || parsedOptions.prevComment === true;
   const commentHasConflictingSelector =
-    parsedOptions.comment !== undefined &&
-    (parsedOptions.file !== undefined ||
-      parsedOptions.hunk !== undefined ||
-      parsedOptions.oldLine !== undefined ||
-      parsedOptions.newLine !== undefined ||
-      parsedOptions.nextComment === true ||
-      parsedOptions.prevComment === true);
-  if (commentHasConflictingSelector) {
+    parsedOptions.comment !== undefined && (hasAbsoluteTarget || hasCommentDirection);
+  if (commentHasConflictingSelector || (hasCommentDirection && hasAbsoluteTarget)) {
     throw new Error(
       "Specify exactly one navigation selector: --comment, --next-comment / --prev-comment, or --file with a navigation target.",
     );

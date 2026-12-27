@@ -18,6 +18,7 @@ import {
   isSessionBrokerHealthy,
   readSessionBrokerLaunchFingerprint,
 } from "./brokerLauncher";
+import { adaptWebSocket } from "./webSocketAdapter";
 import { hunkSessionProtocolParsers } from "./protocolParsers";
 import { assessSessionRegistration } from "./registrationAdmission";
 import {
@@ -480,7 +481,7 @@ export class SessionBrokerClient {
       HunkSessionCommandResult
     >({
       url: `${config.wsOrigin}${SESSION_BROKER_SOCKET_PATH}`,
-      createSocket: (url) => new WebSocket(url) as unknown as SessionBrokerSocketLike,
+      createSocket: (url) => adaptWebSocket(new WebSocket(url)),
       registration: this.registration,
       snapshot: this.snapshot,
       bridge: this.bridge,

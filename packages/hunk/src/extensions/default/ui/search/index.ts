@@ -20,12 +20,13 @@ import type {
   ExtensionReviewSelection,
 } from "../../../../extension-api/types";
 import type { ExtensionFactory } from "../../../types";
-import type { SearchTarget } from "./search";
+import type { SearchDirection, SearchTarget } from "./search";
 import {
   createSearchSession,
   formatOutcomeSpans,
   type SearchOutcome,
   type SearchPosition,
+  type SearchSession,
 } from "./session";
 
 export const BUNDLED_SEARCH_HIGHLIGHTER_ID = "search.matches";
@@ -58,17 +59,43 @@ function performNavigation(navigation: ExtensionReviewNavigation, target: Search
   navigation.revealLine(target.fileId, target.line.side, target.line.lineNumber);
 }
 
-/** Apply one outcome: navigate on a hit, re-derive marks, and report on the status row. */
+/** Apply one outcome: navigate on a hit and report on the status row. */
 function deliver(ctx: ExtensionCommandContext, outcome: SearchOutcome) {
   if (outcome.kind === "moved") {
     performNavigation(ctx.navigation, outcome.target);
   }
-  ctx.highlights.refresh(BUNDLED_SEARCH_HIGHLIGHTER_ID);
   ctx.statusLine.set({
     id: BUNDLED_SEARCH_STATUS_ITEM_ID,
     spans: formatOutcomeSpans(outcome),
     priority: 1,
   });
+}
+
+/**
+ * Step to the next match and re-derive only the marks that step changed.
+ *
+ * A repeat keeps the query, so no file's matches move: only the file losing the `"current"` mark
+ * and the one gaining it need new marks, however many files the review has. A different file list
+ * may carry marks from before the query last changed, because every review in this process shares
+ * the session, so its files are all re-derived.
+ */
+function repeatSearch(
+  ctx: ExtensionCommandContext,
+  session: SearchSession,
+  direction: SearchDirection,
+) {
+  const { files, layout } = ctx.selection;
+  const sameFiles = session.searched(files);
+  const previousFileId = session.currentFileId;
+  const outcome = session.repeat(direction, files, positionOf(ctx.selection), layout);
+  deliver(ctx, outcome);
+  if (!sameFiles) {
+    ctx.highlights.refresh(BUNDLED_SEARCH_HIGHLIGHTER_ID);
+    return;
+  }
+  for (const fileId of new Set([previousFileId, session.currentFileId])) {
+    if (fileId !== null) ctx.highlights.refresh(BUNDLED_SEARCH_HIGHLIGHTER_ID, { fileId });
+  }
 }
 
 const registerBundledSearch: ExtensionFactory = (hunk) => {
@@ -106,37 +133,19 @@ const registerBundledSearch: ExtensionFactory = (hunk) => {
         ctx,
         session.search(query, ctx.selection.files, positionOf(ctx.selection), ctx.selection.layout),
       );
+      // A new query changes every file's matches.
+      ctx.highlights.refresh(BUNDLED_SEARCH_HIGHLIGHTER_ID);
     },
   );
 
   hunk.registerCommand(
     { id: BUNDLED_SEARCH_NEXT_COMMAND_ID, title: "Next search match", key: "n" },
-    (ctx) => {
-      deliver(
-        ctx,
-        session.repeat(
-          "forward",
-          ctx.selection.files,
-          positionOf(ctx.selection),
-          ctx.selection.layout,
-        ),
-      );
-    },
+    (ctx) => repeatSearch(ctx, session, "forward"),
   );
 
   hunk.registerCommand(
     { id: BUNDLED_SEARCH_PREVIOUS_COMMAND_ID, title: "Previous search match", key: "N" },
-    (ctx) => {
-      deliver(
-        ctx,
-        session.repeat(
-          "backward",
-          ctx.selection.files,
-          positionOf(ctx.selection),
-          ctx.selection.layout,
-        ),
-      );
-    },
+    (ctx) => repeatSearch(ctx, session, "backward"),
   );
 };
 

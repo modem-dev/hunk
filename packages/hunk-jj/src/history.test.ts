@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJjVcsAdapter } from "./index";
@@ -228,6 +236,25 @@ describe("Jujutsu history production", () => {
       }
     }
   });
+
+  jjTest(
+    "resolves a relative fileset against the launch directory, as `jj log` does",
+    async () => {
+      const repo = createJjOnlyTestRepo();
+      mkdirSync(join(repo, "nested"));
+      writeFileSync(join(repo, "nested", "README.md"), "nested\n");
+      jj(repo, "commit", "-m", "Nested file");
+      writeFileSync(join(repo, "README.md"), "root\n");
+      jj(repo, "commit", "-m", "Root file");
+
+      const source = openJjHistory({ pathspecs: ["README.md"] }, { cwd: join(repo, "nested") });
+      const page = await source.read({ limit: 10 });
+      await source.close();
+
+      expect(page.commits.map((commit) => commit.subject)).toEqual(["Nested file"]);
+    },
+    20_000,
+  );
 
   jjTest(
     "streams bounded child-before-parent pages from a JJ-only repository",

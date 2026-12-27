@@ -89,6 +89,9 @@ import {
   readWebViewOverrides,
   resolveWebLayout,
   resolveWebViewPreferences,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  sidebarWidthForKey,
   storeWebViewOverrides,
   type WebViewOverrides,
   type WebViewPreferences,
@@ -107,6 +110,9 @@ import {
 import { NotesTab } from "../notesPanel/NotesTab";
 import { OverviewTab } from "../overview/OverviewTab";
 import { SummaryStrip } from "../overview/SummaryStrip";
+import { ReviewInfo } from "../reviewInfo/ReviewInfo";
+import { reviewTabTitle, reviewToolbarTitle } from "../reviewInfo/reviewTitles";
+import { holdShownPresentation, type ShownPresentation } from "../reviewInfo/shownPresentation";
 import { selectWebReviewOverview } from "../panel/overviewInput";
 import { webLocalKeyCommands, withWebLocalChords } from "../panel/panelCommands";
 import {
@@ -124,8 +130,16 @@ import {
 } from "../panel/panelPreferences";
 import { SidePanel, type SidePanelTool } from "../panel/SidePanel";
 import type { ThemeMenuOption } from "./ThemeMenu";
+import { AnnouncementRegion, useNavigationAnnouncements } from "../actions/announcer";
+import { copySelectedHunk } from "../actions/copyHunk";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
+import {
+  focusReviewStream,
+  ReturnFocusOnUnmount,
+  REVIEW_MAIN_ID,
+  SIDEBAR_TOGGLE_ID,
+} from "./focusReturn";
 import { FilterField, ReviewActions } from "./ReviewControls";
 import { Toolbar } from "./Toolbar";
 import { useReviewInteraction } from "./useReviewInteraction";
@@ -273,11 +287,22 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     session.review.store.subscribe,
     session.review.store.getSnapshot,
   );
+  useNavigationAnnouncements(session.announcer, review);
   const sharedSnapshot = useSyncExternalStore(session.shared.subscribe, session.shared.getSnapshot);
   const sharedState = sharedSnapshot.body?.state;
   const presentation = sharedState?.presentation;
+  const shownPresentationRef = useRef<ShownPresentation | undefined>(undefined);
+  shownPresentationRef.current = holdShownPresentation(
+    shownPresentationRef.current,
+    sharedState,
+    mirror.address?.generation,
+  );
+  // Before any files show there is no older review to confuse this one with.
+  const shownPresentation = shownPresentationRef.current?.presentation;
+  const titledPresentation =
+    shownPresentation ?? (mirror.address === undefined ? presentation : undefined);
   // Names the tab after the review, so several open previews can be told apart.
-  const reviewTitle = presentation?.title;
+  const reviewTitle = titledPresentation && reviewTabTitle(titledPresentation);
   useEffect(() => {
     if (reviewTitle) document.title = `${revealReviewHiddenText(reviewTitle)} — Hunk`;
   }, [reviewTitle]);
@@ -294,18 +319,11 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const streamController = useRef<ReviewStreamController | null>(null);
   // The host's resolved keymap (`[keybindings]` folded in) once the shared state arrives; the
-  // catalog's defaults until then.
-  const keymap: WebKeymap = useMemo(() => {
-    const resolved: Map<string, readonly string[]> = presentation
-      ? new Map(Object.entries(presentation.keymap))
-      : new Map(defaultWebKeymap());
-    // The catalog ships the filter unbound (`/` is the terminal's content search); a page has
-    // no content search of its own, so `/` focuses the filter here unless the host bound it.
-    if ((resolved.get("hunk.review.focusFilter") ?? []).length === 0) {
-      resolved.set("hunk.review.focusFilter", ["/"]);
-    }
-    return resolved;
-  }, [presentation]);
+  // page's defaults until then.
+  const keymap: WebKeymap = useMemo(
+    () => (presentation ? new Map(Object.entries(presentation.keymap)) : defaultWebKeymap()),
+    [presentation],
+  );
   const keyHint = useCallback(
     (commandId: WebImplementedCommandId) => {
       const chords = webCommandChords(keymap, commandId);
@@ -712,6 +730,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     sessionEnded,
     showFileDiff,
     keyHint,
+    { controller: streamController, layout },
   );
   const interactiveRef = useRef(interactive);
   interactiveRef.current = interactive;
@@ -820,6 +839,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.review.editActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
       "hunk.review.replyToActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
       "hunk.review.deleteActiveNote": ({ entry }) => interactiveRef.current.noteCommand(entry),
+      "hunk.review.copySelectedHunk": async () => {
+        const { message, tone } = await copySelectedHunk(
+          session.review.store.getSnapshot(),
+          (text) => navigator.clipboard.writeText(text),
+        );
+        session.toasts.show(message, tone);
+      },
       "hunk.review.saveNote": () => interactiveRef.current.saveFocused(),
       "hunk.view.toggleAgentNotes": () => void interactiveRef.current.toggleAgentNotes(),
       "hunk.review.focusFilter": () => filterRef.current?.focus(),
@@ -837,8 +863,9 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       }),
     );
   }, [session, updatePreferences]);
-  // Page commands with plain chords (`hunk.web.*`, declared in `webLocalCommands.ts`) join the
-  // catalogued ones on the keyboard; the palette and help list them from the same declaration.
+  // The page's own commands (`hunk.web.*`, declared in `core/run/webLocalCommandCatalog.ts`)
+  // join the catalogued ones on the keyboard; the palette and help list them from the same
+  // declaration. These handlers cover the ones this component owns state for.
   const panelHandlers = useMemo(
     (): Partial<Record<WebLocalCommandId, () => void>> => ({
       "hunk.web.toggleSidePanel": () => updatePanel({ open: !viewRef.current.panelOpen }),
@@ -873,15 +900,17 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     }),
     [updatePanel],
   );
+  // A key runs a page command the way the palette does, so one the user gave a chord (a copy
+  // link, the minimap) reaches its handler in the tools hook as well as the ones above.
   const pageCommands = useMemo(
     () => [
       ...commands,
       ...webLocalKeyCommands((id) => {
         streamController.current?.settle();
-        panelHandlers[id]?.();
+        toolsRef.current?.runLocal(id);
       }),
     ],
-    [commands, panelHandlers],
+    [commands],
   );
   const pageKeymap = useMemo(() => withWebLocalChords(keymap), [keymap]);
   useWebKeyboard(pageCommands, pageKeymap);
@@ -1006,6 +1035,14 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     [preferences.sidebarWidth],
   );
 
+  // The window-splitter pattern, as the side panel's edge has it: arrows move, Home and End jump.
+  const onSidebarResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const width = sidebarWidthForKey(event.key, preferences.sidebarWidth);
+    if (width === undefined) return;
+    event.preventDefault();
+    updatePreferences({ sidebarWidth: width });
+  };
+
   if (connection.kind === "ended" && connection.reason === "refused") {
     return (
       <p className="status page-message" data-state="failed" role="alert">
@@ -1079,9 +1116,22 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         } as CSSProperties
       }
     >
+      <a
+        className="skip-link"
+        href={`#${REVIEW_MAIN_ID}`}
+        onClick={(event) => {
+          // The address's fragment is the review link, so the jump must not replace it.
+          event.preventDefault();
+          focusReviewStream();
+        }}
+      >
+        Skip to review
+      </a>
       <Toolbar
-        title={presentation?.title || "Hunk review"}
-        {...(presentation?.sourceLabel ? { sourceLabel: presentation.sourceLabel } : {})}
+        title={(titledPresentation && reviewToolbarTitle(titledPresentation)) || "Hunk review"}
+        {...(titledPresentation?.sourceLabel
+          ? { sourceLabel: titledPresentation.sourceLabel }
+          : {})}
         {...(filter ? { filter } : {})}
         {...(shownShared?.omittedSidecarNotes
           ? { omittedNotes: shownShared.omittedSidecarNotes }
@@ -1166,8 +1216,12 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         <PreviewContext.Provider value={previews}>
           <div className="review-main" ref={mainRef}>
             {sidebarOpen ? (
-              <>
-                <nav className="sidebar" aria-label="Files sidebar">
+              <nav className="pane-landmark" aria-label="Files sidebar">
+                <ReturnFocusOnUnmount
+                  within=".sidebar, .sidebar-resizer"
+                  toId={SIDEBAR_TOGGLE_ID}
+                />
+                <div id="files-sidebar" className="sidebar">
                   <div className="sidebar-header">
                     <span className="sidebar-title">Files</span>
                     <span className="sidebar-count">{formatCount(sidebarEntries.length)}</span>
@@ -1206,17 +1260,25 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                     viewedStatuses={viewed.statuses}
                     onToggleViewed={viewedControls.toggle}
                   />
-                </nav>
+                </div>
                 <div
                   className="sidebar-resizer"
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="Resize files sidebar"
+                  aria-valuenow={preferences.sidebarWidth}
+                  aria-valuemin={SIDEBAR_MIN_WIDTH}
+                  aria-valuemax={SIDEBAR_MAX_WIDTH}
+                  aria-controls="files-sidebar"
+                  tabIndex={0}
+                  data-testid="sidebar-resizer"
                   onPointerDown={startResize}
+                  onKeyDown={onSidebarResizeKeyDown}
                 />
-              </>
+              </nav>
             ) : null}
-            <div className="review-column">
+            <main id={REVIEW_MAIN_ID} className="review-column">
+              {shownPresentation?.review ? <ReviewInfo review={shownPresentation.review} /> : null}
               <SummaryStrip
                 overview={overviewReady ? overview : undefined}
                 {...(filter
@@ -1278,7 +1340,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   />
                 ) : null}
               </div>
-            </div>
+            </main>
             {panelOpen && panelTools.length > 0 ? (
               <SidePanel
                 tools={panelTools}
@@ -1315,6 +1377,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         agentNotesHidden={!review.showAgentNotes}
       />
       <ToastRegion toasts={session.toasts} />
+      <AnnouncementRegion announcer={session.announcer} />
       {tools.overlay}
     </div>
   );

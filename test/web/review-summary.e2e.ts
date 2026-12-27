@@ -6,7 +6,8 @@
  * Overview button that opens the panel. Its figures must agree with the toolbar, it must say
  * so when the shared filter is active, and it must not move the stream's geometry.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   PATCH_FIXTURE,
   seedTestOpenSidePanel,

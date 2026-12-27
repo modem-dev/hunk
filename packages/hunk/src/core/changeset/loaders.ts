@@ -2,20 +2,16 @@
  * Acquires a changeset from whichever source the CLI selected, and assembles the app's
  * bootstrap around it.
  *
- * One loader per source shape — a VCS review, a direct file comparison, a patch file or
- * stdin — and each ends by handing text to `changesetFromPatch`. This module owns the I/O
+ * One loader per source shape — a VCS review, a direct file comparison (`filePair.ts`), a patch
+ * file or stdin — and each ends by handing text to the diff engine. This module owns the I/O
  * (spawning, reading, stat-ing); the model it produces is built next door.
+ *
+ * Everything that parses is imported on use. The diff engine takes longer to load than Git takes
+ * to answer for a small review, so a VCS load starts its subprocesses before paying for it.
  */
-import { processFile, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
 import { resolve as resolvePath } from "node:path";
+import { displayBasename } from "./diffPaths";
 import { findSidecarFileContext, loadSidecarContext } from "./sidecar";
-import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
-import { buildDiffFile, type BuildDiffFileOptions, type DiffFileSourceContext } from "./diffFile";
-import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
-import { changesetFromPatch } from "./fromPatch";
-import { loadWholeFileChangeset } from "./wholeFile";
-import { createFilePairPatch } from "../patch/filePairPatch";
-
 import { HunkUserError } from "../run/errors";
 import { DEFAULT_FILE_GAP, DEFAULT_HUNK_GAP } from "../run/reviewGap";
 import { DEFAULT_SCROLL_OFF } from "../run/scrollOff";
@@ -28,14 +24,11 @@ import {
   operationFromInput,
 } from "../vcs";
 import type { VcsCatalog } from "../vcs/types";
-import { buildFilesystemUntrackedDiffFile } from "../vcs/untracked";
 import { computeWatchSignature } from "../watch/signature";
 import type { NamedCustomThemeConfig } from "../../extension-api/types";
 import type { AppBootstrap } from "../bootstrap";
 import type {
   CliInput,
-  DiffToolCommandInput,
-  FileCommandInput,
   PatchCommandInput,
   VcsShowCommandInput,
   VcsDiffCommandInput,
@@ -51,30 +44,6 @@ export interface LoadAppBootstrapOptions {
   vcsCatalog?: VcsCatalog;
   /** Cancel provider-backed review loading before it mutates mounted state. */
   signal?: AbortSignal;
-}
-
-/** Return the final path segment for display-oriented labels. */
-function basename(path: string) {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
-interface ResolvedFileSourceSpecs {
-  old: FileSourceSpec;
-  new: FileSourceSpec;
-}
-
-/** Build a binary-aware source-fetcher factory from per-file source specs. */
-function createSourceFetcherBuilder(
-  resolveSpecs: (file: DiffFileSourceContext) => ResolvedFileSourceSpecs | undefined,
-): NonNullable<BuildDiffFileOptions["sourceFetcherBuilder"]> {
-  return (file) => {
-    if (file.isBinary) {
-      return undefined;
-    }
-
-    const specs = resolveSpecs(file);
-    return specs ? createFileSourceFetcher(specs) : undefined;
-  };
 }
 
 /** Reorder files to follow agent-context narrative order when a sidecar provides one. */
@@ -114,114 +83,6 @@ export function orderDiffFiles(files: DiffFile[], sidecar: SidecarContext | null
     .map((entry) => entry.file);
 }
 
-/** Return the change type to show when direct file comparison skips binary contents. */
-function resolveBinaryComparisonType(
-  leftPath: string,
-  rightPath: string,
-): FileDiffMetadata["type"] {
-  if (leftPath === "/dev/null") {
-    return "new";
-  }
-
-  if (rightPath === "/dev/null") {
-    return "deleted";
-  }
-
-  return "change";
-}
-
-/** Build a placeholder changeset for direct file comparisons that include binary content. */
-function buildBinaryFileDiffChangeset(
-  input: FileCommandInput | DiffToolCommandInput,
-  displayPath: string,
-  title: string,
-  leftPath: string,
-  rightPath: string,
-  sidecar: SidecarContext | null,
-) {
-  return {
-    id: `pair:${displayPath}`,
-    sourceLabel: input.kind === "difftool" ? "git difftool" : "file compare",
-    title,
-    agentSummary: sidecar?.summary,
-    files: [
-      buildDiffFile(
-        createSkippedBinaryMetadata(displayPath, resolveBinaryComparisonType(leftPath, rightPath)),
-        `Binary file skipped: ${basename(input.left)} ↔ ${basename(input.right)}\n`,
-        0,
-        displayPath,
-        sidecar,
-        {
-          previousPath: basename(input.left),
-          isBinary: true,
-          byteFetcherBuilder: () =>
-            createFileByteFetcher({
-              old: { kind: "fs", absolutePath: leftPath },
-              new: { kind: "fs", absolutePath: rightPath },
-            }),
-        },
-      ),
-    ],
-  } satisfies Changeset;
-}
-
-/** Build a changeset by diffing two concrete files on disk. */
-async function loadFileDiffChangeset(
-  input: FileCommandInput | DiffToolCommandInput,
-  sidecar: SidecarContext | null,
-  cwd = process.cwd(),
-) {
-  const leftPath = resolvePath(cwd, input.left);
-  const rightPath = resolvePath(cwd, input.right);
-  const displayPath =
-    input.kind === "difftool" ? (input.path ?? basename(input.right)) : basename(input.right);
-  const title =
-    input.kind === "difftool"
-      ? `git difftool: ${displayPath}`
-      : input.left === input.right
-        ? displayPath
-        : `${basename(input.left)} ↔ ${basename(input.right)}`;
-
-  if (isProbablyBinaryFile(leftPath) || isProbablyBinaryFile(rightPath)) {
-    return buildBinaryFileDiffChangeset(input, displayPath, title, leftPath, rightPath, sidecar);
-  }
-
-  const leftText = await Bun.file(leftPath).text();
-  const rightText = await Bun.file(rightPath).text();
-  const oldFile: FileContents = { name: displayPath, contents: leftText };
-  const newFile: FileContents = { name: displayPath, contents: rightText };
-
-  // Pierre's own file-pair entry point diffs internally and keeps the patch to itself. Parsing our
-  // patch instead gives the model and the displayed patch text one diff.
-  const patch = createFilePairPatch(displayPath, leftText, rightText, { context: 3 });
-  const metadata = processFile(patch, {
-    cacheKey: JSON.stringify(["file-pair", leftPath, rightPath]),
-    isGitDiff: false,
-    oldFile,
-    newFile,
-    throwOnError: true,
-  });
-  if (!metadata) {
-    throw new Error(`Could not parse the generated patch for ${displayPath}.`);
-  }
-
-  return {
-    id: `pair:${displayPath}`,
-    sourceLabel: input.kind === "difftool" ? "git difftool" : "file compare",
-    title,
-    agentSummary: sidecar?.summary,
-    files: [
-      buildDiffFile(metadata, patch, 0, displayPath, sidecar, {
-        previousPath: basename(input.left),
-        sourceFetcherBuilder: createSourceFetcherBuilder(() => ({
-          old: { kind: "fs", absolutePath: leftPath },
-          new: { kind: "fs", absolutePath: rightPath },
-        })),
-      }),
-    ],
-  } satisfies Changeset;
-}
-
 /** Build a changeset from an adapter-backed VCS review operation. */
 async function loadVcsChangeset(
   input: VcsDiffCommandInput | VcsShowCommandInput | VcsStashShowCommandInput,
@@ -233,6 +94,10 @@ async function loadVcsChangeset(
   const adapter = getConfiguredVcsAdapter(input.options.vcs, vcsCatalog);
   const operation = operationFromInput(input);
   const result = await loadVcsReview(adapter, operation, { cwd, signal }, vcsCatalog);
+  const [{ changesetFromPatch }, { buildFilesystemUntrackedDiffFile }] = await Promise.all([
+    import("./fromPatch"),
+    import("../vcs/untracked"),
+  ]);
   const parsedChangeset = changesetFromPatch(
     result.patchText,
     result.title,
@@ -284,10 +149,11 @@ async function loadPatchChangeset(
       ? await new Response(Bun.stdin.stream()).text()
       : await Bun.file(resolvePath(cwd, input.file)).text());
 
+  const { changesetFromPatch } = await import("./fromPatch");
   const label = input.file && input.file !== "-" ? input.file : "stdin patch";
   const changeset = changesetFromPatch(
     patchText,
-    `Patch review: ${basename(label)}`,
+    `Patch review: ${displayBasename(label)}`,
     label,
     sidecar,
   );
@@ -346,8 +212,10 @@ export async function loadAppBootstrap(
     case "diff":
       changeset =
         input.wholeFileLabel === undefined
-          ? await loadFileDiffChangeset(input, sidecar, cwd)
-          : await loadWholeFileChangeset(
+          ? await (await import("./filePair")).loadFilePairChangeset(input, sidecar, cwd)
+          : await (
+              await import("./wholeFile")
+            ).loadWholeFileChangeset(
               resolvePath(cwd, input.right),
               input.wholeFileLabel,
               sidecar,
@@ -358,7 +226,7 @@ export async function loadAppBootstrap(
       changeset = await loadPatchChangeset(input, sidecar, cwd);
       break;
     case "difftool":
-      changeset = await loadFileDiffChangeset(input, sidecar, cwd);
+      changeset = await (await import("./filePair")).loadFilePairChangeset(input, sidecar, cwd);
       break;
   }
 

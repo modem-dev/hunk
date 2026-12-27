@@ -30,6 +30,7 @@ import {
   measureClusterWidth,
   measureTextWidth,
   padText,
+  setHalfwidthSoundMarksShareCell,
   sliceTextByWidth,
   wrapText,
   wrapTextByWidth,
@@ -394,6 +395,24 @@ describe("ui helpers", () => {
         { text: cluster, width, startsNewLine: false },
       ]);
     }
+  });
+
+  test("halfwidth sound marks measure, slice, and wrap as part of their base when they share its cell", () => {
+    expect(measureTextWidth("ｶﾞｷﾞ")).toBe(4);
+    setHalfwidthSoundMarksShareCell(true);
+    try {
+      expect(["ｶﾞ", "ﾊﾟ", "カﾞ", "👍🏽ﾞ", "ﾞ", "ﾞﾟ", "\u0301ﾞ"].map(measureTextWidth)).toEqual([
+        1, 1, 2, 2, 1, 1, 1,
+      ]);
+      expect(sliceTextByWidth("ｶﾞｷﾞ", 0, 1)).toEqual({ text: "ｶﾞ", width: 1 });
+      expect(wrapTextByWidth("ｶﾞｷﾞ", 1)).toEqual([
+        { text: "ｶﾞ", width: 1, startsNewLine: false },
+        { text: "ｷﾞ", width: 1, startsNewLine: true },
+      ]);
+    } finally {
+      setHalfwidthSoundMarksShareCell(false);
+    }
+    expect(measureTextWidth("ｶﾞｷﾞ")).toBe(4);
   });
 
   test("prepend scalars merge into the following cluster instead of counting as their own cell", () => {

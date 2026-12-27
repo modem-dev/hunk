@@ -1,5 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 
+/** Return the final segment of a user-supplied path, in either separator style, for labels. */
+export function displayBasename(path: string) {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
 /** Remove parser-added CR/LF suffixes from diff paths without touching meaningful spaces. */
 export function normalizeDiffPath(path: string | undefined) {
   return path?.replace(/[\r\n]+$/u, "");

@@ -353,6 +353,30 @@ function plannedCardHeight(body: string, width: number, layout: "split" | "unifi
   });
 }
 
+describe("AgentInlineNote long bodies", () => {
+  test.each([
+    ["plain", { summary: "line\n".repeat(6_000) }],
+    ["markup", { summary: "log", markup: "<br/>line".repeat(6_000) }],
+  ])("draws a bounded number of rows for a pasted log in a %s note", async (_kind, body) => {
+    const annotation = { newRange: [1, 1] as [number, number], ...body };
+    const height = measureAgentInlineNoteHeight({ annotation, layout: "unified", width: 80 });
+    expect(height).toBe(503);
+
+    const setup = await testRender(
+      <AgentInlineNote annotation={annotation} layout="unified" theme={theme} width={80} />,
+      { width: 80, height: height + 2 },
+    );
+    try {
+      await setup.renderOnce();
+      const frame = setup.captureCharFrame();
+      expect(renderedCardRowCount(frame)).toBe(height);
+      expect(frame).toMatch(/… \d+ more lines/);
+    } finally {
+      setup.renderer.destroy();
+    }
+  });
+});
+
 describe("AgentInlineNote draft composer", () => {
   test("renders long CJK drafts fully wrapped with nothing scrolled away", async () => {
     // 60 distinct wide characters, 120 cells.
