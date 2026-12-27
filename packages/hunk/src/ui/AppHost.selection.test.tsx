@@ -914,6 +914,54 @@ describe("DiffPane copy selection", () => {
       await act(async () => setup.renderer.destroy());
     }
   });
+
+  for (const clipboard of ["unsupported", "rejected", "throws"] as const) {
+    test(`Ctrl-C claims a held selection when clipboard copy ${clipboard}`, async () => {
+      const { setup, copied } = await renderSelectionApp(createSelectionBootstrap(), {
+        osc52: clipboard !== "unsupported",
+      });
+      setup.renderer.copyToClipboardOSC52 = (text: string) => {
+        copied.push(text);
+        if (clipboard === "throws") throw new Error("Clipboard write failed");
+        return false;
+      };
+      let interrupts = 0;
+      const interrupt = installJobControlInterruptSupport(setup.renderer, () => {
+        interrupts += 1;
+      });
+
+      try {
+        const frame = setup.captureCharFrame();
+        const start = locateText(frame, "item01");
+        const end = locateText(frame, "item03");
+        expect(start).not.toBeNull();
+        expect(end).not.toBeNull();
+        await act(async () => {
+          await setup.mockMouse.drag(start!.x + 2, start!.y, end!.x + 4, end!.y, MouseButtons.LEFT);
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("c Comment");
+
+        await act(async () => setup.renderer.stdin.emit("data", Buffer.from("\x03")));
+        await flush(setup);
+
+        expect(interrupts).toBe(0);
+        expect(copied).toHaveLength(clipboard === "unsupported" ? 0 : 1);
+        const feedback = setup.captureCharFrame();
+        expect(feedback).not.toContain("c Comment");
+        expect(feedback).toContain(
+          clipboard === "unsupported" ? "Clipboard copy unsupported" : "Clipboard copy failed",
+        );
+
+        // Clearing synchronously preserves the next interrupt, regardless of clipboard delivery.
+        await act(async () => setup.renderer.stdin.emit("data", Buffer.from("\x03")));
+        expect(interrupts).toBe(1);
+      } finally {
+        interrupt.dispose();
+        await act(async () => setup.renderer.destroy());
+      }
+    });
+  }
 });
 
 const TWO_HUNK_PATCH = [
