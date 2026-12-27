@@ -74,8 +74,8 @@ export interface ReviewResourceStoreOptions {
   digest: ReviewDigestFn;
   concurrency?: number;
   maxCacheBytes?: number;
-  /** Told about each source text read for a caller, which this store itself does not keep. */
-  onSourceRead?: (file: ReviewFile, text: string) => void;
+  /** Told about each resource produced for a caller, once its bytes passed verification. */
+  onProduced?: (descriptor: ReviewResourceDescriptor, bytes: Uint8Array) => void;
 }
 
 export class ReviewResourceStore {
@@ -87,7 +87,7 @@ export class ReviewResourceStore {
   private readonly materialized = new Map<string, MaterializedReviewResource>();
   /** One production per resource id; concurrent readers await this exact promise. */
   private readonly inFlight = new Map<string, Promise<ReviewResourceLoad>>();
-  private readonly onSourceRead: ReviewResourceStoreOptions["onSourceRead"];
+  private readonly onProduced: ReviewResourceStoreOptions["onProduced"];
   private cachedBytes = 0;
   private active = 0;
   private readonly waiting: Array<() => void> = [];
@@ -97,13 +97,13 @@ export class ReviewResourceStore {
     digest,
     concurrency = REVIEW_RESOURCE_LOAD_CONCURRENCY,
     maxCacheBytes = MAX_REVIEW_PRODUCER_RESOURCE_BYTES,
-    onSourceRead,
+    onProduced,
   }: ReviewResourceStoreOptions) {
     this.publication = publication;
     this.digest = digest;
     this.concurrency = Math.max(1, concurrency);
     this.maxCacheBytes = maxCacheBytes;
-    this.onSourceRead = onSourceRead;
+    this.onProduced = onProduced;
   }
 
   /**
@@ -147,6 +147,8 @@ export class ReviewResourceStore {
       .then((load) => {
         if (load.ok) {
           this.retain(resourceId, load.resource);
+          const descriptor = reviewPublicationResource(this.publication, resourceId);
+          if (descriptor) this.onProduced?.(descriptor, load.resource.bytes);
         }
         return load;
       })
@@ -316,14 +318,12 @@ export class ReviewResourceStore {
     // expand context needs to know which file refused before the generic measure does.
     const ceiling = reviewResourceCeiling(descriptor.kind);
     const bytes = Buffer.from(text, "utf8");
-    if (bytes.byteLength > ceiling) {
-      return reviewResourceFailure(
-        "resource-too-large",
-        `Source for ${file.path} is ${bytes.byteLength} bytes, over the ${ceiling}-byte source limit.`,
-      );
-    }
-    this.onSourceRead?.(file, text);
-    return this.measure(descriptor, bytes);
+    return bytes.byteLength > ceiling
+      ? reviewResourceFailure(
+          "resource-too-large",
+          `Source for ${file.path} is ${bytes.byteLength} bytes, over the ${ceiling}-byte source limit.`,
+        )
+      : this.measure(descriptor, bytes);
   }
 
   /**

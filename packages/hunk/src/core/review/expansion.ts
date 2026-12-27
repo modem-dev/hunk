@@ -47,19 +47,38 @@ export interface ReviewLoadedSource {
   oldLineCount?: number;
 }
 
+/** Count one side's lines the way every tail comparison does. */
+export function reviewSourceLineCount(text: string) {
+  return normalizedReviewSourceLines(text).length;
+}
+
 /** Pair expansion-side text with the length of the old side, when a surface could read it. */
 export function reviewLoadedSource(
   text: string,
   oldText: string | null | undefined,
 ): ReviewLoadedSource {
   return typeof oldText === "string"
-    ? { text, oldLineCount: normalizedReviewSourceLines(oldText).length }
+    ? { text, oldLineCount: reviewSourceLineCount(oldText) }
     : { text };
 }
 
-/** The full source behind a file's gaps, present once a surface has loaded it. */
+/**
+ * What full source says about the lines after a file's last hunk, without the source itself.
+ *
+ * A session that served the text to another surface keeps this instead of the text, and
+ * `reviewMeasuredTrailingGap` then answers exactly as the surface holding the text does.
+ */
+export interface ReviewSourceMeasurement {
+  /** New-side lines after the last hunk; undefined when the text does not match the patch. */
+  newTail: number | undefined;
+  /** Lines on the old side, when that side was read too. */
+  oldLineCount?: number;
+}
+
+/** The full source behind a file's gaps, present once a surface has loaded or measured it. */
 export interface ReviewGapFullSource {
   loaded?: ReviewLoadedSource;
+  measured?: ReviewSourceMeasurement;
 }
 
 /**
@@ -222,45 +241,41 @@ function edgeContextLines(hunk: ReviewHunkContent, edge: "leading" | "trailing")
   return block?.type === "context" ? (block.lines ?? 0) : 0;
 }
 
-/** Context rows a diff keeps around a change when nothing in the patch shows another width. */
-const DEFAULT_CONTEXT_LINES = 3;
-
 /**
  * Return whether a partial patch itself shows that its last hunk reaches the end of the file.
  *
  * A missing final newline marks the last line. Otherwise a diff cuts context short only where
- * the file runs out, so trailing context narrower than the patch's width ends it. The width is
- * the widest context any hunk shows; a lone hunk at the top of a file has both edges cut or
- * unknown, so it is read at the default width. A narrower diff there withholds the gap until
- * source is loaded, which is better than offering the rest of every one-line file.
+ * the file runs out, so trailing context narrower than the widest context any hunk shows ends
+ * it. A patch that shows no wider context proves nothing: a one-line file looks like a first-line
+ * edit made with no context, so the gap is offered and loaded source settles it. Offering a row
+ * that turns out empty is preferred to hiding lines the file has.
  */
 function patchReachesFileEnd(hunks: readonly ReviewGapHunk[]) {
   const last = hunks.at(-1)!;
   if (last.noEOFCRAdditions || last.noEOFCRDeletions) {
     return true;
   }
-  const loneAtTop = hunks.length === 1 && last.collapsedBefore === 0;
-  const width = hunks.reduce(
-    (widest, hunk) =>
-      Math.max(widest, edgeContextLines(hunk, "leading"), edgeContextLines(hunk, "trailing")),
-    loneAtTop ? DEFAULT_CONTEXT_LINES : 0,
+  const trailing = edgeContextLines(last, "trailing");
+  return hunks.some(
+    (hunk) =>
+      edgeContextLines(hunk, "leading") > trailing || edgeContextLines(hunk, "trailing") > trailing,
   );
-  return edgeContextLines(last, "trailing") < width;
 }
 
 /**
- * Count the new-side source lines after the last hunk, or undefined when the source is not the
- * text the patch was made from.
+ * Count the new-side source lines after the last hunk, or undefined when the text does not hold
+ * the hunk where the patch says it is.
  *
- * The hunk's own rows have to be where the patch says they are; a file edited since the diff
- * was taken would otherwise be counted from the wrong line. The lines after it are unchanged, so
- * there are exactly as many as on the old side; any other number means lines were added or
- * removed there since. An edit that keeps the count, or an old side nobody could read, goes
- * unnoticed.
+ * A file edited above or inside the hunk since the diff was taken would otherwise be counted
+ * from the wrong line.
  */
-function countSourceTail(source: ReviewGapSource, loaded: ReviewLoadedSource) {
-  const hunk = source.hunks.at(-1)!;
-  const sourceLines = normalizedReviewSourceLines(loaded.text);
+export function reviewSourceTailLength(
+  source: Pick<ReviewGapSource, "hunks" | "additionLines">,
+  text: string,
+) {
+  const hunk = source.hunks.at(-1);
+  if (!hunk) return undefined;
+  const sourceLines = normalizedReviewSourceLines(text);
   for (let offset = 0; offset < hunk.additionCount; offset += 1) {
     const patchLine = source.additionLines[hunk.additionLineIndex + offset];
     if (patchLine?.replace(/\r?\n$/u, "") !== sourceLines[hunk.additionStart - 1 + offset]) {
@@ -268,11 +283,22 @@ function countSourceTail(source: ReviewGapSource, loaded: ReviewLoadedSource) {
     }
   }
   const tail = sourceLines.length - lastLineThroughHunk(hunk, "new");
-  const oldTail =
-    loaded.oldLineCount === undefined
-      ? tail
-      : loaded.oldLineCount - lastLineThroughHunk(hunk, "old");
-  return tail >= 0 && tail === oldTail ? tail : undefined;
+  return tail >= 0 ? tail : undefined;
+}
+
+/**
+ * Accept a new-side tail only when the old side has as many lines left.
+ *
+ * The lines after the last hunk are unchanged, so any other number means lines were added or
+ * removed there since the diff was taken. An edit that keeps the count, or an old side nobody
+ * could read, goes unnoticed.
+ */
+function agreedSourceTail(source: ReviewGapSource, measured: ReviewSourceMeasurement) {
+  const { newTail, oldLineCount } = measured;
+  if (newTail === undefined || oldLineCount === undefined) return newTail;
+  return newTail === oldLineCount - lastLineThroughHunk(source.hunks.at(-1)!, "old")
+    ? newTail
+    : undefined;
 }
 
 // Splitting a source is linear in its size and every row plan of a file asks again, so the
@@ -288,7 +314,10 @@ function sourceTail(source: ReviewGapSource, loaded: ReviewLoadedSource) {
   if (known?.loaded.text === loaded.text && known.loaded.oldLineCount === loaded.oldLineCount) {
     return known.tail;
   }
-  const tail = countSourceTail(source, loaded);
+  const tail = agreedSourceTail(source, {
+    newTail: reviewSourceTailLength(source, loaded.text),
+    oldLineCount: loaded.oldLineCount,
+  });
   SOURCE_TAILS.set(source.hunks, { loaded, tail });
   return tail;
 }
@@ -316,12 +345,12 @@ export function reviewTrailingGap(source: ReviewGapSource): ReviewGapAddress | u
     return undefined;
   }
 
-  const loaded = source.fullSource?.loaded;
+  const { loaded, measured } = source.fullSource ?? {};
   const lineCount = !source.isPartial
     ? completePatchTail(source)
     : loaded !== undefined
       ? sourceTail(source, loaded)
-      : undefined;
+      : measured && agreedSourceTail(source, measured);
   if (lineCount === undefined ? patchReachesFileEnd(source.hunks) : lineCount <= 0) {
     return undefined;
   }
@@ -380,6 +409,15 @@ export function reviewGapReveal(
       lineCount: hiddenCount,
     },
   };
+}
+
+/** Resolve a file's trailing gap from a measurement, by the rule loaded text goes through. */
+export function reviewMeasuredTrailingGap(file: ReviewFile, measured: ReviewSourceMeasurement) {
+  const source = reviewGapSourceForFile(file);
+  return reviewTrailingGap({
+    ...source,
+    ...(source.fullSource ? { fullSource: { measured } } : {}),
+  });
 }
 
 /** Resolve one gap id against the current geometry, or undefined when it addresses nothing. */

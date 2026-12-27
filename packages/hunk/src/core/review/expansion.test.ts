@@ -367,11 +367,23 @@ describe("reviewTrailingGap of a partial patch", () => {
     }
   });
 
-  test("does not offer the rest of a file too short for full context", () => {
-    expect(trailingGapOf(["changed"], { before: ["one"] })).toBeUndefined();
-    expect(trailingGapOf(["one", "changed", "three"], { before: ["one", "two", "three"] })).toBe(
-      undefined,
-    );
+  test("does not offer the rest of a file whose context is cut short", () => {
+    const after = ["one", "two", "changed", "four"];
+    expect(trailingGapOf(after, { before: ["one", "two", "three", "four"] })).toBeUndefined();
+  });
+
+  // Intent: a first-line edit made with little or no context looks exactly like one that fills a
+  // short file. Lines the file has are never hidden, so both are offered until source is loaded.
+  test("offers the rest after a first-line edit whatever the context width", () => {
+    for (const context of [0, 1, 2, 3]) {
+      const after = changed(1);
+      expect(trailingGapOf(after, { context })?.unmeasured).toBe(true);
+      expect(trailingGapOf(after, { context, loaded: textOf(after) })?.lineCount).toBe(
+        NUMBERED.length - 1 - context,
+      );
+    }
+    expect(trailingGapOf(["changed"], { before: ["one"] })?.unmeasured).toBe(true);
+    expect(trailingGapOf(["changed"], { before: ["one"], loaded: "changed\n" })).toBeUndefined();
   });
 
   test("ends at a hunk that shows the file's missing final newline", () => {
@@ -406,9 +418,7 @@ describe("reviewTrailingGap of a partial patch", () => {
             expect(after.slice(newStart - 1, newEnd)).toEqual(NUMBERED.slice(oldStart - 1, oldEnd));
             expect([oldEnd, newEnd]).toEqual([NUMBERED.length, after.length]);
           }
-          // A lone hunk at the top (one or both edits) does not show a narrow context width.
-          const loneNarrowAtTop = context < 3 && line <= 2 * context + 2;
-          if (!loneNarrowAtTop && !trailingGapOf(after, { context })) {
+          if (!trailingGapOf(after, { context })) {
             expect(expectedCount).toBe(0);
           }
         }
