@@ -135,6 +135,7 @@ import { copySelectedHunk } from "../actions/copyHunk";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
 import {
+  activeNoteHasVisibleFocus,
   focusReviewStream,
   ReturnFocusOnUnmount,
   REVIEW_MAIN_ID,
@@ -499,6 +500,15 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     [session],
   );
 
+  // An edit can shift the viewport while keyboard focus returns to the saved note.
+  const focusedNoteId = useCallback(() => {
+    const { activeNoteId } = session.review.store.getSnapshot();
+    const stream = streamController.current?.element();
+    return stream && activeNoteId && activeNoteHasVisibleFocus(stream, activeNoteId)
+      ? activeNoteId
+      : undefined;
+  }, [session]);
+
   // The reader scrolled and the viewport settled here; adopt it without moving anything.
   const anchorToViewport = useCallback(
     (fileKey: string, hunkIndex: number) => {
@@ -857,7 +867,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       (command): WebCommand => ({
         ...command,
         run: (invocation) => {
-          stream()?.settle();
+          // New comments target the viewport, not the note that still owns keyboard focus.
+          stream()?.settle(command.entry.id === "hunk.review.startNote" ? "viewport" : "selection");
           command.run(invocation);
         },
       }),
@@ -1307,6 +1318,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   onToggleGap={toggleGap}
                   onCollapseGaps={collapseGaps}
                   onSelectHunk={selectHunk}
+                  focusedNoteId={focusedNoteId}
                   onViewportAnchor={anchorToViewport}
                   controller={streamController}
                   columnWidth={columnWidth}
