@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import stringWidth from "string-width";
@@ -503,8 +504,8 @@ describe("PTY layout", () => {
       },
       {
         path: "beta.ts",
-        before: "export const beta = 1;\n",
-        after: "export const beta = 2;\n",
+        before: "export const beta = 0;\nexport const beta1 = 1;\nexport const beta2 = 2;\n",
+        after: "export const beta = 0;\nexport const beta1 = 1;\nexport const beta2 = 3;\n",
       },
     ]);
 
@@ -521,7 +522,7 @@ describe("PTY layout", () => {
         const initial = await session.waitForText(/▸ rest of file/, { timeout: 15_000 });
         expect(initial).toContain("▸ 6 unchanged lines");
         expect(initial).not.toContain("line13 =");
-        // beta.ts is one line long, which its patch shows, so it offers nothing more.
+        // beta.ts ends at its change, which the missing context shows, so it offers nothing more.
         expect(harness.countMatches(initial, /rest of file/g)).toBe(1);
 
         const expanded = await harness.clickAndWaitForSnapshot(
@@ -547,6 +548,49 @@ describe("PTY layout", () => {
       } finally {
         session.close();
       }
+    }
+  });
+
+  // Intent: with no context configured, a first-line edit gives no hint of the file's length. The
+  // rest stays reachable, and the row goes away for a file that turns out to end there.
+  test("a first-line Git edit without context still offers the rest of the file", async () => {
+    const rest = Array.from({ length: 12 }, (_, i) => `export const rest${i + 2} = ${i + 2};\n`);
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: `export const first = 1;\n${rest.join("")}`,
+        after: `export const first = 2;\n${rest.join("")}`,
+      },
+      { path: "beta.ts", before: "export const beta = 1;\n", after: "export const beta = 2;\n" },
+    ]);
+    execFileSync("git", ["config", "diff.context", "0"], { cwd: fixture.dir });
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split"],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 40,
+    });
+
+    try {
+      await harness.ensureKeyboardIsLive(session);
+      const initial = await session.waitForText(/▸ rest of file/, { timeout: 15_000 });
+      expect(harness.countMatches(initial, /rest of file/g)).toBe(2);
+
+      const first = await harness.clickAndWaitForSnapshot(
+        session,
+        /rest of file/,
+        (text) => text.includes("▾ Hide 12 unchanged lines"),
+        { first: true, timeout: 10_000 },
+      );
+      expect(first).toContain("rest13 = 13;");
+      await harness.clickAndWaitForSnapshot(
+        session,
+        /rest of file/,
+        (text) => text.includes("beta = 2") && !text.includes("rest of file"),
+        { timeout: 10_000 },
+      );
+    } finally {
+      session.close();
     }
   });
 

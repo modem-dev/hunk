@@ -26,8 +26,13 @@ import {
 import { buildReviewAnnotationIndex } from "../../core/review/annotations";
 import {
   reviewGapSourceForFile,
+  reviewMeasuredTrailingGap,
+  reviewSourceLineCount,
+  reviewSourceTailLength,
+  reviewTailNeedsSource,
   reviewTrailingGap,
   type ReviewGapAddress,
+  type ReviewSourceMeasurement,
 } from "../../core/review/expansion";
 import {
   applyReviewIntent,
@@ -55,7 +60,11 @@ import {
   reviewSharedStateResourceId,
   type ReviewSharedState,
 } from "../../session/reviewSharedState";
-import { buildReviewPublication, type ReviewPublication } from "./publication";
+import {
+  buildReviewPublication,
+  reviewPublicationFile,
+  type ReviewPublication,
+} from "./publication";
 import { ReviewResourceStore, type ReviewResourceFailure } from "./resourceStore";
 
 /**
@@ -162,13 +171,14 @@ export class ReviewProducer {
   private publication: ReviewPublication;
   private resourceStore: ReviewResourceStore;
   /**
-   * How much file follows the last hunk, as measured in source served to a remote reader.
+   * What source served to a remote reader said about the lines after each file's last hunk.
    *
    * Keyed by source identity and kept across generations, because a reader keeps attested text,
-   * and the gaps it opened, across a reload that left the file alone. Only the measurement is
-   * held, never the text, and a commit drops what the new review cannot use.
+   * and the gaps it opened, across a reload that left the file alone. Only line counts are held,
+   * never the text. A commit drops what the new review cannot vouch for, and only the current
+   * publication records, so no entry can describe source the review has moved past.
    */
-  private readonly servedTails = new Map<string, { generation: string; tail: ReviewGapAddress }>();
+  private readonly servedMeasurements = new Map<string, ReviewSourceMeasurement>();
   private store: ReviewStore | undefined;
   private sharedState: ReviewSharedStateSource | undefined;
   /** Materialized snapshots by shared revision, oldest first, for the attached store only. */
@@ -274,7 +284,7 @@ export class ReviewProducer {
       this.identity = prepared.identity;
       this.publication = prepared.publication;
       this.resourceStore = prepared.resourceStore;
-      this.dropRetiredServedTails();
+      this.dropRetiredMeasurements();
       if (options.detachStore) {
         this.store = undefined;
         this.sharedState = undefined;
@@ -349,7 +359,8 @@ export class ReviewProducer {
    * measured it.
    *
    * A surface that expanded the gap read the text through one of the two, so a claim about a line
-   * in it can be checked without reading the source again.
+   * in it can be checked without reading the source again. The old side's length counts in both,
+   * so a file that grew or shrank after its diff was taken has no line here to claim.
    */
   getMeasuredTail(file: ReviewFile): ReviewGapAddress | undefined {
     const state = this.getReviewState();
@@ -358,11 +369,10 @@ export class ReviewProducer {
       return reviewTrailingGap(reviewGapSourceForFile(file, loaded));
     }
     const served =
-      file.sourceIdentity === undefined ? undefined : this.servedTails.get(file.sourceIdentity);
-    // Unattested text may have moved behind an unchanged identity, so it proves nothing later.
-    return file.sourceAttested || served?.generation === this.publication.generation
-      ? served?.tail
-      : undefined;
+      file.sourceIdentity === undefined
+        ? undefined
+        : this.servedMeasurements.get(file.sourceIdentity);
+    return served && reviewMeasuredTrailingGap(file, served);
   }
 
   /**
@@ -528,15 +538,38 @@ export class ReviewProducer {
   }
 
   /** Forget measurements of source the current review no longer has, or cannot vouch for. */
-  private dropRetiredServedTails() {
+  private dropRetiredMeasurements() {
     const kept = new Set(
       this.publication.document.files
         .filter((file) => file.sourceAttested)
         .map((file) => file.sourceIdentity),
     );
-    for (const sourceIdentity of this.servedTails.keys()) {
-      if (!kept.has(sourceIdentity)) this.servedTails.delete(sourceIdentity);
+    for (const sourceIdentity of this.servedMeasurements.keys()) {
+      if (!kept.has(sourceIdentity)) this.servedMeasurements.delete(sourceIdentity);
     }
+  }
+
+  /**
+   * Keep the line counts of one side a reader was served, for `getMeasuredTail`.
+   *
+   * A surface expanding the rest of a file reads its source and the old side's bytes, and decides
+   * from both which lines exist. Both are recorded, decoded as that surface decodes them, so the
+   * same rule reaches the same answer here.
+   */
+  private recordServedSource(descriptor: ReviewResourceDescriptor, bytes: Uint8Array) {
+    const isSource = descriptor.kind === "source";
+    if (!isSource && !(descriptor.kind === "bytes" && descriptor.side === "old")) return;
+    const file = reviewPublicationFile(this.publication, descriptor.fileKey);
+    if (file?.sourceIdentity === undefined || !reviewTailNeedsSource(file)) return;
+
+    const text = new TextDecoder().decode(bytes);
+    const known = this.servedMeasurements.get(file.sourceIdentity) ?? { newTail: undefined };
+    this.servedMeasurements.set(
+      file.sourceIdentity,
+      isSource
+        ? { ...known, newTail: reviewSourceTailLength(file, text) }
+        : { ...known, oldLineCount: reviewSourceLineCount(text) },
+    );
   }
 
   /** Build the resource store that belongs to one prepared or current generation. */
@@ -544,11 +577,9 @@ export class ReviewProducer {
     return new ReviewResourceStore({
       publication,
       digest: this.digest,
-      onSourceRead: (file, text) => {
-        const tail = reviewTrailingGap(reviewGapSourceForFile(file, { text }));
-        if (file.sourceIdentity !== undefined && tail) {
-          this.servedTails.set(file.sourceIdentity, { generation: publication.generation, tail });
-        }
+      onProduced: (descriptor, bytes) => {
+        // A read can outlive the review it was asked of; the reader that wanted it is gone too.
+        if (publication === this.publication) this.recordServedSource(descriptor, bytes);
       },
       ...(this.resourceConcurrency !== undefined ? { concurrency: this.resourceConcurrency } : {}),
     });

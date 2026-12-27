@@ -223,7 +223,8 @@ describe("PTY navigation", () => {
       args: ["diff", "--mode", "split"],
       cwd: fixture.dir,
       cols: 220,
-      rows: 12,
+      // Room for alpha.ts, its rest-of-file row, and the start of beta.ts.
+      rows: 13,
     });
 
     try {
