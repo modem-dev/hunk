@@ -259,6 +259,51 @@ describe("PTY layout", () => {
     }
   });
 
+  test.each([
+    ["counts graphemes", {}],
+    // OpenTUI counts code points in Terminal.app, so each sound mark takes a cell of its own.
+    ["counts code points", { TERM_PROGRAM: "Apple_Terminal" }],
+  ])("halfwidth sound marks keep the split separator aligned when OpenTUI %s", async (_, env) => {
+    const fixture = harness.createHalfwidthSoundMarkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+      cols: 100,
+      rows: 16,
+      env,
+    });
+
+    /** List the emulator columns of both diff rails on the row that contains `text`. */
+    const railColumns = (text: string) => {
+      const line = session.getTerminalData().lines.find(({ spans }) =>
+        spans
+          .map((span) => span.text)
+          .join("")
+          .includes(text),
+      );
+      const columns: number[] = [];
+      let column = 0;
+      for (const span of line?.spans ?? []) {
+        if (span.text.startsWith("▌")) columns.push(column);
+        column += span.width;
+      }
+      return columns;
+    };
+
+    try {
+      const snapshot = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("plain after"),
+        15_000,
+      );
+
+      expect(snapshot).toContain("marks ｶﾞｷﾞﾊﾟ before");
+      expect(railColumns("plain")).toHaveLength(2);
+      expect(railColumns("marks")).toEqual(railColumns("plain"));
+    } finally {
+      session.close();
+    }
+  });
+
   test("renamed CJK and emoji paths render as Unicode in the sidebar and file header", async () => {
     const fixture = harness.createUnicodePathRepoFixture();
     const session = await harness.launchHunk({
@@ -281,6 +326,67 @@ describe("PTY layout", () => {
       session.close();
     }
   });
+
+  test.each([
+    ["an emoji modifier changes", ["old 👍🏻|", "new 👍🏽|"], 0, ["old 👍🏻|", "new 👍🏽|"]],
+    ["a joined emoji changes", ["old 👩‍💻|", "new 👩‍🔬|"], 0, ["old 👩‍💻|", "new 👩‍🔬|"]],
+    [
+      "a wide glyph crosses the right edge",
+      [`old ${"漢".repeat(60)}|a`, `new ${"漢".repeat(60)}|b`],
+      0,
+      [`old ${"漢".repeat(14)}`, `new ${"漢".repeat(15)}`],
+    ],
+    [
+      "wide glyphs cross both edges",
+      [`old ${"漢".repeat(60)}|a`, `new ${"漢".repeat(60)}|b`],
+      5,
+      ["漢".repeat(16), "漢".repeat(16)],
+    ],
+  ] as const)(
+    "nowrap split panes keep their columns when %s",
+    async (_name, [before, after], scrolls, visible) => {
+      const fixture = harness.createTextFilePair(`same\n${before}\n`, `same\n${after}\n`);
+      const session = await harness.launchHunk({
+        args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+        cols: 81,
+        rows: 12,
+      });
+      const panes = (text: string, prefix: string) => {
+        const line = text.split("\n").find((candidate) => candidate.includes(prefix)) ?? "";
+        const rail = line.lastIndexOf("▌");
+        return {
+          railColumn: stringWidth(line.slice(0, rail)),
+          code: [line.slice(0, rail), line.slice(rail)].map((pane) => pane.slice(5).trim()),
+        };
+      };
+
+      try {
+        // Word diff paints after the first frame; it has arrived once the changed word is a span.
+        await harness.waitForSnapshot(
+          session,
+          () =>
+            session
+              .getTerminalData()
+              .lines.some(({ spans }) => spans.some(({ text }) => text === "old")),
+          15_000,
+        );
+        for (let offset = 1; offset <= scrolls; offset += 1) {
+          const leftmost = before[offset - 1];
+          await harness.pressAndWaitForSnapshot(
+            session,
+            "right",
+            (text) => !text.includes(`▌2 - ${leftmost}`),
+          );
+        }
+
+        const frame = await session.text({ immediate: true });
+        expect(panes(frame, "▌2 -").code).toEqual([...visible]);
+        expect(panes(frame, "▌2 -").railColumn).toBe(panes(frame, "▌1  ").railColumn);
+      } finally {
+        session.close();
+      }
+    },
+  );
 
   test("the CLI tab width reaches interactive app rendering", async () => {
     const fixture = harness.createTabbedFilePair();

@@ -110,13 +110,15 @@ function collectLineMoveKinds(patchText: string): DiffLineMoveKinds[] {
       continue;
     }
 
-    if (plainLine.startsWith("+") && !plainLine.startsWith("+++")) {
+    // File headers never appear inside a hunk, so `+++` and `---` here are changed lines whose own
+    // text starts with `++` or `--`.
+    if (plainLine.startsWith("+")) {
       activeMoveKinds.additionLines[additionLineIndex] = movedLineKindFromAnsi(rawLine, "addition");
       additionLineIndex += 1;
       continue;
     }
 
-    if (plainLine.startsWith("-") && !plainLine.startsWith("---")) {
+    if (plainLine.startsWith("-")) {
       activeMoveKinds.deletionLines[deletionLineIndex] = movedLineKindFromAnsi(rawLine, "deletion");
       deletionLineIndex += 1;
       continue;

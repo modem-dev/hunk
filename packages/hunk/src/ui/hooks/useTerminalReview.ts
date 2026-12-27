@@ -102,6 +102,7 @@ import {
   type ReviewVerticalStop,
   type ReviewVerticalStops,
 } from "../lib/reviewVerticalStops";
+import { useDistinctState } from "./useDistinctState";
 import { agentNoteMarkupWidth } from "../lib/agentNoteGeometry";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
 import {
@@ -390,7 +391,7 @@ export function useTerminalReview({
   const state = useReviewStoreSnapshot(store);
   const filter = state.filter;
   const scrollToNote = state.reveal.scrollToNote;
-  const [lineCursor, setLineCursor] = useState<LineCursor | null>(null);
+  const [lineCursor, setLineCursor] = useDistinctState<LineCursor | null>(null);
   // A held key drains as one stdin chunk, so every press in the burst would otherwise read the
   // same pre-batch state and the cursor would advance a single row.
   const lineCursorRef = useRef<LineCursor | null>(null);

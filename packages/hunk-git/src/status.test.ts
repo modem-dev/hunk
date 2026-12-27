@@ -129,6 +129,15 @@ describe("Git workspace status reads", () => {
     testGit(cwd, "add", "新 file.txt");
     await expect(capability.planReview(snapshot, "staged", { cwd })).rejects.toThrow("refresh");
   });
+  test("reads a file removed from the index but kept on disk as one path", async () => {
+    const cwd = createTestRepo();
+    testGit(cwd, "rm", "-q", "--cached", "mixed.txt");
+    const snapshot = await capability.read({}, { cwd });
+    expect(snapshot.paths).toEqual([
+      { path: "mixed.txt", index: "deleted", worktree: "untracked", conflict: false },
+    ]);
+    expect(snapshot.reviewActions.map(({ id }) => id)).toEqual(["staged", "unstaged"]);
+  });
   test("reports detached and unborn HEAD explicitly", async () => {
     const cwd = createTestRepo(false);
     expect((await capability.read({}, { cwd })).head).toEqual({ kind: "unborn", name: "main" });
