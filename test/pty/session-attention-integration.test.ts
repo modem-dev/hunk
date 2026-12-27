@@ -23,8 +23,17 @@ const NEEDLE_START = 13;
 const NEEDLE_END = 19;
 
 const tempDirs: string[] = [];
+let daemonPid: number | null = null;
 
 afterEach(() => {
+  if (daemonPid) {
+    try {
+      process.kill(daemonPid, "SIGTERM");
+    } catch {
+      // Ignore daemons that already exited during cleanup.
+    }
+  }
+  daemonPid = null;
   harness.cleanup();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -124,39 +133,95 @@ async function waitUntil<T>(
   }
 }
 
+/** Wait for the daemon and the review it serves before issuing session commands. */
+async function waitForSession(port: number, configHome: string) {
+  const health = await waitUntil("session daemon health", async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/health`);
+      return response.ok ? ((await response.json()) as { pid: number }) : null;
+    } catch {
+      return null;
+    }
+  });
+  daemonPid = health.pid;
+
+  return waitUntil("registered Hunk session", () => {
+    const listed = runSessionCli(["list", "--json"], port, configHome);
+    if (listed.exitCode !== 0) {
+      return null;
+    }
+
+    const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
+    return parsed.sessions[0]?.sessionId ?? null;
+  });
+}
+
+/** Start a broker-backed review without holding a temporary directory open on Windows. */
+async function launchSessionReview(args: string[], cols: number) {
+  const configHome = harness.createIsolatedConfigHome();
+  const port = await reserveLoopbackPort();
+  const session = await harness.launchHunk({
+    args,
+    cwd: repoRoot,
+    cols,
+    rows: 24,
+    env: {
+      XDG_CONFIG_HOME: configHome,
+      HUNK_RUNTIME_DIR: undefined,
+      XDG_RUNTIME_DIR: configHome,
+      HUNK_MCP_DISABLE: "0",
+      HUNK_MCP_PORT: String(port),
+    },
+  });
+  return { session, port, configHome };
+}
+
+test("session reload keeps the draft editable when its file changes", async () => {
+  const { before, after } = harness.createTextFilePair("old content\n", "new content\n");
+  const args = ["diff", "--files", before, after, "--mode", "unified"];
+  const { session, port, configHome } = await launchSessionReview(args, 100);
+
+  try {
+    await session.waitForText(/new content/);
+    const sessionId = await waitForSession(port, configHome);
+
+    /** Request a soft reload of the same file pair through the broker. */
+    const reload = () => runSessionCli(["reload", sessionId, "--", ...args], port, configHome);
+
+    await harness.pressAndWaitForText(session, "c", /Draft note/);
+    await session.type("Keep this");
+    await session.waitForText(/Keep this/);
+
+    expect(reload().exitCode).toBe(0);
+    writeFileSync(after, "changed content\n");
+    const refused = reload();
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr).toContain("Save or cancel the draft");
+    await session.type(" draft");
+    await session.waitForText(/Keep this draft/);
+
+    await harness.pressAndWaitForSnapshot(
+      session,
+      "escape",
+      (text) => !text.includes("Draft note"),
+    );
+    expect(reload().exitCode).toBe(0);
+    await session.waitForText(/changed content/);
+  } finally {
+    session.close();
+  }
+});
+
 describe("PTY session attention marks", () => {
   // With the line marker off no cursor can rest on the target, but the viewport must still reach it.
   test.each(["row", "off"])(
     "session CLI highlights and focused comments reveal their deep lines with cursor line %s",
     async (cursorLine) => {
-      const configHome = harness.createIsolatedConfigHome();
-      const fixture = createTallFilePair();
-      const port = await reserveLoopbackPort();
-      const session = await harness.launchHunk({
-        args: [
-          "diff",
-          "--files",
-          fixture.before,
-          fixture.after,
-          "--mode",
-          "unified",
-          "--cursor-line",
-          cursorLine,
-        ],
-        cwd: fixture.dir,
-        cols: 140,
-        rows: 24,
-        env: {
-          XDG_CONFIG_HOME: configHome,
-          HUNK_RUNTIME_DIR: undefined,
-          XDG_RUNTIME_DIR: configHome,
-          // The harness disables session brokering by default; this test is about it.
-          HUNK_MCP_DISABLE: "0",
-          HUNK_MCP_PORT: String(port),
-        },
-      });
-
-      let daemonPid: number | null = null;
+      const { before, after } = createTallFilePair();
+      const { session, port, configHome } = await launchSessionReview(
+        ["diff", "--files", before, after, "--mode", "unified", "--cursor-line", cursorLine],
+        140,
+      );
 
       try {
         const review = await harness.waitForSnapshot(
@@ -167,25 +232,7 @@ describe("PTY session attention marks", () => {
         // The review opens at the hunk anchor, pages above the marked line.
         expect(review).not.toContain(NEEDLE_TOKEN);
 
-        const health = await waitUntil("session daemon health", async () => {
-          try {
-            const response = await fetch(`http://127.0.0.1:${port}/health`);
-            return response.ok ? ((await response.json()) as { pid: number }) : null;
-          } catch {
-            return null;
-          }
-        });
-        daemonPid = health.pid;
-
-        const sessionId = await waitUntil("registered Hunk session", () => {
-          const listed = runSessionCli(["list", "--json"], port, configHome);
-          if (listed.exitCode !== 0) {
-            return null;
-          }
-
-          const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
-          return parsed.sessions[0]?.sessionId ?? null;
-        });
+        const sessionId = await waitForSession(port, configHome);
 
         // Mark "needle" on the deep line and focus it in one call.
         const highlight = runSessionCli(
@@ -303,13 +350,6 @@ describe("PTY session attention marks", () => {
         expect(commented).toContain("line130");
       } finally {
         session.close();
-        if (daemonPid) {
-          try {
-            process.kill(daemonPid, "SIGTERM");
-          } catch {
-            // Ignore daemons that already exited during cleanup.
-          }
-        }
       }
     },
   );
