@@ -6,6 +6,7 @@ import type {
 import { MouseButton } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { claimJobControlInterrupt } from "../core/process/jobControl";
 import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
@@ -321,6 +322,18 @@ export function App({
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
   const lineByRowsRef = useRef<LineByRowsLookup | null>(null);
+  // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
+  // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
+  useEffect(
+    () =>
+      claimJobControlInterrupt(renderer, () => {
+        const selection = selectionActionsRef.current;
+        if (!selection?.copy()) return false;
+        selection.clear();
+        return true;
+      }),
+    [renderer],
+  );
   const [layoutToggleRequestId, setLayoutToggleRequestId] = useState(0);
   const [scrollEdgeRequest, setScrollEdgeRequest] = useState<{
     id: number;
@@ -666,6 +679,8 @@ export function App({
     endPaneResize,
     filesPaneVisible,
     onCurrentLinePaintChange,
+    paneAvailabilityAnswers,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     reportPaneRenderFailure,
@@ -698,6 +713,7 @@ export function App({
     bodyHeight,
     bodyWidth,
     enabled: bootstrap.input.options.animations !== false,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     resizing: resizingPaneKey !== null,
@@ -1728,6 +1744,8 @@ export function App({
       >
         <ExtensionPaneHost
           accepted={acceptedPanes.has(pane.registered)}
+          availabilityAnswers={paneAvailabilityAnswers}
+          availabilityRound={paneAvailabilityRound}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}
