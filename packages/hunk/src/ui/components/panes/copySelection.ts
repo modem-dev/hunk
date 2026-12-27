@@ -909,7 +909,6 @@ export interface SelectionInvalidationFacts {
   layout: Exclude<LayoutMode, "auto">;
   wrapLines: boolean;
   width: number;
-  viewportHeight: number;
   codeHorizontalOffset: number;
   showLineNumbers: boolean;
   showHunkHeaders: boolean;

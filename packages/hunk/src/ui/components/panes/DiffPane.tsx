@@ -1380,9 +1380,6 @@ export function DiffPane({
         layout,
         wrapLines,
         width: diffContentWidth,
-        // The pane's planned height is stable from first paint; OpenTUI publishes its smaller
-        // content viewport asynchronously, which is measurement settling rather than a resize.
-        viewportHeight: height ?? scrollViewport.height,
         codeHorizontalOffset,
         showLineNumbers,
         showHunkHeaders,
@@ -1392,9 +1389,7 @@ export function DiffPane({
     [
       codeHorizontalOffset,
       diffContentWidth,
-      height,
       layout,
-      scrollViewport.height,
       sectionGeometry,
       selectionContentIdentities,
       showHunkHeaders,

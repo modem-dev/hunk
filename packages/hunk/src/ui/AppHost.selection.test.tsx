@@ -239,7 +239,7 @@ describe("DiffPane copy selection", () => {
     }
   });
 
-  test("a height-only resize clears the committed selection", async () => {
+  test("a height-only resize keeps the committed selection", async () => {
     const { setup, copied } = await renderSelectionApp(createSelectionBootstrap());
 
     try {
@@ -256,11 +256,10 @@ describe("DiffPane copy selection", () => {
 
       await act(async () => setup.resize(110, 24));
       await flush(setup);
-      await act(async () => setup.mockInput.pressKey("y"));
-      await flush(setup);
+      await copyCommittedSelection(setup);
 
-      expect(copied).toEqual([]);
-      expect(setup.captureCharFrame()).not.toContain("c Comment");
+      expect(copied).toHaveLength(1);
+      expect(setup.captureCharFrame()).toContain("c Comment");
     } finally {
       await act(async () => setup.renderer.destroy());
     }
