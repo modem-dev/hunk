@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { SESSION_BROKER_REGISTRATION_VERSION } from "@hunk/session-broker-core";
@@ -1947,6 +1947,8 @@ describe("App interactions", () => {
         await flush(setup);
       };
 
+      let timer: ReturnType<typeof spyOn<typeof globalThis, "setTimeout">> | undefined;
+      let heldRetry: (() => void) | undefined;
       try {
         await flush(setup);
 
@@ -1964,7 +1966,28 @@ describe("App interactions", () => {
         // A second, separate note on the same line.
         await typeText("c");
         await typeText("DRAFT");
-        await waitForFrame(setup, (frame) => frame.includes("DRAFT"));
+        expect(await waitForFrame(setup, (frame) => frame.includes("DRAFT"))).toContain("DRAFT");
+
+        if (words === 600) {
+          // Hold the final retry so it cannot run until after the wheel moves the viewport.
+          const setTimer = globalThis.setTimeout;
+          timer = spyOn(globalThis, "setTimeout").mockImplementation(
+            new Proxy(setTimer, {
+              apply(target, receiver, args) {
+                const [callback, delay] = args;
+                if (
+                  typeof callback === "function" &&
+                  callback.name === "revealDraft" &&
+                  delay === 48
+                ) {
+                  heldRetry = () => callback();
+                  return setTimer(() => {}, delay);
+                }
+                return Reflect.apply(target, receiver, args);
+              },
+            }),
+          );
+        }
 
         await act(async () => {
           await dispatchCommand({
@@ -1985,7 +2008,26 @@ describe("App interactions", () => {
         const frame = await waitForFrame(setup, (current) => current.includes("DRAFTAFTER"));
         expect(frame).toContain("DRAFTAFTER");
         expect(frame).toContain("Esc cancel");
+        if (words === 600) {
+          expect(heldRetry).toBeDefined();
+          for (let i = 0; i < 40 && !setup.captureCharFrame().includes("FIRST1367"); i++) {
+            await act(async () => {
+              await setup.mockMouse.scroll(100, 8, "up");
+            });
+            await flush(setup);
+          }
+          expect(setup.captureCharFrame()).toContain("FIRST1367");
+          expect(setup.captureCharFrame()).not.toContain("DRAFTAFTER");
+          await act(async () => {
+            heldRetry?.();
+          });
+          await flush(setup);
+          const afterRetry = await waitForFrame(setup, (frame) => frame.includes("DRAFTAFTER"), 4);
+          expect(afterRetry).toContain("FIRST1367");
+          expect(afterRetry).not.toContain("DRAFTAFTER");
+        }
       } finally {
+        timer?.mockRestore();
         await act(async () => {
           setup.renderer.destroy();
         });

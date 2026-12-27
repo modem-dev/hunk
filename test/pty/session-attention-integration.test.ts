@@ -313,4 +313,155 @@ describe("PTY session attention marks", () => {
       }
     },
   );
+
+  test("a same-line live reply leaves a separate draft editable", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createMultiHunkFilePair();
+    const port = await reserveLoopbackPort();
+    const reviewArgs = [
+      "diff",
+      "--files",
+      fixture.before,
+      fixture.after,
+      "--mode",
+      "unified",
+      "--agent-notes",
+    ];
+    const env = {
+      XDG_CONFIG_HOME: configHome,
+      HUNK_RUNTIME_DIR: undefined,
+      XDG_RUNTIME_DIR: configHome,
+      HUNK_MCP_DISABLE: "0",
+      HUNK_MCP_PORT: String(port),
+    };
+    // Own the daemon process rather than trusting a PID returned by a loopback listener.
+    const daemon = Bun.spawn([process.execPath, "packages/hunk/src/main.tsx", "daemon", "serve"], {
+      cwd: repoRoot,
+      env: { ...process.env, ...env },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    let mounted: Awaited<ReturnType<typeof harness.launchHunk>> | undefined;
+    try {
+      await waitUntil("session daemon health", async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/health`).catch(() => null);
+        return response?.ok ? true : null;
+      });
+      const session = await harness.launchHunk({
+        args: reviewArgs,
+        cwd: fixture.dir,
+        cols: 140,
+        rows: 16,
+        env,
+      });
+      mounted = session;
+      const sessionId = await waitUntil("registered Hunk session", () => {
+        const listed = runSessionCli(["list", "--json"], port, configHome);
+        if (listed.exitCode !== 0) return null;
+        const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
+        return parsed.sessions[0]?.sessionId ?? null;
+      });
+
+      for (let reload = 0; reload < 3; reload++) {
+        const result = runSessionCli(["reload", sessionId, "--", ...reviewArgs], port, configHome);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+      }
+      await session.waitForText(/line3 = 3/);
+      await session.writeRaw("jjj");
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("First thread");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => text.includes("First thread") && !text.includes("Draft note"),
+      );
+      const parentId = await waitUntil("saved user note", () => {
+        const listed = runSessionCli(
+          ["comment", "list", sessionId, "--type", "user", "--json"],
+          port,
+          configHome,
+        );
+        if (listed.exitCode !== 0) return null;
+        const parsed = JSON.parse(listed.stdout) as {
+          comments: Array<{ noteId: string; body: string }>;
+        };
+        return parsed.comments.find((note) => note.body === "First thread")?.noteId ?? null;
+      });
+
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("before after");
+      await session.waitForText(/before after/);
+      for (let i = 0; i < "after".length; i++) await session.press("left");
+
+      const reply = runSessionCli(
+        [
+          "comment",
+          "add",
+          sessionId,
+          "--reply-to",
+          parentId,
+          "--summary",
+          "replytoken ".repeat(2800).trim(),
+          "--json",
+        ],
+        port,
+        configHome,
+      );
+      expect(reply.stderr).toBe("");
+      expect(reply.exitCode).toBe(0);
+      await session.waitForText(/replytoken/);
+      await session.waitForText(/before after/);
+
+      await session.type("reply ");
+      const continued = await session.waitForText(/before reply after/);
+      expect(continued).toContain("Draft note");
+      session.resize({ cols: 172, rows: 16 });
+      await harness.waitForSnapshot(
+        session,
+        (text) =>
+          text.includes("before reply after") &&
+          text.split("\n").some((line) => line.trimEnd().length > 150),
+      );
+      await session.type("resize ");
+      await session.waitForText(/before reply resize after/);
+      const saved = await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => text.includes("before reply resize after") && !text.includes("Draft note"),
+      );
+      expect(saved).toContain("Your note");
+
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("deliberately off screen");
+      await session.waitForText(/deliberately off screen/);
+      await session.scrollUp(500, 90, 8);
+      await session.waitForText(/First thread/);
+      const nextReply = runSessionCli(
+        [
+          "comment",
+          "add",
+          sessionId,
+          "--reply-to",
+          parentId,
+          "--summary",
+          "Later live reply",
+          "--json",
+        ],
+        port,
+        configHome,
+      );
+      expect(nextReply.exitCode).toBe(0);
+      // Beyond the reveal retries: a visible draft follows the update, but a draft the reviewer
+      // deliberately scrolled away from must not pull the viewport back down.
+      await Bun.sleep(200);
+      const stillAtTop = await session.text({ immediate: true });
+      expect(stillAtTop).toContain("First thread");
+      expect(stillAtTop).not.toContain("deliberately off screen");
+    } finally {
+      mounted?.close();
+      daemon.kill();
+      await daemon.exited;
+    }
+  });
 });

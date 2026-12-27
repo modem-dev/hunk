@@ -2448,15 +2448,33 @@ export function DiffPane({
         });
 
         if (nextTop !== scrollTop) {
+          const scrollBox = scrollRef.current;
+          const viewportWidth = scrollBox?.viewport.width;
+          let lastRevealTop = scrollTop;
+          let revealSuperseded = false;
           const revealDraft = () => {
-            scrollRef.current?.scrollTo(nextTop);
+            if (
+              revealSuperseded ||
+              !scrollBox ||
+              scrollRef.current !== scrollBox ||
+              scrollBox.scrollTop !== lastRevealTop ||
+              scrollBox.viewport.width !== viewportWidth ||
+              scrollBox.viewport.height !== viewportHeight
+            ) {
+              revealSuperseded = true;
+              return;
+            }
+            if (lastRevealTop !== nextTop) {
+              scrollBox.scrollTo(nextTop);
+              lastRevealTop = scrollBox.scrollTop;
+            }
           };
 
           suppressViewportSelectionSync();
           setDraftSettling(true);
           revealDraft();
-          // The scroll box clamps to its old extent until the taller content is laid out. These
-          // retries outlive this effect, which re-runs before that layout lands.
+          // Retry only while layout is still clamping our requested position. A user scroll,
+          // resize, or newer reveal supersedes these retries rather than snapping back.
           draftRevealTimeoutsRef.current.forEach((timeout) => clearTimeout(timeout));
           draftRevealTimeoutsRef.current = [
             ...[0, 16, 48].map((delay) => setTimeout(revealDraft, delay)),
