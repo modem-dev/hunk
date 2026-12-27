@@ -23,17 +23,14 @@ const NEEDLE_START = 13;
 const NEEDLE_END = 19;
 
 const tempDirs: string[] = [];
-let daemonPid: number | null = null;
+let daemon: ReturnType<typeof Bun.spawn> | undefined;
 
-afterEach(() => {
-  if (daemonPid) {
-    try {
-      process.kill(daemonPid, "SIGTERM");
-    } catch {
-      // Ignore daemons that already exited during cleanup.
-    }
+afterEach(async () => {
+  if (daemon) {
+    daemon.kill();
+    await daemon.exited;
+    daemon = undefined;
   }
-  daemonPid = null;
   harness.cleanup();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -133,18 +130,8 @@ async function waitUntil<T>(
   }
 }
 
-/** Wait for the daemon and the review it serves before issuing session commands. */
+/** Wait for the review to register before issuing session commands. */
 async function waitForSession(port: number, configHome: string) {
-  const health = await waitUntil("session daemon health", async () => {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`);
-      return response.ok ? ((await response.json()) as { pid: number }) : null;
-    } catch {
-      return null;
-    }
-  });
-  daemonPid = health.pid;
-
   return waitUntil("registered Hunk session", () => {
     const listed = runSessionCli(["list", "--json"], port, configHome);
     if (listed.exitCode !== 0) {
@@ -157,22 +144,29 @@ async function waitForSession(port: number, configHome: string) {
 }
 
 /** Start a broker-backed review without holding a temporary directory open on Windows. */
-async function launchSessionReview(args: string[], cols: number) {
+async function launchSessionReview(args: string[], cols: number, rows = 24, cwd = repoRoot) {
   const configHome = harness.createIsolatedConfigHome();
   const port = await reserveLoopbackPort();
-  const session = await harness.launchHunk({
-    args,
+  const env = {
+    XDG_CONFIG_HOME: configHome,
+    HUNK_RUNTIME_DIR: undefined,
+    XDG_RUNTIME_DIR: configHome,
+    HUNK_MCP_DISABLE: "0",
+    HUNK_MCP_PORT: String(port),
+  };
+  // Own the daemon process rather than trusting a PID returned by a loopback listener.
+  daemon = Bun.spawn([process.execPath, "packages/hunk/src/main.tsx", "daemon", "serve"], {
     cwd: repoRoot,
-    cols,
-    rows: 24,
-    env: {
-      XDG_CONFIG_HOME: configHome,
-      HUNK_RUNTIME_DIR: undefined,
-      XDG_RUNTIME_DIR: configHome,
-      HUNK_MCP_DISABLE: "0",
-      HUNK_MCP_PORT: String(port),
-    },
+    env: { ...process.env, ...env },
+    stdout: "ignore",
+    stderr: "ignore",
   });
+
+  await waitUntil("session daemon health", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/health`).catch(() => null);
+    return response?.ok ? true : null;
+  });
+  const session = await harness.launchHunk({ args, cwd, cols, rows, env });
   return { session, port, configHome };
 }
 
@@ -355,9 +349,7 @@ describe("PTY session attention marks", () => {
   );
 
   test("a same-line live reply leaves a separate draft editable", async () => {
-    const configHome = harness.createIsolatedConfigHome();
     const fixture = harness.createMultiHunkFilePair();
-    const port = await reserveLoopbackPort();
     const reviewArgs = [
       "diff",
       "--files",
@@ -367,40 +359,14 @@ describe("PTY session attention marks", () => {
       "unified",
       "--agent-notes",
     ];
-    const env = {
-      XDG_CONFIG_HOME: configHome,
-      HUNK_RUNTIME_DIR: undefined,
-      XDG_RUNTIME_DIR: configHome,
-      HUNK_MCP_DISABLE: "0",
-      HUNK_MCP_PORT: String(port),
-    };
-    // Own the daemon process rather than trusting a PID returned by a loopback listener.
-    const daemon = Bun.spawn([process.execPath, "packages/hunk/src/main.tsx", "daemon", "serve"], {
-      cwd: repoRoot,
-      env: { ...process.env, ...env },
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    let mounted: Awaited<ReturnType<typeof harness.launchHunk>> | undefined;
+    const { session, port, configHome } = await launchSessionReview(
+      reviewArgs,
+      140,
+      16,
+      fixture.dir,
+    );
     try {
-      await waitUntil("session daemon health", async () => {
-        const response = await fetch(`http://127.0.0.1:${port}/health`).catch(() => null);
-        return response?.ok ? true : null;
-      });
-      const session = await harness.launchHunk({
-        args: reviewArgs,
-        cwd: fixture.dir,
-        cols: 140,
-        rows: 16,
-        env,
-      });
-      mounted = session;
-      const sessionId = await waitUntil("registered Hunk session", () => {
-        const listed = runSessionCli(["list", "--json"], port, configHome);
-        if (listed.exitCode !== 0) return null;
-        const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
-        return parsed.sessions[0]?.sessionId ?? null;
-      });
+      const sessionId = await waitForSession(port, configHome);
 
       for (let reload = 0; reload < 3; reload++) {
         const result = runSessionCli(["reload", sessionId, "--", ...reviewArgs], port, configHome);
@@ -499,9 +465,7 @@ describe("PTY session attention marks", () => {
       expect(stillAtTop).toContain("First thread");
       expect(stillAtTop).not.toContain("deliberately off screen");
     } finally {
-      mounted?.close();
-      daemon.kill();
-      await daemon.exited;
+      session.close();
     }
   });
 });
