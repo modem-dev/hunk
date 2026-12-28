@@ -66,6 +66,8 @@
 
 - [#1499](https://github.com/modem-dev/hunk/pull/1499) [`86587b2`](https://github.com/modem-dev/hunk/commit/86587b2ae2a0951639fecf7a28d9a1fa1eddfb0a) - Show the function name in a hunk header once instead of twice.
 
+- [#1562](https://github.com/modem-dev/hunk/pull/1562) [`33fa3ae`](https://github.com/modem-dev/hunk/commit/33fa3ae1ec0bf9edf2f755e2f607aa41d3480271) - Stop loading `.env` and `bunfig.toml` files from the directory Hunk is started in.
+
 - [#1442](https://github.com/modem-dev/hunk/pull/1442) [`d24401f`](https://github.com/modem-dev/hunk/commit/d24401ff5e6c140535c22113b061c146824384b8) - Open the theme selector, agent skill, and feedback dialogs immediately instead of a third of a second after the key.
 
 - [#1441](https://github.com/modem-dev/hunk/pull/1441) [`e913f99`](https://github.com/modem-dev/hunk/commit/e913f99c05b5124cdc592ae0e94aaa150115c969) - Switch layouts, wrap lines, toggle line numbers, preview themes, and resize large reviews much faster, using a fraction of the memory.

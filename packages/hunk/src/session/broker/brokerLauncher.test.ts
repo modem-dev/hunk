@@ -384,11 +384,13 @@ describe("session daemon launcher", () => {
       const deleted = mkdtempSync(join(tmpdir(), "hunk-launch-cwd-"));
       rmSync(deleted, { recursive: true, force: true });
 
-      // `/bin/true` ignores the `daemon serve` arguments and exits 0 once it has started.
+      // macOS places `true` in /usr/bin. Resolve it before testing the missing working directory.
+      const executable = Bun.which("true");
+      if (!executable) throw new Error("This test requires the true utility");
       const child = launchSessionBrokerDaemon({
         cwd: deleted,
         argv: ["bun"],
-        execPath: "/bin/true",
+        execPath: executable,
       });
       const outcome = await new Promise<string>((resolve) => {
         child.once("error", (error) => resolve(`error ${(error as NodeJS.ErrnoException).code}`));
