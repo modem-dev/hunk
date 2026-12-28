@@ -34,6 +34,7 @@ import {
 } from "./prepare-daemon-upgrade-fixtures";
 import {
   resolveHunkBinWrapperPath,
+  resolveHunkPackagePath,
   resolveHunkProtocolPath,
   resolveHunkSkillPath,
 } from "./repo-layout";
@@ -473,6 +474,10 @@ async function stageSyntheticPackage(
   mkdirSync(path.join(metaDir, "dist", "npm"), { recursive: true });
   copyFileSync(resolveHunkBinWrapperPath(repoRoot), path.join(metaDir, "bin", "hunk.cjs"));
   chmodSync(path.join(metaDir, "bin", "hunk.cjs"), 0o755);
+  copyFileSync(
+    resolveHunkPackagePath(repoRoot, "bin", "bunfig.toml"),
+    path.join(metaDir, "bin", "bunfig.toml"),
+  );
   copyFixtureSkills(repoRoot, metaDir);
   writeFileSync(
     path.join(metaDir, "dist", "npm", "main.js"),
@@ -519,6 +524,10 @@ async function stageDaemonUpgradePackage(
   mkdirSync(path.join(metaDir, "dist", "npm"), { recursive: true });
   copyFileSync(resolveHunkBinWrapperPath(repoRoot), path.join(metaDir, "bin", "hunk.cjs"));
   chmodSync(path.join(metaDir, "bin", "hunk.cjs"), 0o755);
+  copyFileSync(
+    resolveHunkPackagePath(repoRoot, "bin", "bunfig.toml"),
+    path.join(metaDir, "bin", "bunfig.toml"),
+  );
   copyFixtureSkills(repoRoot, metaDir);
   writeFileSync(
     path.join(metaDir, "dist", "npm", "main.js"),

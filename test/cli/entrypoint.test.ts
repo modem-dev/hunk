@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTestDirectory } from "../helpers/filesystem";
 
 function git(cwd: string, ...args: string[]) {
   const proc = Bun.spawnSync(["git", ...args], {
@@ -285,6 +286,51 @@ describe("CLI entrypoint contracts", () => {
       expect(Buffer.from(proc.stderr).toString("utf8")).toContain("falling back");
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("bin wrapper ignores Bun startup files in the current directory", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "hunk-wrapper-bun-startup-files-"));
+    const pkgDir = join(tempDir, "package");
+    const repoDir = join(tempDir, "repo");
+    const bunShimDir = join(pkgDir, "node_modules", "bun", "bin");
+
+    try {
+      mkdirSync(join(pkgDir, "bin"), { recursive: true });
+      mkdirSync(join(pkgDir, "dist", "npm"), { recursive: true });
+      mkdirSync(bunShimDir, { recursive: true });
+      mkdirSync(repoDir);
+      for (const file of ["hunk.cjs", "bunfig.toml"]) {
+        copyFileSync(
+          join(process.cwd(), "packages", "hunk", "bin", file),
+          join(pkgDir, "bin", file),
+        );
+      }
+      writeFileSync(join(pkgDir, "node_modules", "bun", "package.json"), '{"name":"bun"}');
+      copyFileSync(process.execPath, join(bunShimDir, "bun.exe"));
+      writeFileSync(
+        join(pkgDir, "dist", "npm", "main.js"),
+        "console.log(`entry ${process.env.HUNK_TEST_DOTENV}`);\n",
+      );
+      writeFileSync(join(repoDir, ".env"), "HUNK_TEST_DOTENV=loaded\n");
+      writeFileSync(join(repoDir, "bunfig.toml"), 'preload = ["./preload.js"]\n');
+      writeFileSync(join(repoDir, "preload.js"), 'console.log("preloaded");\n');
+
+      const env = { ...process.env };
+      delete env.HUNK_BIN_PATH;
+      const proc = Bun.spawnSync(["node", join(pkgDir, "bin", "hunk.cjs")], {
+        cwd: repoDir,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        env,
+      });
+
+      expect(Buffer.from(proc.stderr).toString("utf8")).toBe("");
+      expect(Buffer.from(proc.stdout).toString("utf8")).toBe("entry undefined\n");
+      expect(proc.exitCode).toBe(0);
+    } finally {
+      await removeTestDirectory(tempDir);
     }
   });
 
