@@ -84,6 +84,7 @@ assertNoMandatoryBunDependency(stagedManifest);
 const metaPack = runPackDryRun(metaDir);
 assertPaths(metaPack, [
   "bin/hunk.cjs",
+  "bin/bunfig.toml",
   "dist/npm/main.js",
   "dist/npm/extension/index.d.ts",
   "dist/npm/extension/index.js",

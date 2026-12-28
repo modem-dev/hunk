@@ -108,6 +108,7 @@ export function compileCommand({
     "build",
     "--compile",
     "--no-compile-autoload-bunfig",
+    "--no-compile-autoload-dotenv",
     ...productionDefineArgs(),
     ...(target ? [`--target=${target}`] : []),
     ...(runtimeExecutable ? [`--compile-executable-path=${runtimeExecutable}`] : []),

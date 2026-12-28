@@ -343,13 +343,29 @@ async function waitForDaemonHealthWithCheck({
   return isCommitAuthorized() ? "timeout" : "stale";
 }
 
-/** Resolve how the current process should launch a sibling `daemon serve` process. */
+/**
+ * Resolve how the current process should launch a sibling `daemon serve` process.
+ *
+ * Bun running a script loads `.env` and `bunfig.toml` from the repository it starts in, so the
+ * daemon turns the first off and keeps the config file `hunk.cjs` chose for this process.
+ * Compiled binaries turn both off when they are built.
+ */
 export function resolveDaemonLaunchCommand(
   argv = process.argv,
   execPath = process.execPath,
+  execArgv = process.execArgv,
 ): DaemonLaunchCommand {
   const current = resolveCurrentHunkCommand(argv, execPath);
-  return { command: current.command, args: [...current.args, "daemon", "serve"] };
+  const runsScriptWithBun =
+    current.args.length > 0 && /(?:^|[\\/])bun(?:\.exe)?$/i.test(current.command);
+  const bunFlags = runsScriptWithBun
+    ? ["--no-env-file", ...execArgv.filter((arg) => arg.startsWith("--config="))]
+    : [];
+
+  return {
+    command: current.command,
+    args: [...bunFlags, ...current.args, "daemon", "serve"],
+  };
 }
 
 /** Resolve the runtime paths used to coordinate one broker daemon per loopback host/port. */
