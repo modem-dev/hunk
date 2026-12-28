@@ -1928,7 +1928,10 @@ export function DiffPane({
 
   // Mount the overscan once the frame showing this viewport has been drawn. During a burst it is
   // mounted already, and settles around the place where scrolling pauses.
-  const awaitsOverscan = !overscanSettled && (!scrollContinues || isFirstPaint);
+  // The provisional height fills the screen before Yoga reports the viewport. Expanding
+  // that estimate mounts offscreen rows only to plan them again at the measured height.
+  const awaitsOverscan =
+    scrollViewport.height > 0 && !overscanSettled && (!scrollContinues || isFirstPaint);
   useLayoutEffect(() => {
     plannedScrollTopRef.current = renderScrollTop;
     if (!awaitsOverscan) return;

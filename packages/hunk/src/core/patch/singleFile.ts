@@ -1,4 +1,5 @@
-import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
+import { parsePatchFiles } from "#pierre/parsePatchFiles";
+import type { FileDiffMetadata } from "@pierre/diffs";
 
 /**
  * Parse a patch that covers exactly one file and label it with the real path.
