@@ -130,8 +130,6 @@ export interface BuildAppCommandsOptions {
   replyToActiveNote?: () => void;
   /** Step shared semantic selection through one scope. */
   moveSelection: (scope: ReviewSelectionScope, delta: number) => void;
-  /** Step note selection through the active surface's measured card order. */
-  moveNoteCursor: (delta: number) => void;
   openAgentSkill: () => void;
   /** Open the feedback form; absent when config turns feedback off. */
   openFeedback?: () => void;
@@ -245,10 +243,10 @@ function builtinCommandHandlers(
       run: () => options.deleteActiveNote?.(),
     },
     "hunk.review.previousNote": {
-      run: (_key, count, entry) => options.moveNoteCursor((entry.verticalDirection ?? -1) * count),
+      run: (_key, count, entry) => runSelectionMove(options, entry, count),
     },
     "hunk.review.nextNote": {
-      run: (_key, count, entry) => options.moveNoteCursor((entry.verticalDirection ?? 1) * count),
+      run: (_key, count, entry) => runSelectionMove(options, entry, count),
     },
     "hunk.review.pageDown": { run: (_key, count) => options.scrollDiff(count, "viewport") },
     "hunk.review.pageUp": { run: (_key, count) => options.scrollDiff(-count, "viewport") },
@@ -391,7 +389,6 @@ const NOOP_COMMAND_OPTIONS: BuildAppCommandsOptions = (() => {
     applyFilePresentationToAllMatching: noop,
     focusFilter: noop,
     moveSelection: noop,
-    moveNoteCursor: noop,
     openAgentSkill: noop,
     openThemeSelector: noop,
     requestQuit: noop,

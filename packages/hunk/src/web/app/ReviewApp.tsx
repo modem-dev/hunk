@@ -42,7 +42,6 @@ import {
 } from "react";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
 import { selectActiveRevealNoteId } from "../../core/review/selectors";
-import { activateFirstNoteOfSelection } from "../notes/noteActivation";
 import { reviewFileMatchesFilter } from "../../core/review/selectors";
 import { REVIEW_FILTER_NO_MATCH_MESSAGE } from "../../core/review/emptyState";
 import { lowerAppCommandToReviewIntent } from "../../core/run/commandCatalog";
@@ -788,15 +787,10 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       // apart from file navigation on its own.
       if (
         intent.type === "selection/move" &&
-        (intent.scope === "hunk" || intent.scope === "annotated-hunk") &&
+        (intent.scope === "hunk" || intent.scope === "annotated-hunk" || intent.scope === "note") &&
         outcome?.type === "selection/changed"
       ) {
         viewedRef.current.openForHunk(outcome.fileKey);
-      }
-      // Annotated navigation lands on a hunk's first stored note, so `E`, `R`, and `D` have a
-      // note to act on without a click.
-      if (intent.type === "selection/move" && intent.scope === "annotated-hunk") {
-        activateFirstNoteOfSelection(session.review);
       }
     };
     const stream = () => streamController.current;
@@ -810,20 +804,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       "hunk.review.nextAnnotatedHunk": semantic,
       "hunk.review.previousAnnotatedFile": semantic,
       "hunk.review.nextAnnotatedFile": semantic,
-      // Note navigation walks the shared note order through the planner's `note` scope; the
-      // catalog declares only its direction.
-      "hunk.review.previousNote": ({ entry, count }) =>
-        session.review.apply({
-          type: "selection/move",
-          scope: "note",
-          delta: (entry.verticalDirection ?? -1) * count,
-        }),
-      "hunk.review.nextNote": ({ entry, count }) =>
-        session.review.apply({
-          type: "selection/move",
-          scope: "note",
-          delta: (entry.verticalDirection ?? 1) * count,
-        }),
+      "hunk.review.previousNote": semantic,
+      "hunk.review.nextNote": semantic,
       "hunk.review.jumpToTop": () => stream()?.scrollToEdge("top"),
       "hunk.review.jumpToBottom": () => stream()?.scrollToEdge("bottom"),
       "hunk.review.pageDown": () => stream()?.scroll(1, "page"),

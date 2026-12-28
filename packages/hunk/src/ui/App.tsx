@@ -1544,7 +1544,6 @@ export function App({
           if (activeReplyableNoteId) startUserNoteReply(activeReplyableNoteId);
         },
         moveSelection: review.moveSelection,
-        moveNoteCursor: review.moveNoteCursor,
         openAgentSkill,
         openFeedback: feedbackEnabled ? feedback.open : undefined,
         openInBrowser,

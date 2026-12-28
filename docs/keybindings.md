@@ -27,9 +27,7 @@ Rules worth knowing:
   `/` to the filter while `n` / `N` still step search matches.
 - **`false` (or `[]`) unbinds a command**, leaving its keys doing nothing.
 - **Unbound commands are one line away.** The file filter ships without a key
-  (Tab and the File menu reach it), as do `hunk.review.nextNote` /
-  `previousNote` (`}` / `{` step through annotated hunks); one `[keybindings]`
-  line gives any of them a chord.
+  (Tab and the File menu reach it); one `[keybindings]` line gives it a chord.
 - Two entries claiming one chord is a conflict: the first in the file wins and
   the session reports the other. Unknown command ids and unusable chords are
   reported the same way, and the rest of the table still applies.
@@ -141,14 +139,14 @@ Review and shared commands:
 | `hunk.review.nextAnnotatedHunk`                | Next annotated hunk                            | `}`                          |
 | `hunk.review.nextFile`                         | Next file                                      | `.`                          |
 | `hunk.review.nextHunk`                         | Next hunk                                      | `]`                          |
-| `hunk.review.nextNote`                         | Next review note                               | _(none)_                     |
+| `hunk.review.nextNote`                         | Next review note                               | `>`                          |
 | `hunk.review.pageDown`                         | Scroll down one page                           | `pagedown`, `space`, `f`     |
 | `hunk.review.pageUp`                           | Scroll up one page                             | `pageup`, `b`, `shift+space` |
 | `hunk.review.previousAnnotatedFile`            | Previous annotated file                        | _(none)_                     |
 | `hunk.review.previousAnnotatedHunk`            | Previous annotated hunk                        | `{`                          |
 | `hunk.review.previousFile`                     | Previous file                                  | `,`                          |
 | `hunk.review.previousHunk`                     | Previous hunk                                  | `[`                          |
-| `hunk.review.previousNote`                     | Previous review note                           | _(none)_                     |
+| `hunk.review.previousNote`                     | Previous review note                           | `<`                          |
 | `hunk.review.replyToActiveNote`                | Reply to active review note                    | `R`                          |
 | `hunk.review.saveNote`                         | Save a draft review note                       | `ctrl+s`                     |
 | `hunk.review.scrollCodeLeft`                   | Scroll code left (shifted scrolls fast)        | `left`, `shift+left`         |

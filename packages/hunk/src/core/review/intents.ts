@@ -454,6 +454,7 @@ function planSelectionMove(
           fileKey: item.fileKey,
           hunkIndex: item.hunkIndex,
           noteId: item.entry.note.id,
+          reply: item.visibleDepth > 0,
         })),
       activeNoteId: selectActiveStoredReviewNote(state)?.note.id,
     },

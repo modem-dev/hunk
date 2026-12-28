@@ -96,6 +96,7 @@ import {
   EMPTY_REVIEW_VERTICAL_STOPS,
   findLineCursorAboveNoteStop,
   findNextReviewNoteStop,
+  reviewNoteStops,
   findNextReviewVerticalStop,
   findReviewNoteStop,
   retainReviewNoteStops,
@@ -220,8 +221,6 @@ export interface TerminalReview {
   moveLineCursor: (delta: number) => void;
   /** Select a visible semantic note without moving the viewport. */
   activateNote: (noteId: string) => void;
-  /** Step only between semantic note cards in their rendered order. */
-  moveNoteCursor: (delta: number) => void;
   /** Step the selection through one navigable scope; the scope owns wrap and reveal. */
   moveSelection: (
     scope: ReviewSelectionScope,
@@ -560,6 +559,7 @@ export function useTerminalReview({
         fileKey: item.fileKey,
         hunkIndex: item.hunkIndex,
         noteId: item.entry.note.id,
+        reply: item.visibleDepth > 0,
       }));
     return {
       files: projectedNavigationFiles,
@@ -885,19 +885,6 @@ export function useTerminalReview({
     [currentReviewVerticalStop, focusReviewNoteStop, revealLineCursor],
   );
 
-  /** Move only through note cards, using the active presentation's visual order. */
-  const moveNoteCursor = useCallback(
-    (delta: number) => {
-      const next = findNextReviewNoteStop(
-        reviewVerticalStopsRef.current,
-        currentReviewVerticalStop(),
-        delta,
-      );
-      if (next) focusReviewNoteStop(next);
-    },
-    [currentReviewVerticalStop, focusReviewNoteStop],
-  );
-
   // `revealLine` is handed to surfaces that hold it across commits — a memoized
   // extension pane keeps its mount-time `actions`, and an async command handler
   // may navigate long after its dispatch render. Reading these through the
@@ -926,10 +913,22 @@ export function useTerminalReview({
       if (options?.projection === "canonical") {
         return host.moveSelection(scope, delta);
       }
-      const stateSnapshot = store.getSnapshot();
+      const selection = selectNormalizedSelection(store.getSnapshot());
+      const stops = reviewVerticalStopsRef.current;
+      const rank = new Map(reviewNoteStops(stops).map((note, index) => [note.noteId, index]));
+      const notes = projectedNavigation.notes.toSorted(
+        (left, right) => (rank.get(left.noteId) ?? -1) - (rank.get(right.noteId) ?? -1),
+      );
+      const stop = currentReviewVerticalStop();
+      // From a source line, start at the previous note in the hunk.
+      const from =
+        stop?.kind === "line" ? findNextReviewNoteStop(stops, stop, -Math.sign(delta)) : stop;
+      const inSelectedHunk =
+        from?.hunkIndex === selection.hunkIndex &&
+        keyByFileId.get(from.fileId) === selection.fileKey;
       const target = planReviewSelectionMove(
-        projectedNavigation,
-        selectNormalizedSelection(stateSnapshot),
+        { ...projectedNavigation, notes, activeNoteId: inSelectedHunk ? from.noteId : undefined },
+        selection,
         { scope, delta },
       );
       if (!target) return;
@@ -955,7 +954,16 @@ export function useTerminalReview({
         hunkIndex: target.hunkIndex,
       };
     },
-    [applyLineCursor, fileByKey, host, projectedNavigation, runIntent, store],
+    [
+      applyLineCursor,
+      currentReviewVerticalStop,
+      fileByKey,
+      host,
+      keyByFileId,
+      projectedNavigation,
+      runIntent,
+      store,
+    ],
   );
 
   /**
@@ -1325,7 +1333,6 @@ export function useTerminalReview({
     cancelDraftNote,
     clearLiveComments,
     moveLineCursor,
-    moveNoteCursor,
     moveSelection,
     navigateToLocation,
     removeLiveComment,

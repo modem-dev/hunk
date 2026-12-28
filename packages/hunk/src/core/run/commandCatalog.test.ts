@@ -75,19 +75,6 @@ describe("app command catalog", () => {
     ]);
   });
 
-  test("keeps presentation-relative note navigation client-local", () => {
-    const state = createTestReviewState();
-
-    expect(entry("hunk.review.previousNote").locus).toBe("client-local");
-    expect(entry("hunk.review.nextNote").locus).toBe("client-local");
-    expect(
-      lowerAppCommandToReviewIntent(entry("hunk.review.previousNote"), { count: 1, state }),
-    ).toBeUndefined();
-    expect(
-      lowerAppCommandToReviewIntent(entry("hunk.review.nextNote"), { count: 1, state }),
-    ).toBeUndefined();
-  });
-
   test("lowers semantic navigation commands to the move their scope and direction declare", () => {
     const state = createTestReviewState();
 

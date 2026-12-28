@@ -99,7 +99,11 @@ export interface ReviewSelectionMoveTarget {
 /** One stored-note stop in the flattened review stream. */
 export interface ReviewNoteCursor extends ReviewHunkCursor {
   noteId: string;
+  reply?: boolean;
 }
+
+/** A visible note, or a hunk whose notes are hidden. */
+type ReviewNoteStop = ReviewHunkCursor & Partial<ReviewNoteCursor>;
 
 export interface ReviewNavigationModel {
   /** Navigable files in review order — the visible stream, not the whole document. */
@@ -334,7 +338,7 @@ function planFileMove(
 /** Plan a clamped move through exact stored notes in their rendered order. */
 export function planReviewNoteMove(
   files: readonly ReviewNavigationFile[],
-  cursors: readonly ReviewNoteCursor[],
+  cursors: readonly ReviewNoteStop[],
   selection: ReviewSemanticSelection,
   activeNoteId: string | undefined,
   delta: number,
@@ -343,9 +347,9 @@ export function planReviewNoteMove(
     return null;
   }
 
-  const activeIndex = activeNoteId
-    ? cursors.findIndex((cursor) => cursor.noteId === activeNoteId)
-    : -1;
+  const activeIndex = cursors.findIndex((cursor) =>
+    cursor.noteId ? cursor.noteId === activeNoteId : cursorMatches(cursor, selection),
+  );
   let nextIndex: number;
   if (activeIndex >= 0) {
     nextIndex = clamp(activeIndex + delta, 0, cursors.length - 1);
@@ -401,21 +405,49 @@ export function planReviewNoteMove(
     : null;
 }
 
-/** Plan a move through only the hunks carrying notes. */
+/** Plan a move through visible notes and hunks whose notes are hidden. */
 function planAnnotatedHunkMove(
   model: ReviewNavigationModel,
   selection: ReviewSemanticSelection,
   delta: number,
 ): ReviewSelectionMoveTarget | null {
-  const target = stepCursors(
-    reviewAnnotatedCursors(model.files, model.annotations),
+  const cursors = reviewAnnotatedCursors(model.files, model.annotations).flatMap(
+    (hunk): ReviewNoteStop[] => {
+      const notes = model.notes?.filter((note) => cursorMatches(note, hunk)) ?? [];
+      return notes.length > 0 ? notes : [hunk];
+    },
+  );
+  const target = planReviewNoteMove(model.files, cursors, selection, model.activeNoteId, delta);
+  if (target) return target;
+
+  // Past either end, reveal the last stop again.
+  const end = cursors.at(delta > 0 ? -1 : 0);
+  return end
+    ? {
+        fileKey: end.fileKey,
+        hunkIndex: end.hunkIndex,
+        activeNoteId: end.noteId,
+        reveal: { anchor: "hunk", scrollToNote: true },
+      }
+    : null;
+}
+
+/** Plan a move through root notes, skipping replies. */
+function planConversationMove(
+  model: ReviewNavigationModel,
+  selection: ReviewSemanticSelection,
+  delta: number,
+): ReviewSelectionMoveTarget | null {
+  const notes = model.notes ?? [];
+  const activeIndex = notes.findIndex((note) => note.noteId === model.activeNoteId);
+  const active = notes.slice(0, activeIndex + 1).findLast((note) => !note.reply);
+  return planReviewNoteMove(
     model.files,
-    reviewStreamCursors(model.files),
+    notes.filter((note) => !note.reply),
     selection,
+    active?.noteId,
     delta,
   );
-  // The note is what the reviewer asked to see; the hunk around it comes along with it.
-  return target ? { ...target, reveal: { anchor: "hunk", scrollToNote: true } } : null;
 }
 
 /** Plan a cycle through only the files carrying notes. */
@@ -466,13 +498,7 @@ export function planReviewSelectionMove(
     case "file":
       return planFileMove(model, selection, move.delta);
     case "note":
-      return planReviewNoteMove(
-        model.files,
-        model.notes ?? [],
-        selection,
-        model.activeNoteId,
-        move.delta,
-      );
+      return planConversationMove(model, selection, move.delta);
     case "annotated-hunk":
       return planAnnotatedHunkMove(model, selection, move.delta);
     case "annotated-file":

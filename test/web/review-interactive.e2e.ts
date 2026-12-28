@@ -180,15 +180,14 @@ test("draws a thread as one card, replies from its row, and rings the active not
   const ringed = await ring(thread);
   expect(ringed).not.toBe(await ring(second));
 
-  // Note navigation moves the mark to the next note in the shared order: the reply, then the
-  // second thread.
+  // `}` moves the mark to the reply, and note navigation from there to the second thread.
   const runCommand = async (title: string) => {
     await page.keyboard.press("Control+k");
     await page.keyboard.type(title);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("command-palette")).toHaveCount(0);
   };
-  await runCommand("Next review note");
+  await page.keyboard.press("}");
   await expect(noteCard(page, "Thread reply.")).toHaveAttribute("data-active", "");
   await expect(root).not.toHaveAttribute("data-active");
   await expect(thread).toHaveAttribute("data-active", "");
@@ -202,7 +201,7 @@ test("draws a thread as one card, replies from its row, and rings the active not
   await expect(second).not.toHaveAttribute("data-active");
   await expect(thread).toHaveAttribute("data-probe", "");
 
-  // `}` tours annotated hunks and lands on the hunk's first note, so only that thread is ringed.
+  // `}` steps to the reply, so only its thread is ringed.
   await page.keyboard.press("}");
   await expect(page.locator(".note-thread[data-active]")).toHaveCount(1);
 });
@@ -233,10 +232,8 @@ test("selects, edits, replies to, and deletes a note with the keyboard alone", a
   // Reply acts on the same note.
   await page.keyboard.press("Shift+R");
   await writeAndSave(page, "Keyboard reply.");
-  // Stepping to the reply is the palette's "Next review note"; then `D` acts on it.
-  await page.keyboard.press("Control+k");
-  await page.keyboard.type("Next review note");
-  await page.keyboard.press("Enter");
+  // Stepping to the reply is `}`; then `D` acts on it.
+  await page.keyboard.press("}");
   await expect(noteCard(page, "Keyboard reply.")).toHaveAttribute("data-active", "");
 
   // Delete, like the terminal's `D`, removes at once: no dialog, no undo.

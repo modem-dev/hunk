@@ -16,7 +16,8 @@ Press `?` at any time for Hunk's in-app shortcut reference. Menus and primary re
 | `d` / `u`, `Ctrl+D` / `Ctrl+U` | Half page down / up                                   |
 | `[` / `]`                      | Previous / next hunk                                  |
 | `,` / `.`                      | Previous / next file                                  |
-| `{` / `}`                      | Previous / next annotated hunk                        |
+| `{` / `}`                      | Previous / next note or reply                         |
+| `<` / `>`                      | Previous / next conversation, skipping replies        |
 | `/`                            | Search diff content                                   |
 | `n` / `N`                      | Next / previous search match                          |
 | `Home` / `End`, `g` / `G`      | Start / end of review                                 |

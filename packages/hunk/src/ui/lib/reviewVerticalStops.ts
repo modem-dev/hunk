@@ -142,7 +142,7 @@ function stopIndexInFile(stops: ReviewVerticalStops, stop: ReviewVerticalStop) {
 }
 
 /** Return every selectable note stop in rendered order. */
-function reviewNoteStops(stops: ReviewVerticalStops): ReviewNoteStop[] {
+export function reviewNoteStops(stops: ReviewVerticalStops): ReviewNoteStop[] {
   return stops.noteFileIds.flatMap((fileId) =>
     stops.all.inFile(fileId).filter((stop): stop is ReviewNoteStop => stop.kind === "note"),
   );
