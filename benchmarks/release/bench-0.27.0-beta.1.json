@@ -13,6 +13,26 @@
     {
       "name": "interaction-latency/hunk_nav_press_median_ms",
       "reason": "Maintainer accepted median hunk navigation in the 30–36 ms range for the startup and large-review gains. This snapshot measures 33.48 ms versus 24.03 ms in the stored 0.26.0 baseline and 33.91 ms for 0.26.0 on the same VM. This acceptance does not cover tail latency."
+    },
+    {
+      "name": "interaction-latency/hunk_nav_press_p95_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. The five-sample result (59.87 ms vs 32.04 ms stored) also exceeded the same-VM control (47.87 ms). Across 21 alternating runs per version, median p95 was 60.24 ms vs 57.51 ms for 0.26.0, a 2.73 ms difference below the gate thresholds."
+    },
+    {
+      "name": "startup-first-frame/startup_first_color_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. First color took 375.3 ms vs 308.9 ms stored, but was 8.7% faster than 0.26.0 rerun on the same VM (411.1 ms)."
+    },
+    {
+      "name": "startup-first-frame/startup_post_paint_key_max_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. The maximum was 49.22 ms vs 38.96 ms stored. Against 0.26.0 on the same VM (45.37 ms), the 3.85 ms difference was below both thresholds."
+    },
+    {
+      "name": "wrapped-cjk/wrapped_cjk_518_mount_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Mount took 103.9 ms vs 80.93 ms stored, but was 14.9% faster than 0.26.0 on the same VM (122.0 ms)."
+    },
+    {
+      "name": "wrapped-cjk/wrapped_cjk_long_line_mount_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Mount took 29.80 ms vs 20.92 ms stored. Against 0.26.0 on the same VM (26.60 ms), the 3.20 ms difference was below both thresholds."
     }
   ],
   "results": [
