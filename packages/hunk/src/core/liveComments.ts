@@ -1,4 +1,5 @@
 import type { AgentAnnotation } from "../extension-api/types";
+import { findFileByPath } from "./changeset/diffPaths";
 import type { DiffFile } from "./changeset/model";
 import { reviewLineAnchor } from "./review/anchors";
 import { reviewNoteSource } from "./review/annotations";
@@ -75,7 +76,7 @@ export interface ResolvedCommentTarget {
 
 /** Find the diff file matching one current or previous path. */
 export function findDiffFileByPath(files: DiffFile[], filePath: string) {
-  return files.find((file) => file.path === filePath || file.previousPath === filePath);
+  return findFileByPath(files, filePath);
 }
 
 /** Find the first hunk covering one requested side/line location. */

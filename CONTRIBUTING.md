@@ -143,4 +143,14 @@ Use `patch` for fixes, `minor` for features, and `major` for breaking changes. K
 
 Before requesting review, read the final diff once more. Make sure it solves one clear problem, does not duplicate an existing path, removes anything it supersedes, includes relevant evidence, and reports validation honestly.
 
+## Security review before merge
+
+Maintainers: review the exact PR head separately from checking that the fix works. Do this before approving a fork workflow, enabling auto-merge, or merging. A green build or an author's checklist is not a security review.
+
+1. Compare the full diff against the base, including deleted checks, tests, fixtures, generated files, executable bits, and symlinks. Account for each change in terms of the reported problem. Check dependency and lockfile changes, install hooks, CI permissions, and packaging inputs before running code. Use an isolated environment without credentials or host mounts for untrusted installs and tests.
+2. Trace changed inputs (patches, repository paths and config, extension data, browser and IPC messages) to their effects. Check what can be read, written, executed, published, or hidden from reviewers. Verify that existing trust, path, and authorization checks still apply. For a changed boundary, require evidence that disallowed operations still fail.
+3. For directory listings, inspect the external manifest, install scripts, dependencies, and executable source at a specific commit. Check local storage, network use, and changes to review visibility. Link and install that same revision; a listing is not an endorsement of future updates.
+
+Record the head SHA, boundaries checked, evidence, and any remaining concerns in the PR review. Hold the merge for unexplained effects. If the head changes, review the new diff and update the decision. Report suspected vulnerabilities privately rather than posting sensitive details on the PR.
+
 Thanks for taking the time to make the change easy to understand and review.

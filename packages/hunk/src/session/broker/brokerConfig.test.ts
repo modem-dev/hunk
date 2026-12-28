@@ -9,11 +9,13 @@ import {
 import {
   DEFAULT_SESSION_BROKER_HOST,
   DEFAULT_SESSION_BROKER_PORT,
+  REVIEW_FRAME_ORIGINS_ENV,
   SESSION_BROKER_HOST_ENV,
   SESSION_BROKER_PORT_ENV,
   UNSAFE_ALLOW_REMOTE_SESSION_BROKER_ENV,
   allowsUnsafeRemoteSessionBroker,
   isLoopbackHost,
+  resolveReviewFrameOrigins,
   resolveSessionBrokerConfig,
 } from "./brokerConfig";
 
@@ -92,6 +94,31 @@ describe("Hunk session daemon config", () => {
     );
     expect(allowsUnsafeRemoteSessionBroker({ [UNSAFE_ALLOW_REMOTE_SESSION_BROKER_ENV]: "1" })).toBe(
       true,
+    );
+  });
+
+  test("allows no frame origins by default and reads exact loopback ones", () => {
+    expect(resolveReviewFrameOrigins({})).toEqual([]);
+    expect(
+      resolveReviewFrameOrigins({
+        [REVIEW_FRAME_ORIGINS_ENV]:
+          "http://127.0.0.1:8797, http://localhost:8797,http://127.0.0.1:8797",
+      }),
+    ).toEqual(["http://127.0.0.1:8797", "http://localhost:8797"]);
+  });
+
+  test.each([
+    "*",
+    "http://127.0.0.1:*",
+    "http://127.0.0.1:8797/",
+    "https://evil.example",
+    "http://127.0.0.1:8797; script-src *",
+    "http://[::1]:8797",
+    "http://user@127.0.0.1:8797",
+    "null",
+  ])("refuses the frame origin %p", (origin) => {
+    expect(() => resolveReviewFrameOrigins({ [REVIEW_FRAME_ORIGINS_ENV]: origin })).toThrow(
+      REVIEW_FRAME_ORIGINS_ENV,
     );
   });
 });

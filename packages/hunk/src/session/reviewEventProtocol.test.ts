@@ -64,6 +64,12 @@ describe("review event names and ids", () => {
       type: "publication",
       address: ADDRESS,
     });
+
+    const maximumAddress = { ...ADDRESS, stateRevision: Number.MAX_SAFE_INTEGER };
+    expect(parseReviewEventId(reviewEventId("publication", maximumAddress))).toEqual({
+      type: "publication",
+      address: maximumAddress,
+    });
   });
 
   // A client echoes `Last-Event-ID` back at the server, so the parser is the boundary an
@@ -74,6 +80,9 @@ describe("review event names and ids", () => {
     expect(parseReviewEventId("generation:test:3@1")).toBeUndefined();
     expect(
       parseReviewEventId(`revent:publication:generation:test:3@${"9".repeat(40)}`),
+    ).toBeUndefined();
+    expect(
+      parseReviewEventId("revent:publication:generation:test:3@9007199254740992"),
     ).toBeUndefined();
     expect(parseReviewEventId(42)).toBeUndefined();
   });
@@ -247,6 +256,62 @@ describe("review event envelope parsing", () => {
 
   test("accepts a well-formed begin envelope", () => {
     expect(parseReviewEventBegin(begin)).toEqual(begin);
+  });
+
+  test("accepts a well-formed single frame", () => {
+    const single = {
+      eventId: begin.eventId,
+      generation: begin.generation,
+      stateRevision: begin.stateRevision,
+      payload: { hello: "world" },
+    };
+
+    expect(parseReviewEventWhole(single)).toEqual(single);
+  });
+
+  test("refuses a frame whose id names another generation or revision", () => {
+    const otherGeneration = "generation:test:4";
+    const single = {
+      eventId: begin.eventId,
+      generation: begin.generation,
+      stateRevision: begin.stateRevision,
+      payload: {},
+    };
+
+    expect(parseReviewEventWhole({ ...single, generation: otherGeneration })).toBeUndefined();
+    expect(parseReviewEventWhole({ ...single, stateRevision: 9 })).toBeUndefined();
+    expect(parseReviewEventBegin({ ...begin, generation: otherGeneration })).toBeUndefined();
+    expect(parseReviewEventBegin({ ...begin, stateRevision: 9 })).toBeUndefined();
+
+    const chunk: ReviewEventChunk = {
+      eventId: begin.eventId,
+      generation: otherGeneration,
+      offset: 0,
+      byteLength: 10,
+      encoding: "base64",
+      data: "",
+      contentDigest: begin.contentDigest,
+      contentSize: 10,
+      eof: true,
+    };
+    expect(parseReviewEventChunk(chunk)).toBeUndefined();
+    expect(parseReviewEventChunk({ ...chunk, generation: begin.generation })).toEqual({
+      ...chunk,
+      generation: begin.generation,
+    });
+
+    const end: ReviewEventEnd = {
+      eventId: begin.eventId,
+      generation: otherGeneration,
+      contentSize: 10,
+      contentDigest: begin.contentDigest,
+      chunkCount: 1,
+    };
+    expect(parseReviewEventEnd(end)).toBeUndefined();
+    expect(parseReviewEventEnd({ ...end, generation: begin.generation })).toEqual({
+      ...end,
+      generation: begin.generation,
+    });
   });
 
   test("refuses an extra field, an unknown encoding, and a non-canonical digest", () => {

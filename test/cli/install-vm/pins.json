@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "controllerImage": "ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517",
-  "verdaccioVersion": "6.10.1",
+  "verdaccioVersion": "6.11.5",
   "firecracker": {
     "version": "1.16.1",
     "url": "https://github.com/firecracker-microvm/firecracker/releases/download/v1.16.1/firecracker-v1.16.1-x86_64.tgz",

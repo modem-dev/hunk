@@ -11,7 +11,12 @@ export interface ReviewHunkHeaderSource extends ReviewHunkSpan {
   hunkContext?: string | null;
 }
 
-/** Format a unified-diff hunk header exactly as Hunk should display it. */
+/**
+ * Format a unified-diff hunk header exactly as Hunk should display it.
+ *
+ * A parsed `hunkSpecs` is the whole header line, context included; a hunk a transform synthesized
+ * may declare only the ranges there, so the context is appended when the line does not end in it.
+ */
 export function formatHunkHeader(hunk: ReviewHunkHeaderSource) {
   const specs =
     hunk.hunkSpecs ??
@@ -19,5 +24,11 @@ export function formatHunkHeader(hunk: ReviewHunkHeaderSource) {
     // `*Count` parsed from `-X,count` / `+X,count` — not `*Lines`, which is
     // only the changed `+`/`-` lines and would undercount a context-bearing hunk.
     `@@ -${hunk.deletionStart},${hunk.deletionCount} +${hunk.additionStart},${hunk.additionCount} @@`;
-  return hunk.hunkContext ? `${specs} ${hunk.hunkContext}` : specs;
+  const context = hunk.hunkContext?.trimEnd();
+  if (!context) {
+    return specs;
+  }
+
+  const line = specs.trimEnd();
+  return line.endsWith(` ${context}`) ? line : `${line} ${context}`;
 }

@@ -5,6 +5,7 @@ import {
   type SessionBrokerAdminStatusV1,
 } from "@hunk/session-broker";
 import {
+  resolveReviewFrameOrigins,
   resolveSessionBrokerConfig,
   type ResolvedSessionBrokerConfig,
 } from "../broker/brokerConfig";
@@ -253,6 +254,10 @@ export async function runDaemonRestartCommand(
   io: DaemonCommandIo,
   deps: DaemonCommandDependencies = createDaemonCommandDependencies(),
 ) {
+  // The replacement would ignore a malformed setting where nobody sees it, so refuse it while the
+  // running daemon is still up.
+  resolveReviewFrameOrigins();
+
   const before = await readDaemonStatusReport(deps);
   const summary = formatDaemonStatusReport(before);
   const log = (line: string) => {

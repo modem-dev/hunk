@@ -67,6 +67,20 @@ describe("agent context", () => {
     );
   });
 
+  test("prefers notes for the current path when the previous path has its own", () => {
+    const context = {
+      version: 1,
+      files: [
+        { path: "src/a-source.ts", summary: "Source notes", annotations: [] },
+        { path: "src/copy.ts", summary: "Copy notes", annotations: [] },
+      ],
+    };
+
+    expect(findSidecarFileContext(context, "src/copy.ts", "src/a-source.ts")?.summary).toBe(
+      "Copy notes",
+    );
+  });
+
   test("rejects malformed file and range entries in the sidecar", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-agent-invalid-"));
     tempDirs.push(dir);

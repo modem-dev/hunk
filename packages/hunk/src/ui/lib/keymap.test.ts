@@ -98,6 +98,28 @@ describe("resolveCommandKeys", () => {
     expect(keys.get("hunk.review.jumpToBottom")).toEqual(["end"]);
   });
 
+  test("return and enter are one key when claiming a chord", () => {
+    const defaults = [
+      { id: "hunk.history.openSelection", defaultKeys: ["enter"] },
+      { id: "hunk.app.quit", defaultKeys: ["q"] },
+    ];
+    const claimed = resolveCommandKeys({
+      defaults,
+      userBindings: { "hunk.app.quit": "return" },
+    });
+
+    expect(claimed.keys.get("hunk.app.quit")).toEqual(["return"]);
+    expect(claimed.keys.get("hunk.history.openSelection")).toEqual([]);
+
+    const contested = resolveCommandKeys({
+      defaults,
+      userBindings: { "hunk.app.quit": "return", "hunk.history.openSelection": "enter" },
+    });
+
+    expect(contested.keys.get("hunk.history.openSelection")).toEqual([]);
+    expect(contested.issues[0]?.message).toContain('already bound to "hunk.app.quit"');
+  });
+
   test("two user entries claiming one chord warn, and the first wins", () => {
     const { keys, issues } = resolve({
       "hunk.app.quit": "ctrl+x",
@@ -115,6 +137,16 @@ describe("resolveCommandKeys", () => {
     const { keys, issues } = resolve({ "hunk.app.quit": ["ctlr+q", "ctrl+q"] });
 
     expect(keys.get("hunk.app.quit")).toEqual(["ctrl+q"]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message).toContain("not a usable key chord");
+  });
+
+  test("a malformed chord with an empty + segment does not claim another command's shortcut", () => {
+    const { keys, issues } = resolve({ "hunk.app.quit": ["s+", "ctrl+q"] });
+
+    expect(keys.get("hunk.app.quit")).toEqual(["ctrl+q"]);
+    // "s+" must not be normalized into "s" and steal it from its default owner.
+    expect(keys.get("hunk.view.toggleFilesPane")).toEqual(["s"]);
     expect(issues).toHaveLength(1);
     expect(issues[0]?.message).toContain("not a usable key chord");
   });
@@ -164,6 +196,38 @@ describe("resolveCommandKeys", () => {
     expect(issues).toEqual([]);
     expect(keys.get("hunk.review.nextHunk")).toEqual(["ctrl+n"]);
     expect(keys.has("hunk.history.nextCommit")).toBe(false);
+  });
+
+  // Intent: a terminal surface recognizes a browser-page command without acting on it, so the
+  // entry neither binds a key there nor takes one away from a command that surface runs.
+  test("an inactive command's chord stays with the active command that holds it by default", () => {
+    const { keys, issues } = resolveCommandKeys({
+      defaults: [{ id: "hunk.view.toggleLineWrap", defaultKeys: ["w"] }],
+      inactiveCommandNames: new Set(["hunk.web.toggleViewed"]),
+      userBindings: { "hunk.web.toggleViewed": "w" },
+    });
+
+    expect(issues).toEqual([]);
+    expect(keys.get("hunk.view.toggleLineWrap")).toEqual(["w"]);
+    expect(keys.has("hunk.web.toggleViewed")).toBe(false);
+  });
+
+  test("reports an entry for a command whose shortcut is fixed, and applies the rest", () => {
+    const { keys, issues } = resolveCommandKeys({
+      defaults: [{ id: "hunk.review.nextHunk", defaultKeys: ["]"] }],
+      fixedCommandNames: new Set(["hunk.web.commandPalette"]),
+      userBindings: { "hunk.web.commandPalette": "]", "hunk.review.nextHunk": "n" },
+    });
+
+    expect(issues).toEqual([
+      {
+        commandId: "hunk.web.commandPalette",
+        message:
+          'Keybinding for "hunk.web.commandPalette" ignored • its shortcut is fixed and cannot be remapped',
+      },
+    ]);
+    expect(keys.get("hunk.review.nextHunk")).toEqual(["n"]);
+    expect(keys.has("hunk.web.commandPalette")).toBe(false);
   });
 
   test("duplicate ids in the command table keep the first entry's keys", () => {

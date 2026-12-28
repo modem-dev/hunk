@@ -8,6 +8,8 @@ import type {
 import type { ThemeController } from "../theme/controller";
 import { availableThemes, resolveTheme, withTransparentSurfaces, type AppTheme } from "../themes";
 
+const NO_ADJACENT_THEMES: readonly AppTheme[] = [];
+
 interface ThemeSelectorControllerState {
   open: boolean;
   previewThemeId: string | null;
@@ -115,6 +117,15 @@ export function useThemeSelectorController({
         section: themeSelectorSection(theme),
       })),
     [baseTheme.id, themeOptions],
+  );
+
+  // The next arrow press previews one of these, so the review prepares their colors.
+  const adjacentThemes = useMemo(
+    () =>
+      state.open && themeOptions.length > 1
+        ? [1, -1].map((delta) => themeOptions.at((selectedIndex + delta) % themeOptions.length)!)
+        : NO_ADJACENT_THEMES,
+    [selectedIndex, state.open, themeOptions],
   );
 
   // Catalog replacement can remove a selected or previewed custom theme. Clear
@@ -260,6 +271,7 @@ export function useThemeSelectorController({
 
   return {
     activeTheme,
+    adjacentThemes,
     baseTheme,
     themeId: committedThemeId,
     themeSelectorItems: items,

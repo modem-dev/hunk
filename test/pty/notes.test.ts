@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createPtyHarness,
@@ -10,6 +10,7 @@ import {
   revealAddNoteAffordance,
   revealAddNoteNear,
   revealAddNoteOnRow,
+  sendMouseMove,
   sleep,
 } from "./harness";
 
@@ -23,6 +24,101 @@ afterEach(() => {
 });
 
 describe("PTY notes", () => {
+  test("a working-tree refresh keeps the draft text and accepts more input", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 35,
+    });
+    try {
+      await session.waitForText(/new content/);
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Keep my draft");
+      await session.waitForText(/Keep my draft/);
+      writeFileSync(join(fixture.dir, "note.txt"), "new content\nwatched addition\n");
+      await session.type(" after reload");
+      await session.waitForText(/Keep my draft after reload/);
+      const saved = await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/);
+      expect(saved).toContain("Keep my draft after reload");
+      await session.waitForText(/watched addition/);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a watch reload already in flight waits for a newly opened draft", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const gate = harness.createIsolatedConfigHome();
+    const arm = join(gate, "arm");
+    const started = join(gate, "started");
+    const release = join(gate, "release");
+    writeFileSync(
+      join(gate, "git"),
+      `#!/bin/sh
+case " $* " in
+*" diff --no-ext-diff "*)
+if [ "\${GIT_OPTIONAL_LOCKS:-}" != 0 ] && [ -f "$HUNK_TEST_WATCH_GATE/arm" ]; then
+  mv "$HUNK_TEST_WATCH_GATE/arm" "$HUNK_TEST_WATCH_GATE/started"
+  for i in $(seq 1 300); do
+    [ -f "$HUNK_TEST_WATCH_GATE/release" ] && break
+    sleep 0.02
+  done
+fi
+;;
+esac
+exec "$HUNK_TEST_REAL_GIT" "$@"
+`,
+      { mode: 0o755 },
+    );
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch", "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 30,
+      env: {
+        PATH: `${gate}:${process.env.PATH}`,
+        HUNK_TEST_REAL_GIT: Bun.which("git") ?? "git",
+        HUNK_TEST_WATCH_GATE: gate,
+      },
+    });
+    try {
+      await session.waitForText(/new content/);
+      writeFileSync(arm, "");
+      writeFileSync(join(fixture.dir, "note.txt"), "new content\nwatched addition\n");
+      const deadline = Date.now() + 5_000;
+      while (!existsSync(started) && Date.now() < deadline) await sleep(20);
+      expect(existsSync(started)).toBe(true);
+
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Keep my draft");
+      await session.waitForText(/Keep my draft/);
+      writeFileSync(release, "");
+      session.resize({ cols: 120, rows: 28 });
+      await sleep(500);
+      const paused = await session.text({ immediate: true });
+      expect(paused).toContain("Draft note");
+      expect(paused).not.toContain("watched addition");
+
+      await session.writeRaw(" before refresh\x13");
+      const refreshed = await harness.waitForSnapshot(
+        session,
+        (text) =>
+          text.includes("Keep my draft before refresh") && text.includes("watched addition"),
+        5_000,
+      );
+      expect(refreshed).toContain("● Your note");
+    } finally {
+      writeFileSync(release, "");
+      session.close();
+    }
+  });
+
   test("agent notes can be revealed and hidden in the live diff UI", async () => {
     const fixture = harness.createAgentFilePair();
     const session = await harness.launchHunk({
@@ -139,9 +235,8 @@ describe("PTY notes", () => {
     });
 
     try {
-      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
-
-      await session.waitIdle({ timeout: 500 });
+      await session.waitForText(/export const line01 = 1;/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
       await pressKeyRepeat(session, "down", 8);
 
       const beforePushedDraft = await session.text({ immediate: true });
@@ -150,11 +245,12 @@ describe("PTY notes", () => {
       const firstActiveRow = lineIndexOf(beforePushedDraft, firstActiveLine);
       const followingRowBefore = lineIndexOf(beforePushedDraft, followingLine);
 
-      await harness.pressAndWaitForText(session, "c", /Draft note - before\.ts -> after\.ts L9/, {
-        timeout: 5_000,
-      });
-      await sleep(100);
-      const pushedDraft = await session.text({ immediate: true });
+      const pushedDraft = await harness.pressAndWaitForSnapshot(
+        session,
+        "c",
+        (text) =>
+          text.includes("Draft note - before.ts -> after.ts L9") && text.includes("Esc cancel"),
+      );
 
       expect(firstActiveRow).toBeGreaterThan(0);
       expect(lineIndexOf(pushedDraft, firstActiveLine)).toBe(firstActiveRow);
@@ -176,9 +272,11 @@ describe("PTY notes", () => {
       const bottomActiveRow = lineIndexOf(beforeBottomDraft, bottomActiveLine);
       expect(bottomActiveRow).toBeGreaterThan(0);
 
-      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
-      await sleep(100);
-      const bottomDraft = await session.text({ immediate: true });
+      const bottomDraft = await harness.pressAndWaitForSnapshot(
+        session,
+        "c",
+        (text) => text.includes("Draft note") && text.includes("Esc cancel"),
+      );
 
       const revealedActiveRow = lineIndexOf(bottomDraft, bottomActiveLine);
       expect(revealedActiveRow).toBeGreaterThan(0);
@@ -207,10 +305,14 @@ describe("PTY notes", () => {
       });
 
       try {
-        await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
-        await session.waitIdle({ timeout: 500 });
+        await session.waitForText(/added line 1\b/, { timeout: 15_000 });
+        await harness.ensureKeyboardIsLive(session);
         await pressKeyRepeat(session, "j", 63);
-        const beforeDraft = await session.text({ immediate: true });
+        const beforeDraft = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("added line 64"),
+          5_000,
+        );
         const targetRow = lineIndexOf(beforeDraft, "added line 64");
         expect(targetRow).toBeGreaterThan(0);
 
@@ -248,19 +350,20 @@ describe("PTY notes", () => {
     });
 
     try {
-      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
-      // Paging is a render, not a keypress: snapshotting before it settles reads
-      // the pre-scroll frame. The same page-down assertion in cursor-line.test.ts
-      // brackets the key with the same waits.
-      await session.waitIdle({ timeout: 300 });
-      await session.press("space");
-      await session.waitIdle({ timeout: 400 });
-      const paged = await session.text({ immediate: true });
+      await session.waitForText(/export const line01 = 1;/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+      const paged = await harness.pressAndWaitForSnapshot(
+        session,
+        "space",
+        (text) => !text.includes("export const line01 = 1;"),
+      );
       expect(paged).not.toContain("export const line01 = 1;");
 
-      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
-      await sleep(100);
-      const draft = await session.text({ immediate: true });
+      const draft = await harness.pressAndWaitForSnapshot(
+        session,
+        "c",
+        (text) => text.includes("Draft note") && text.includes("Esc cancel"),
+      );
 
       expect(draft).toContain("Draft note - before.ts -> after.ts R1");
       expect(draft).toContain("Esc cancel");
@@ -499,6 +602,58 @@ describe("PTY notes", () => {
     }
   });
 
+  test("deleting a reply selects its parent and an immediate step skips the deleted root", async () => {
+    const fixture = harness.createMultiHunkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
+      cols: 120,
+      rows: 24,
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await harness.ensureKeyboardIsLive(session);
+      await session.writeRaw("jjj");
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/, {
+        timeout: 5_000,
+      });
+      await session.type("Root review note.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes("● Your note"),
+        5_000,
+      );
+      await harness.pressAndWaitForText(session, ["shift", "r"], /Reply -/, {
+        timeout: 5_000,
+      });
+      await session.type("Reply to remove.");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => lineIndexOf(text, "Reply to remove.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+      await session.writeRaw("D");
+      await harness.waitForSnapshot(
+        session,
+        (text) =>
+          !text.includes("Reply to remove.") &&
+          lineIndexOf(text, "Root review note.") - lineIndexOf(text, "● Your note") === 2,
+        5_000,
+      );
+
+      // Both keys arrive before the pane can remeasure the vanished note card.
+      await session.writeRaw("Dj");
+      await harness.waitForSnapshot(session, (text) => !text.includes("Root review note."), 5_000);
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R4/, {
+        timeout: 5_000,
+      });
+    } finally {
+      session.close();
+    }
+  });
+
   test("next and previous note work when the current-line marker is off", async () => {
     // Note stepping ships unbound (`n` / `N` belong to content search); bind it
     // the documented way, which takes the chords back from search.
@@ -641,9 +796,10 @@ describe("PTY notes", () => {
         );
         const row = lineIndexOf(snapshot, body);
         const column = snapshot.split("\n")[row]!.indexOf(body) + 1;
-        await moveMouse(session, 0, 0);
-        await moveMouse(session, column, row - 2);
-        const hovered = await session.waitForText(/reply.*edit/, { timeout: 5_000 });
+        // Intermediate pointer positions need delivery, not an idle timer when nothing repaints.
+        sendMouseMove(session, 0, 0);
+        sendMouseMove(session, column, row - 2);
+        const hovered = await harness.waitForSnapshot(session, (text) => /reply.*edit/.test(text));
         if (assertHoverOnly) {
           expect(hovered).not.toContain("● Your note");
         }
@@ -673,9 +829,12 @@ describe("PTY notes", () => {
       expect(lineIndexOf(editing, "Root review note.")).toBe(rootRowBeforeEdit);
       await session.type("Updated. ");
       await session.waitForText(/Updated\. Root review note\./, { timeout: 5_000 });
-      await moveMouse(session, 0, 0);
-      await session.type("\x13");
-      const edited = await session.waitForText(/Updated\. Root review note\./, { timeout: 5_000 });
+      sendMouseMove(session, 0, 0);
+      const edited = await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Edit note") && text.includes("Updated. Root review note."),
+      );
       expect((edited.match(/Your note/g) ?? []).length).toBe(1);
       await session.press("j");
 
@@ -825,7 +984,11 @@ describe("PTY notes", () => {
         "这个包主要是为了在普通的chatmodel外面包一层,把工具调用的编号统一转换后再返回给调用方使用";
       await session.type(body);
 
-      const draft = await session.waitForText(/这个包主要是为了/, { timeout: 5_000 });
+      // Typing and composer reflow can paint in separate frames; observe both wrapped ends.
+      const draft = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes(body.slice(0, 10)) && text.includes(body.slice(-6)),
+      );
       expect(draft).toContain(body.slice(0, 10));
       expect(draft).toContain(body.slice(-6));
 

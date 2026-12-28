@@ -1,5 +1,11 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { MouseButton, type ScrollBoxRenderable } from "@opentui/core";
+import {
+  CliRenderEvents,
+  MouseButton,
+  type Renderable,
+  type ScrollBoxRenderable,
+  TextRenderable,
+} from "@opentui/core";
 import { MouseButtons } from "@opentui/core/testing";
 import { useKeyboard } from "@opentui/react";
 import { testRender } from "@opentui/react/test-utils";
@@ -19,6 +25,7 @@ import { hexColorDistance } from "../lib/color";
 import { RAPID_SCROLL_OVERSCAN_IDLE_MS } from "../lib/adaptiveScrollOverscan";
 import { resolveTheme } from "../themes";
 import { measureDiffSectionGeometry } from "../diff/diffSectionGeometry";
+import * as diffSectionRowPlan from "../diff/diffSectionRowPlan";
 import { buildFileSectionLayouts, buildInStreamFileHeaderHeights } from "../lib/fileSectionLayout";
 import { builtinCommandKeyDefaults, builtinCommandMatchProbes } from "../lib/appCommands";
 import { resolveCommandKeys } from "../lib/keymap";
@@ -37,7 +44,7 @@ const { DiffPane, storedReviewNoteActions } = await import("./panes/DiffPane");
 const { MenuBar } = await import("./chrome/MenuBar");
 const { MenuDropdown } = await import("./chrome/MenuDropdown");
 const { DiffFileHeaderRow } = await import("./panes/DiffFileHeaderRow");
-const { FileDirectoryRow } = await import("./panes/FileListItem");
+const { FileDirectoryRow, FileListItem } = await import("./panes/FileListItem");
 const { DiffSectionBody } = await import("../diff/DiffSectionBody");
 const { measurePlannedRenderedRowHeight, measureRenderedRowHeight } =
   await import("../diff/codeRowLayout");
@@ -87,6 +94,16 @@ function createWindowingFiles(count: number) {
       ),
     ),
   );
+}
+
+/** Build a file whose rename changed no lines, leaving a message in place of diff rows. */
+function createRenameOnlyDiffFile(id: string): DiffFile {
+  const file = createTestDiffFile(id, `${id}.ts`, lines("same"), lines("same"));
+  return {
+    ...file,
+    previousPath: `${id}-before.ts`,
+    metadata: { ...file.metadata, hunks: [], type: "rename-pure", prevName: `${id}-before.ts` },
+  };
 }
 
 function createHighlightPrefetchWindowFiles() {
@@ -355,6 +372,19 @@ function createEmptyDiffFile(type: "change" | "rename-pure" | "new" | "deleted")
   };
 }
 
+/** Count the renderables below one node that match, whether or not they are on screen. */
+function countTestRenderables(
+  node: Renderable,
+  matches: (renderable: Renderable) => boolean,
+): number {
+  return node
+    .getChildren()
+    .reduce(
+      (total, child) => total + (matches(child) ? 1 : 0) + countTestRenderables(child, matches),
+      0,
+    );
+}
+
 async function captureFrame(node: ReactNode, width = 120, height = 24) {
   const setup = await testRender(node, { width, height });
 
@@ -467,6 +497,37 @@ describe("UI components", () => {
     expect(plural.slice(0, 32)).toEndWith("12 files");
     expect(singular.slice(32).trim()).toBe("");
     expect(plural.slice(32).trim()).toBe("");
+  });
+
+  test("file rows keep a readable filename when the tree nests deeper than the sidebar is wide", async () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const frame = await captureFrame(
+      <FileListItem
+        entry={{
+          kind: "file",
+          id: "file:deep",
+          name: "deeply-nested-file.ts",
+          depth: 12,
+          changeType: "change",
+          isUntracked: false,
+          agentCommentsText: null,
+          additionsText: "+12",
+          deletionsText: "-3",
+        }}
+        onSelectFile={() => {}}
+        paddingLeft={0}
+        selected={false}
+        statsWidth={6}
+        textWidth={32}
+        theme={theme}
+      />,
+      36,
+      1,
+    );
+
+    const row = frame.split(/\r?\n/)[0]!;
+
+    expect(row).toContain("deeply-n");
   });
 
   test("the bundled sidebar view renders grouped file rows from the public props", async () => {
@@ -1521,6 +1582,144 @@ describe("UI components", () => {
     }
   });
 
+  for (const wrapLines of [false, true]) {
+    test(`DiffPane plans rows only near the viewport with ${wrapLines ? "wrapped" : "unwrapped"} lines`, async () => {
+      const files = createWindowingFiles(80);
+      const theme = resolveTheme("github-dark-default", null);
+      const props = createDiffPaneProps(files, theme, {
+        diffContentWidth: 88,
+        separatorWidth: 84,
+        width: 92,
+        wrapLines,
+      });
+      const buildRowPlan = spyOn(diffSectionRowPlan, "buildDiffSectionRowPlan");
+      const setup = await testRender(<DiffPane {...props} />, {
+        width: 96,
+        height: 12,
+      });
+
+      try {
+        await settleDiffPane(setup);
+        const plannedFileIds = new Set(buildRowPlan.mock.calls.map(([{ file }]) => file?.id));
+
+        expect(setup.captureCharFrame()).toContain("window-1.ts");
+        expect(plannedFileIds.size).toBeGreaterThan(0);
+        expect(plannedFileIds.size).toBeLessThan(25);
+      } finally {
+        buildRowPlan.mockRestore();
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+
+    test(`DiffPane keeps the exact stream height with ${wrapLines ? "wrapped" : "unwrapped"} offscreen files unmounted`, async () => {
+      // A rename-only file draws a message instead of rows, so it is measured on its own path.
+      const files = createWindowingFiles(80).flatMap((file, index) =>
+        index % 8 === 0 ? [createRenameOnlyDiffFile(`renamed-${index}`), file] : [file],
+      );
+      const theme = resolveTheme("github-dark-default", null);
+      const scrollRef = createRef<ScrollBoxRenderable>();
+      const props = createDiffPaneProps(files, theme, {
+        diffContentWidth: 28,
+        scrollRef,
+        separatorWidth: 24,
+        width: 32,
+        wrapLines,
+      });
+      const setup = await testRender(<DiffPane {...props} />, {
+        width: 36,
+        height: 12,
+      });
+
+      try {
+        await settleDiffPane(setup);
+        const initialHeight = scrollRef.current!.scrollHeight;
+
+        // Walk the whole stream so every spacer is swapped for the section it stood in for.
+        for (let top = 0; top < initialHeight; top += 60) {
+          await act(async () => {
+            scrollRef.current!.scrollTo(top);
+          });
+          await settleDiffPane(setup);
+          expect(scrollRef.current!.scrollHeight).toBe(initialHeight);
+        }
+
+        await act(async () => {
+          scrollRef.current!.scrollTo(initialHeight);
+        });
+        await settleDiffPane(setup);
+        expect(setup.captureCharFrame()).toContain("window-80.ts");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
+  for (const cursorLine of ["row", "off"] as const) {
+    test(`DiffPane keeps the visible file selected while a widening pane shortens the stream with cursor line ${cursorLine}`, async () => {
+      const longLine = "export const wrapped = 'text long enough to wrap in a narrow review pane';";
+      const longLines = Array.from({ length: 40 }, (_, index) => `${longLine} // ${index}`);
+      const files = [
+        createTestDiffFile("long", "long.ts", lines("before"), lines(...longLines)),
+        ...createWindowingFiles(1),
+      ];
+      const theme = resolveTheme("github-dark-default", null);
+      const scrollRef = createRef<ScrollBoxRenderable>();
+      const adoptedFileIds: string[] = [];
+      let setWidth: (width: number) => void = () => {};
+
+      /** Resize the pane the way a sliding sidebar does, one width per commit. */
+      function SlidingPane() {
+        const [width, updateWidth] = useState(40);
+        setWidth = updateWidth;
+        return (
+          <DiffPane
+            {...createDiffPaneProps(files, theme, {
+              diffContentWidth: width - 4,
+              cursorLine,
+              onViewportCenteredHunkChange: (fileId) => adoptedFileIds.push(fileId),
+              onViewportLineCursorChange: (cursor) => adoptedFileIds.push(cursor.fileId),
+              scrollRef,
+              separatorWidth: width - 8,
+              width,
+              wrapLines: true,
+            })}
+          />
+        );
+      }
+
+      const setup = await testRender(<SlidingPane />, { width: 180, height: 16 });
+
+      try {
+        await settleDiffPane(setup);
+        await act(async () => {
+          scrollRef.current!.scrollTo(scrollRef.current!.scrollHeight);
+        });
+        await settleDiffPane(setup);
+        const narrowHeight = scrollRef.current!.scrollHeight;
+        adoptedFileIds.length = 0;
+
+        // Commit the shorter stream together with a scroll position read from the longer one.
+        await act(async () => {
+          scrollRef.current!.scrollTo(scrollRef.current!.scrollTop - 1);
+          await Bun.sleep(40);
+          setWidth(150);
+        });
+        await settleDiffPane(setup);
+
+        expect(scrollRef.current!.scrollHeight).toBeLessThan(narrowHeight / 2);
+        expect(adoptedFileIds).not.toContain("window-1");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
   test("DiffPane scrolls a later selected file into view in the windowed path", async () => {
     const files = createWindowingFiles(6);
     const theme = resolveTheme("github-dark-default", null);
@@ -1624,8 +1823,9 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            if (lineCursor || cursors.length === 0) return;
-            const target = cursors[Math.floor(cursors.length / 2)];
+            if (lineCursor) return;
+            const measured = [...cursors];
+            const target = measured[Math.floor(measured.length / 2)];
             if (!target) return;
             targetReady = true;
             setLineCursor(target);
@@ -1709,8 +1909,9 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            const initialCursor = cursors.find((cursor) => cursor.hunkIndex === 0);
-            targetCursorRef.current = cursors.find((cursor) => cursor.hunkIndex === 1) ?? null;
+            const measured = [...cursors];
+            const initialCursor = measured.find((cursor) => cursor.hunkIndex === 0);
+            targetCursorRef.current = measured.find((cursor) => cursor.hunkIndex === 1) ?? null;
             if (!initialCursor || !targetCursorRef.current) return;
             cursorsReady = true;
             if (!lineCursor) setLineCursor(initialCursor);
@@ -1827,7 +2028,7 @@ describe("UI components", () => {
             width: 100,
           })}
           onLineCursorsChange={(cursors) => {
-            const deep = cursors.filter((cursor) => cursor.fileId === files[1]!.id).at(-1);
+            const deep = cursors.inFile(files[1]!.id).at(-1);
             if (!deep) return;
             deepCursorRef.current = deep;
             cursorReady = true;
@@ -2605,6 +2806,471 @@ describe("UI components", () => {
       await act(async () => {
         setup.renderer.destroy();
       });
+    }
+  });
+
+  test("DiffPane draws a jump or a new row style before it mounts the rows around the viewport", async () => {
+    const lineAt = (index: number, version: string) => `const v${index} = "${version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "old"))),
+      lines(...Array.from({ length: 600 }, (_, index) => lineAt(index, "new"))),
+    );
+    const viewportRows = 12;
+    let jumpTo!: (edge: "top" | "bottom") => void;
+    let hideLineNumbers!: () => void;
+
+    /** Let the test jump to either end the way the g and G keys do, and restyle the rows. */
+    function JumpingDiffPane() {
+      const [request, setRequest] = useState<{ id: number; edge: "top" | "bottom" } | undefined>();
+      const [showLineNumbers, setShowLineNumbers] = useState(true);
+      jumpTo = (edge) => setRequest((last) => ({ id: (last?.id ?? 0) + 1, edge }));
+      hideLineNumbers = () => setShowLineNumbers(false);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+          scrollEdgeRequest={request}
+          showLineNumbers={showLineNumbers}
+        />
+      );
+    }
+
+    const setup = await testRender(<JumpingDiffPane />, { width: 80, height: viewportRows + 2 });
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async (count = 6) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames();
+      const firstDrawn = frames.find(({ text }) => text.includes("v0 = "))!;
+      expect(firstDrawn.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      frames.length = 0;
+      await act(async () => jumpTo("bottom"));
+      await drawFrames();
+      const arrived = frames.find(({ text }) => text.includes("v599 = "))!;
+      expect(arrived).toBe(frames[0]!);
+      expect(arrived.text.match(/v\d+ = "new"/g)?.length).toBeGreaterThanOrEqual(viewportRows - 3);
+      expect(arrived.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+
+      // Jumps in quick succession, as from a held key, are not scrolling: each draws only its rows.
+      for (const [edge, line] of [
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+        ["top", "v0 = "],
+        ["bottom", "v599 = "],
+      ] as const) {
+        frames.length = 0;
+        await act(async () => jumpTo(edge));
+        await drawFrames(2);
+        const landed = frames.find(({ text }) => text.includes(line))!;
+        expect(landed.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      }
+      await drawFrames();
+
+      frames.length = 0;
+      await act(async () => hideLineNumbers());
+      await drawFrames();
+      const lastRow = (text: string) => text.split("\n").find((line) => line.includes("v599 = "));
+      expect(lastRow(arrived.text)).toContain("600");
+      expect(lastRow(frames[0]!.text)).toBeDefined();
+      expect(lastRow(frames[0]!.text)).not.toContain("600");
+      expect(frames[0]!.mountedRows).toBeLessThanOrEqual(viewportRows + 2);
+      expect(frames.at(-1)!.mountedRows).toBeGreaterThan(viewportRows * 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test.each([
+    ["the layout changes with the width", { layout: "unified", width: 60, height: 14 }],
+    ["the pane grows taller and wider", { layout: "split", width: 90, height: 26 }],
+  ] as const)("DiffPane never draws a blank review when %s", async (_case, next) => {
+    // Every other line changed, so a unified review is half as long again as a split one.
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version}";`;
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 400 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let resize!: () => void;
+
+    /** Let the test change the pane's shape in one render, as a sidebar or terminal resize does. */
+    function ResizedDiffPane() {
+      const [shape, setShape] = useState<{
+        layout: "split" | "unified";
+        width: number;
+        height: number;
+      }>({ layout: "split", width: 80, height: 14 });
+      resize = () => setShape(next);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: shape.height })}
+          diffContentWidth={shape.width - 2}
+          layout={shape.layout}
+          scrollRef={scrollRef}
+          width={shape.width}
+        />
+      );
+    }
+
+    const setup = await testRender(<ResizedDiffPane />, { width: 100, height: 26 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const drawnRows: number[] = [];
+
+    try {
+      await drawFrames(6);
+      await act(async () => scrollRef.current!.scrollTo(36));
+      await drawFrames(6);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        drawnRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .filter((line) => /v\d+ = "/.test(line)).length,
+        ),
+      );
+      await act(async () => resize());
+      await drawFrames(8);
+      // Everything below the menu and file header shows code, from the first frame on.
+      expect(Math.min(...drawnRows)).toBe(next.height - 4);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test.each([
+    ["a new width wraps the rows above an open draft again", { draft: true, scrollBy: 0 }],
+    [
+      "the review scrolls in the frame that lays its rows out again",
+      { draft: false, scrollBy: 12 },
+    ],
+  ])("DiffPane never draws a blank review when %s", async (_case, { draft, scrollBy }) => {
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
+    const file = createTestDiffFile(
+      "wrapped-file",
+      "wrapped-file.ts",
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let narrow!: () => void;
+
+    function NarrowedDiffPane() {
+      const [width, setWidth] = useState(80);
+      narrow = () => setWidth(60);
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: 20 })}
+          diffContentWidth={width - 2}
+          draftNote={
+            draft
+              ? {
+                  body: "a draft",
+                  fileId: file.id,
+                  filePath: file.path,
+                  hunkIndex: 0,
+                  id: "draft-1",
+                  kind: "create",
+                  line: 31,
+                  newRange: [31, 31],
+                  side: "new",
+                }
+              : null
+          }
+          scrollRef={scrollRef}
+          width={width}
+          wrapLines
+        />
+      );
+    }
+
+    const setup = await testRender(<NarrowedDiffPane />, { width: 100, height: 20 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const blankRows: number[] = [];
+
+    try {
+      await drawFrames(8);
+      await act(async () => scrollRef.current!.scrollTo(60));
+      await drawFrames(8);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        blankRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .slice(0, 20)
+            .filter((line) => line.trim() === "").length,
+        ),
+      );
+      await act(async () => {
+        if (scrollBy) scrollRef.current!.scrollTo(scrollRef.current!.scrollTop + scrollBy);
+        narrow();
+      });
+      await drawFrames(10);
+      expect(Math.max(...blankRows)).toBeLessThanOrEqual(2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane never draws a blank review when two quick resizes rewrap above an open draft", async () => {
+    const versionOf = (index: number, version: string) =>
+      `const v${index} = "${index % 2 ? "same" : version} ${"long words ".repeat(index % 5)}";`;
+    const file = createTestDiffFile(
+      "wrapped-file",
+      "wrapped-file.ts",
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "old"))),
+      lines(...Array.from({ length: 300 }, (_, index) => versionOf(index, "new"))),
+    );
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    let resize!: (width: number) => void;
+
+    function TwiceNarrowedDiffPane() {
+      const [width, setWidth] = useState(80);
+      resize = setWidth;
+      return (
+        <DiffPane
+          {...createDiffPaneProps([file], undefined, { height: 20 })}
+          diffContentWidth={width - 2}
+          layout="unified"
+          draftNote={{
+            body: "a draft",
+            fileId: file.id,
+            filePath: file.path,
+            hunkIndex: 0,
+            id: "draft-1",
+            kind: "create",
+            line: 5,
+            newRange: [5, 5],
+            side: "new",
+          }}
+          scrollRef={scrollRef}
+          width={width}
+          wrapLines
+        />
+      );
+    }
+
+    const setup = await testRender(<TwiceNarrowedDiffPane />, { width: 120, height: 20 });
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+    const blankRows: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+
+    try {
+      await drawFrames(8);
+      await act(async () => scrollRef.current!.scrollTo(60));
+      await drawFrames(8);
+
+      setup.renderer.on(CliRenderEvents.FRAME, () =>
+        blankRows.push(
+          setup
+            .captureCharFrame()
+            .split("\n")
+            .slice(0, 20)
+            .filter((line) => line.trim() === "").length,
+        ),
+      );
+      // The second resize has to land while the first is still settling, so keep that timer from
+      // firing in between on a busy machine.
+      globalThis.setTimeout = ((callback: () => void, delay = 0) =>
+        realSetTimeout(callback, delay >= 100 ? 60_000 : delay)) as typeof setTimeout;
+      await act(async () => resize(120));
+      globalThis.setTimeout = realSetTimeout;
+      await act(async () => resize(60));
+      await drawFrames(10);
+      expect(Math.max(...blankRows)).toBeLessThanOrEqual(2);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane draws the visible rows in a new theme before the rows around them", async () => {
+    const createFile = (id: string) =>
+      createTestDiffFile(
+        id,
+        `${id}.ts`,
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "old";`)),
+        lines(...Array.from({ length: 20 }, (_, index) => `const ${id}${index} = "new";`)),
+      );
+    const files = [createFile("first"), createFile("second")];
+    const viewportRows = 12;
+    const darkTheme = resolveTheme("github-dark-default", null);
+    const lightTheme = resolveTheme("github-light-default", null);
+    let changeTheme!: () => void;
+
+    /** Let the test preview another theme over an unchanged review. */
+    function ThemedDiffPane() {
+      const [theme, setTheme] = useState(darkTheme);
+      changeTheme = () => setTheme(lightTheme);
+      return <DiffPane {...createDiffPaneProps(files, theme, { height: viewportRows + 2 })} />;
+    }
+
+    const setup = await testRender(<ThemedDiffPane />, { width: 80, height: viewportRows + 2 });
+
+    /** Report for every mounted row whether it still shows the dark theme's added background. */
+    const readRows = () => {
+      const rows = new Map<string, boolean>();
+      const visit = (node: Renderable, rowId: string | undefined) => {
+        const id = node.id.startsWith("review-row:") ? node.id : rowId;
+        if (id && node instanceof TextRenderable) {
+          const isDark = node.content.chunks.some(
+            ({ bg }) => capturedTestColorToHex(bg) === darkTheme.addedBg,
+          );
+          rows.set(id, (rows.get(id) ?? false) || isDark);
+        }
+        for (const child of node.getChildren()) visit(child, id);
+      };
+      visit(setup.renderer.root, undefined);
+      return [...rows];
+    };
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async () => {
+      for (let frame = 0; frame < 6; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(10);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    try {
+      await drawFrames();
+      const mounted = readRows();
+      const changedRow = (file: string, index: number) =>
+        `review-row:diff-row:${file}:split:0:change:${index}:${index}`;
+      expect(mounted).toContainEqual([changedRow("first", 0), true]);
+      expect(mounted).toContainEqual([changedRow("second", 0), true]);
+
+      const frames: Array<ReturnType<typeof readRows>> = [];
+      setup.renderer.on(CliRenderEvents.FRAME, () => frames.push(readRows()));
+      await act(async () => changeTheme());
+      await drawFrames();
+
+      const firstFrame = frames[0]!;
+      expect(firstFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(firstFrame).toContainEqual([changedRow("first", 0), false]);
+      expect(firstFrame).toContainEqual([changedRow("first", 19), true]);
+      expect(firstFrame).toContainEqual([changedRow("second", 0), true]);
+      expect(firstFrame.filter(([, isDark]) => !isDark).length).toBeLessThanOrEqual(viewportRows);
+
+      const lastFrame = frames.at(-1)!;
+      expect(lastFrame.map(([id]) => id)).toEqual(mounted.map(([id]) => id));
+      expect(lastFrame.some(([, isDark]) => isDark)).toBe(false);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
+  test("DiffPane mounts the rows around the viewport at once while scrolling goes on", async () => {
+    const file = createTestDiffFile(
+      "long-file",
+      "long-file.ts",
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "old";`)),
+      lines(...Array.from({ length: 400 }, (_, index) => `const v${index} = "new";`)),
+    );
+    const viewportRows = 12;
+    const scrollRef = createRef<ScrollBoxRenderable>();
+    const setup = await testRender(
+      <DiffPane
+        {...createDiffPaneProps([file], undefined, { height: viewportRows + 2 })}
+        scrollRef={scrollRef}
+      />,
+      { width: 80, height: viewportRows + 2 },
+    );
+    const frames: Array<{ mountedRows: number; text: string }> = [];
+    const recordFrame = () =>
+      frames.push({
+        mountedRows: countTestRenderables(setup.renderer.root, ({ id }) =>
+          id.startsWith("review-row:"),
+        ),
+        text: setup.captureCharFrame(),
+      });
+
+    /** Draw frames one act apart, because React holds updates back until their act ends. */
+    const drawFrames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await act(async () => {
+          await Bun.sleep(20);
+          await setup.renderOnce();
+        });
+      }
+    };
+
+    /** Scroll like a held key or the wheel does, and count the rows mounted once the last show. */
+    const mountedRowsAfterScroll = async (...tops: number[]) => {
+      frames.length = 0;
+      await act(async () => {
+        for (const top of tops) {
+          scrollRef.current!.scrollTo(top);
+          await Bun.sleep(25);
+        }
+      });
+      await drawFrames(3);
+      return frames.find(({ text }) => text.includes(`v${tops.at(-1)! + 2} = "new"`))!.mountedRows;
+    };
+
+    try {
+      setup.renderer.on(CliRenderEvents.FRAME, recordFrame);
+      await drawFrames(6);
+      expect(await mountedRowsAfterScroll(60)).toBeLessThanOrEqual(viewportRows + 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(180, 300)).toBeGreaterThan(viewportRows * 2);
+
+      await act(async () => Bun.sleep(RAPID_SCROLL_OVERSCAN_IDLE_MS + 40));
+      await drawFrames(3);
+      expect(await mountedRowsAfterScroll(120)).toBeLessThanOrEqual(viewportRows + 2);
+    } finally {
+      await act(async () => setup.renderer.destroy());
     }
   });
 
@@ -4288,7 +4954,7 @@ describe("UI components", () => {
       40,
     );
     expect(noFetcherFrame).toContain("unchanged lines");
-    expect(noFetcherFrame).not.toContain("▾");
+    expect(noFetcherFrame).not.toContain("▸");
 
     const fileWithFetcher = {
       ...baseFile,
@@ -4308,7 +4974,7 @@ describe("UI components", () => {
       120,
       40,
     );
-    expect(expandableFrame).toContain("▾");
+    expect(expandableFrame).toContain("▸");
   });
 
   test("DiffSectionBody hides add-note affordances on collapsed and hunk-header rows", async () => {
@@ -4411,7 +5077,7 @@ describe("UI components", () => {
       });
 
       const frame = setup.captureCharFrame();
-      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▾"));
+      const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▸"));
       expect(gapLineIndex).toBeGreaterThanOrEqual(0);
 
       for (const y of [gapLineIndex, gapLineIndex + 1]) {

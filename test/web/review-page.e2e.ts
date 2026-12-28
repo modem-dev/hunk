@@ -6,7 +6,7 @@
  * and does all of it under the page's content security policy without a violation or a
  * console error.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   PATCH_FIXTURE,
   startTestWebReview,
@@ -35,6 +35,7 @@ test("opens a live review, renders a Pierre diff, and stays inside the page CSP"
 
   await expect(page.locator('.toolbar [data-state="connected"]')).toHaveText("Connected");
   await expect(page.getByTestId("file-count")).toHaveText("2 files");
+  await expect(page).toHaveTitle(/two-files\.patch.* — Hunk$/);
 
   // Pierre renders inside a shadow root; wait until the diff lines carry several syntax
   // colors, which only happens once the lazily loaded grammar and theme have arrived.

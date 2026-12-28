@@ -157,11 +157,14 @@ ReviewIntent + caller facts -> planReviewIntent -> ReviewAction[] -> reducer -> 
   - `test/review-conformance/` for the shared review model's golden fixtures and per-consumer conformance suites.
   - `test/session-broker-node/` for real Node listener/adapter conformance.
   - `test/session-broker-runtime/` for shared Bun/Node broker fixtures.
+  - `test/cjk-conformance/` for the CJK/Unicode corpus and Hunk's cell-grid conformance to it.
   - `test/smoke/` for opt-in terminal transcript smoke coverage.
   - `test/web/` for Playwright browser tests of the daemon-served review page.
-- `bun run test` does not include review conformance, PTY, TTY smoke, browser (`test/web/`), or
+- `bun run test` does not include review conformance, PTY, CJK conformance, TTY smoke, browser (`test/web/`), or
   real-Node adapter conformance under `test/session-broker-node/`. Run the dedicated command
   documented in `test/README.md` when changing those areas.
+- CI fails below 90% line coverage of `packages/*/src`, merged from the default and browser suites
+  and counting modules no test imports. `test/README.md` lists the coverage commands.
 
 ## source formatting
 
@@ -260,3 +263,6 @@ ReviewIntent + caller facts -> planReviewIntent -> ReviewAction[] -> reducer -> 
 
 - Local review artifacts are ignored on purpose. Leave them alone unless the user explicitly wants them updated, and do not commit them.
 - Before committing or preparing a PR, follow `CONTRIBUTING.md`.
+- Before approving fork workflows, enabling auto-merge, or merging, complete the separate
+  [security review](CONTRIBUTING.md#security-review-before-merge) for the exact PR head. Record
+  the decision on the PR and recheck after new pushes. Do not treat CI success as approval.

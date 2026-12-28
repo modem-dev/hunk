@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { compileBytecodeArgs } from "../../scripts/build/compile-bytecode";
 import { productionDefineArgs } from "../../scripts/build/production-define";
 import {
   createTestOptionalPackageExtension,
   createTestPackageExtension,
   TEST_PACKAGE_EXTENSION_RESULT,
 } from "../helpers/extensionPackageTestFixtures";
+import { removeTestDirectory } from "../helpers/filesystem";
 
 const root = mkdtempSync(join(tmpdir(), "hunk-compiled-extension-"));
 const executable = join(root, process.platform === "win32" ? "loader.exe" : "loader");
@@ -19,7 +21,9 @@ beforeAll(() => {
       "build",
       "--compile",
       "--no-compile-autoload-bunfig",
-      // Match the release bundle, whose production React changes what host modules export.
+      // Match the release bundle, whose production React changes what host modules export and
+      // whose embedded bytecode replaces parsing the host bundle.
+      ...compileBytecodeArgs(),
       ...productionDefineArgs(),
       join(import.meta.dir, "fixtures", "compiled-extension-imports.ts"),
       "--outfile",
@@ -45,9 +49,8 @@ beforeAll(() => {
   );
 }, 30_000);
 
-afterAll(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+// Windows can hold the compiled executable open briefly after its last run exits.
+afterAll(() => removeTestDirectory(root));
 
 test.each(["index.ts", join("src", "index.ts")])(
   "loads folder packages and their host imports from %s in a compiled executable",

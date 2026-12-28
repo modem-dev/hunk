@@ -86,6 +86,27 @@ describe("hunk session projections", () => {
     );
   });
 
+  test("reports the selected file, not a copy made from it", () => {
+    const source = createTestSessionRegistration().info.files[0]!;
+    const copy = {
+      ...source,
+      id: "copy",
+      path: "src/a-copy.ts",
+      previousPath: source.path,
+    };
+    const entry = {
+      registration: createTestSessionRegistration({ info: { files: [copy, source] } }),
+      snapshot: createTestSessionSnapshot({
+        selectedFileId: source.id,
+        selectedFilePath: source.path,
+      }),
+    };
+
+    const context = buildSelectedHunkSessionContext(buildListedHunkSession(entry));
+    expect(context.selectedFile?.path).toBe(source.path);
+    expect(buildHunkSessionReview(entry).selectedFile?.path).toBe(source.path);
+  });
+
   test("buildHunkSessionReview strips patch text by default and includes it on demand", () => {
     const entry = createEntry();
 
@@ -176,5 +197,51 @@ describe("hunk session projections", () => {
     expect(listHunkSessionNotes(session, { filePath: "src/other.ts" })).toEqual([
       expect.objectContaining({ noteId: "agent:1" }),
     ]);
+  });
+
+  test("note filters accept the path a file was renamed from", () => {
+    const file = createTestSessionRegistration().info.files[0]!;
+    const renamed = { ...file, path: "src/new.ts", previousPath: "src/old.ts" };
+    const session = buildListedHunkSession({
+      registration: createTestSessionRegistration({ info: { files: [renamed] } }),
+      snapshot: createTestSessionSnapshot({
+        liveComments: [createTestSessionLiveComment({ filePath: "src/new.ts" })],
+        reviewNotes: [
+          {
+            noteId: "user:1",
+            source: "user",
+            filePath: "src/new.ts",
+            body: "Human note",
+            createdAt: "2026-05-10T00:00:00.000Z",
+            editable: true,
+          },
+        ],
+      }),
+    });
+
+    for (const filePath of ["src/old.ts", "src/new.ts"]) {
+      expect(listHunkSessionComments(session, { filePath })).toHaveLength(1);
+      expect(listHunkSessionNotes(session, { filePath })).toHaveLength(1);
+    }
+    expect(listHunkSessionComments(session, { filePath: "src/other.ts" })).toEqual([]);
+    expect(listHunkSessionNotes(session, { filePath: "src/other.ts" })).toEqual([]);
+  });
+
+  test("a note filter names the current file, not a copy made from it", () => {
+    const source = createTestSessionRegistration().info.files[0]!;
+    const copy = { ...source, id: "copy", path: "src/a-copy.ts", previousPath: source.path };
+    const session = buildListedHunkSession({
+      registration: createTestSessionRegistration({ info: { files: [copy, source] } }),
+      snapshot: createTestSessionSnapshot({
+        liveComments: [
+          createTestSessionLiveComment({ commentId: "on-copy", filePath: copy.path }),
+          createTestSessionLiveComment({ commentId: "on-source", filePath: source.path }),
+        ],
+      }),
+    });
+
+    expect(
+      listHunkSessionComments(session, { filePath: source.path }).map(({ commentId }) => commentId),
+    ).toEqual(["on-source"]);
   });
 });

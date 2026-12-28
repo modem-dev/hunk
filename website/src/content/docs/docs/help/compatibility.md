@@ -34,7 +34,7 @@ The resumed review:
 
 - reloads from its original input, in its original directory. A target such as `main...HEAD` or the working tree is evaluated again, so you see the current changes, not a snapshot;
 - keeps its session id, so an agent that was driving it with `hunk session` keeps addressing the same session;
-- restores the layout, theme, and view toggles, the selected hunk, viewed marks, and every agent and reviewer note with its id. A note on a file whose content changed meanwhile stays where it was and is marked stale, as after a reload.
+- restores the layout, theme, and view toggles, the selected hunk, viewed marks, and every agent and reviewer note with its id. A note on a file whose content changed meanwhile stays where it was and is marked stale. A reload inside a running review also moves a note whose lines only shifted; a resume does not.
 
 The command names only the session. Everything else is in a state file under `$XDG_STATE_HOME/hunk/resume` (default `~/.local/state/hunk/resume`), readable only by you. Hunk removes the file and withdraws the command when you quit the review, and removes a file that was not used for 30 days. When the terminal ends Hunk instead, by closing or restarting, both stay in place.
 

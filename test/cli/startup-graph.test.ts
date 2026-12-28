@@ -24,6 +24,29 @@ const ENTRYPOINT = join(REPO_ROOT, "packages/hunk/src/main.tsx");
  */
 const DEFERRED_PACKAGE_PREFIXES = ["@pierre/", "@opentui/"];
 
+/** Modules a Git review evaluates before its provider starts a subprocess. */
+const REVIEW_LOADING_ENTRYPOINTS = [
+  "packages/hunk/src/app/extensionBootstrap.ts",
+  "packages/hunk/src/app/sessionBootstrap.ts",
+  "packages/hunk/src/core/changeset/loaders.ts",
+  "packages/hunk/src/extensions/runExtension.ts",
+  "packages/hunk-git/src/index.ts",
+].map((path) => join(REPO_ROOT, path));
+
+/**
+ * Package prefixes a review must not load before Git is running.
+ *
+ * Git works in parallel with this process, so anything evaluated first is added to the wait for
+ * the diff. These are the diff engine and renderer, the extension module rewriter's parser and
+ * resolver, and the validator only `hunk status` results need.
+ */
+const REVIEW_DEFERRED_PACKAGE_PREFIXES = [
+  ...DEFERRED_PACKAGE_PREFIXES,
+  "acorn",
+  "enhanced-resolve",
+  "zod",
+];
+
 const MODULE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
 
 /** Resolve one relative specifier to a source file the walker can read. */
@@ -87,16 +110,24 @@ function traceEagerExternals(entrypoint: string) {
   return externals;
 }
 
+/** Describe every eager import under one entrypoint that a list of prefixes says to defer. */
+function findEagerImports(entrypoint: string, deferredPrefixes: readonly string[]) {
+  return [...traceEagerExternals(entrypoint).entries()]
+    .filter(([packageName]) => deferredPrefixes.some((prefix) => packageName.startsWith(prefix)))
+    .map(([packageName, chain]) => `${packageName} via ${chain.join(" -> ")}`);
+}
+
 describe("CLI startup graph", () => {
   test("entrypoint does not eagerly import the diff engine or renderer", () => {
-    const externals = traceEagerExternals(ENTRYPOINT);
-    const eagerlyDeferred = [...externals.entries()]
-      .filter(([packageName]) =>
-        DEFERRED_PACKAGE_PREFIXES.some((prefix) => packageName.startsWith(prefix)),
-      )
-      .map(([packageName, chain]) => `${packageName} via ${chain.join(" -> ")}`);
+    expect(findEagerImports(ENTRYPOINT, DEFERRED_PACKAGE_PREFIXES)).toEqual([]);
+  });
 
-    expect(eagerlyDeferred).toEqual([]);
+  test("a review starts Git before it loads the diff engine or extension tooling", () => {
+    expect(
+      REVIEW_LOADING_ENTRYPOINTS.flatMap((entrypoint) =>
+        findEagerImports(entrypoint, REVIEW_DEFERRED_PACKAGE_PREFIXES),
+      ),
+    ).toEqual([]);
   });
 
   test("worker disposal stays with the shared interactive session runner", () => {

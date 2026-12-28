@@ -103,6 +103,7 @@ export const coreModelConsumer: ReviewGeometryConsumer = {
                   changeKind: file.changeKind,
                   binary: file.flags.binary,
                   tooLarge: file.flags.tooLarge,
+                  statsTruncated: file.stats.truncated,
                 }),
               }
             : {}),

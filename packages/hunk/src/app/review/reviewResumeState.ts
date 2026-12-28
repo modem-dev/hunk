@@ -7,8 +7,9 @@
  * the note-layer toggle, viewed marks, and every live and reviewer note with its identity, so an
  * agent can keep addressing the comments it placed before the restart.
  *
- * Notes keep the anchors they were saved with. A note whose file came back with different content
- * is marked stale, the same verdict a reload gives it; a note whose file is absent stays stored
+ * Notes keep the anchors they were saved with. The earlier diff text is not saved, so unlike a
+ * reload this cannot follow lines that moved: a note whose file came back with different content
+ * is marked stale. A note whose file is absent stays stored
  * and reappears if a later reload brings the file back. `ReviewSessionHost` applies the result.
  */
 import type {

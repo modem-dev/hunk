@@ -34,6 +34,7 @@ export interface CurrentReviewRefreshOptions {
 export interface CurrentReviewReloadOptions extends CurrentReviewRefreshOptions {
   resetApp: false;
   sourcePath?: string;
+  beforeWatchCommit?: () => void;
 }
 
 /** Current mounted review descriptor AppHost dereferences for deferred host reloads. */

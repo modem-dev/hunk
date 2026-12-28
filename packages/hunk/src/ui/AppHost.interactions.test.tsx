@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { SESSION_BROKER_REGISTRATION_VERSION } from "@hunk/session-broker-core";
@@ -228,6 +228,32 @@ function createLineScrollBootstrap(pager = false, initialMode: LayoutMode = "spl
     initialMode,
     pager,
   });
+}
+
+/** Build files whose every line was replaced, so split and unified differ by hundreds of rows. */
+function createReplacedFilesBootstrap(
+  initialMode: LayoutMode,
+  fileCount: number,
+  wrapLines: boolean,
+): AppBootstrap {
+  const suffix = wrapLines ? ` // ${"long ".repeat(30)}` : "";
+  const contents = (word: string) =>
+    lines(...Array.from({ length: 400 }, (_, index) => `${word}${index + 1}();${suffix}`));
+  return {
+    ...createTestVcsAppBootstrap({
+      changesetId: "changeset:replaced-files",
+      files: Array.from({ length: fileCount }, (_, index) =>
+        createTestDiffFile(
+          `file${index + 1}`,
+          `file${index + 1}.ts`,
+          contents("before"),
+          contents("after"),
+        ),
+      ),
+      initialMode,
+    }),
+    initialWrapLines: wrapLines,
+  };
 }
 
 /** Build a two-hunk fixture with a deep inline note for CLI comment-navigation scroll tests. */
@@ -1973,6 +1999,125 @@ describe("App interactions", () => {
     }
   });
 
+  // Issue #1367: the reply pushed the draft below the viewport while it kept the keyboard, so the
+  // review looked frozen. The longer reply also outruns the rows mounted around the viewport.
+  for (const words of [600, 6000]) {
+    test(`a ${words}-word live reply above an open draft keeps the draft on screen`, async () => {
+      const dir = mkdtempSync(join(process.cwd(), ".hunk-session-long-reply-"));
+      const left = join(dir, "before.ts");
+      const right = join(dir, "after.ts");
+      writeFileSync(left, "export const answer = 41;\n");
+      writeFileSync(right, "export const answer = 42;\n");
+
+      const bootstrap = await loadAppBootstrap({
+        kind: "diff",
+        left,
+        right,
+        options: { mode: "unified", agentNotes: true },
+      });
+      const { dispatchCommand, getLatestSnapshot, hostClient } = createMockHostClient();
+      const setup = await testRender(<AppHost bootstrap={bootstrap} hostClient={hostClient} />, {
+        width: 160,
+        height: 30,
+      });
+
+      /** Type into whichever surface owns the keyboard and let the frame settle. */
+      const typeText = async (text: string) => {
+        await act(async () => {
+          await setup.mockInput.typeText(text);
+        });
+        await flush(setup);
+      };
+
+      let timer: ReturnType<typeof spyOn<typeof globalThis, "setTimeout">> | undefined;
+      let heldRetry: (() => void) | undefined;
+      try {
+        await flush(setup);
+
+        await typeText("c");
+        await typeText("FIRST1367");
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+        const firstNote = getLatestSnapshot()?.reviewNotes?.find(
+          (note) => note.body === "FIRST1367",
+        );
+        expect(firstNote).toBeDefined();
+
+        // A second, separate note on the same line.
+        await typeText("c");
+        await typeText("DRAFT");
+        expect(await waitForFrame(setup, (frame) => frame.includes("DRAFT"))).toContain("DRAFT");
+
+        if (words === 600) {
+          // Hold the final retry so it cannot run until after the wheel moves the viewport.
+          const setTimer = globalThis.setTimeout;
+          timer = spyOn(globalThis, "setTimeout").mockImplementation(
+            new Proxy(setTimer, {
+              apply(target, receiver, args) {
+                const [callback, delay] = args;
+                if (
+                  typeof callback === "function" &&
+                  callback.name === "revealDraft" &&
+                  delay === 48
+                ) {
+                  heldRetry = () => callback();
+                  return setTimer(() => {}, delay);
+                }
+                return Reflect.apply(target, receiver, args);
+              },
+            }),
+          );
+        }
+
+        await act(async () => {
+          await dispatchCommand({
+            type: "command",
+            requestId: "comment-long-reply",
+            command: "comment",
+            input: {
+              sessionId: "session-1",
+              replyTo: firstNote!.noteId,
+              summary: "word ".repeat(words).trim(),
+              reveal: false,
+            },
+          });
+        });
+        await flush(setup);
+
+        await typeText("AFTER");
+        const frame = await waitForFrame(setup, (current) => current.includes("DRAFTAFTER"));
+        expect(frame).toContain("DRAFTAFTER");
+        expect(frame).toContain("Esc cancel");
+        if (words === 600) {
+          expect(heldRetry).toBeDefined();
+          for (let i = 0; i < 40 && !setup.captureCharFrame().includes("FIRST1367"); i++) {
+            await act(async () => {
+              await setup.mockMouse.scroll(100, 8, "up");
+            });
+            await flush(setup);
+          }
+          expect(setup.captureCharFrame()).toContain("FIRST1367");
+          expect(setup.captureCharFrame()).not.toContain("DRAFTAFTER");
+          await act(async () => {
+            heldRetry?.();
+          });
+          await flush(setup);
+          const afterRetry = await waitForFrame(setup, (frame) => frame.includes("DRAFTAFTER"), 4);
+          expect(afterRetry).toContain("FIRST1367");
+          expect(afterRetry).not.toContain("DRAFTAFTER");
+        }
+      } finally {
+        timer?.mockRestore();
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+        rmSync(dir, { force: true, recursive: true });
+      }
+    });
+  }
+
   // PR #1292 review: a terminal save into a full review threw `too-many-notes` out of the key
   // handler. The composer now keeps the draft open with its text and explains the refusal in
   // the shared catalog's words.
@@ -3503,6 +3648,203 @@ describe("App interactions", () => {
     }
   });
 
+  for (const { name, mode, width } of [
+    { name: "the width changes within one layout", mode: "split", width: 200 },
+    { name: "auto layout flips from split to unified", mode: "auto", width: 120 },
+  ] as const) {
+    test(`draft note keeps its text, cursor, and focus when ${name}`, async () => {
+      const setup = await testRender(<AppHost bootstrap={createBootstrap(mode)} />, {
+        width: 240,
+        height: 40,
+      });
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        // Leave the cursor mid-body, so an editor rebuilt from the saved text cannot pass.
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        await act(async () => setup.resize(width, 40));
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+
+        const frame = setup.captureCharFrame();
+        expect(frame).toContain("Draft note");
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
+  // Each resize moves the draft hundreds of rows, far past the rows mounted around the viewport.
+  for (const { name, mode, files, wrap, from, to, kind } of [
+    {
+      name: "up in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in its file",
+      mode: "auto",
+      files: 1,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "up in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "new",
+    },
+    {
+      name: "down in a later file",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "down as wrapped lines grow",
+      mode: "split",
+      files: 1,
+      wrap: true,
+      from: 240,
+      to: [120],
+      kind: "new",
+    },
+    {
+      name: "through a burst of widths",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [150, 240, 130, 200, 240],
+      kind: "new",
+    },
+    {
+      name: "up while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "edit",
+    },
+    {
+      name: "down while editing a saved note",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 240,
+      to: [120],
+      kind: "edit",
+    },
+    {
+      name: "up while replying",
+      mode: "auto",
+      files: 4,
+      wrap: false,
+      from: 120,
+      to: [240],
+      kind: "reply",
+    },
+  ] as const) {
+    test(`draft note keeps its cursor and focus when a resize moves it ${name}`, async () => {
+      const setup = await testRender(
+        <AppHost bootstrap={createReplacedFilesBootstrap(mode, files, wrap)} />,
+        { width: from, height: 30 },
+      );
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("G");
+        });
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("c");
+        });
+        await flush(setup);
+        if (kind !== "new") {
+          await act(async () => {
+            await setup.mockInput.typeText("saved");
+          });
+          await flush(setup);
+          await act(async () => {
+            setup.mockInput.pressKey("s", { ctrl: true });
+          });
+          await flush(setup);
+          await act(async () => {
+            await setup.mockInput.typeText(kind === "edit" ? "E" : "R");
+          });
+          await flush(setup);
+          expect(setup.captureCharFrame()).toContain(kind === "edit" ? "Edit note" : "Reply -");
+        }
+        await act(async () => {
+          await setup.mockInput.typeText("before after");
+        });
+        await flush(setup);
+        expect(setup.captureCharFrame()).toContain("before after");
+        await act(async () => {
+          for (let index = 0; index < "after".length; index += 1) {
+            setup.mockInput.pressArrow("left");
+          }
+        });
+        await flush(setup);
+
+        for (const width of to) {
+          await act(async () => setup.resize(width, 30));
+        }
+        await flush(setup);
+        await act(async () => {
+          await setup.mockInput.typeText("resize ");
+        });
+        await flush(setup);
+        // Saving shows the text wherever the resize left the viewport.
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+
+        const frame = await waitForFrame(setup, (text) => text.includes("Your note"));
+        expect(frame).toContain("before resize after");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    });
+  }
+
   test("draft note saves Ctrl-S when tmux sends CSI-u input", async () => {
     const setup = await testRender(<AppHost bootstrap={createBootstrap()} />, {
       width: 240,
@@ -4416,6 +4758,52 @@ describe("App interactions", () => {
 
       expect(quit).toHaveBeenCalledTimes(1);
       expect(setup.captureCharFrame()).not.toContain("Save view preferences?");
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  // Intent: a `[keybindings]` entry for a browser-page command is another surface's business
+  // in the terminal. It raises no notice, binds nothing, and leaves the terminal command that
+  // holds the same key by default answering to it.
+  test("a keybinding for a browser page command changes nothing in the terminal", async () => {
+    const quit = mock(() => undefined);
+    const bootstrap = createSingleFileBootstrap();
+    bootstrap.keybindings = { "hunk.web.toggleViewed": "q" };
+    const setup = await testRender(<AppHost bootstrap={bootstrap} onQuit={quit} />, {
+      width: 240,
+      height: 24,
+    });
+
+    try {
+      await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("Keybinding");
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      await flush(setup);
+
+      expect(quit).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("the page's fixed Ctrl/Cmd shortcuts are reported as not remappable", async () => {
+    const bootstrap = createSingleFileBootstrap();
+    bootstrap.keybindings = { "hunk.web.commandPalette": "ctrl+j" };
+    const setup = await testRender(<AppHost bootstrap={bootstrap} />, { width: 240, height: 24 });
+
+    try {
+      await flush(setup);
+      expect(setup.captureCharFrame()).toContain(
+        'Keybinding for "hunk.web.commandPalette" ignored • its shortcut is fixed',
+      );
     } finally {
       await act(async () => {
         setup.renderer.destroy();

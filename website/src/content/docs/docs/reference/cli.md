@@ -56,24 +56,38 @@ view a complete file or browse a directory
 
 ```bash
 hunk open [path]
+hunk open <file> --web
 ```
 
 Defaults to the current directory. Reads are lazy and the browser refreshes automatically.
 
 Press i to show hidden and Git-ignored entries. Symlinks are displayed but not followed.
 
+With --web, serves one complete file as a browser review, where notes work on any line.
+
+The watch and extension flags also need --web: the terminal browser always refreshes and loads no extensions.
+
 ### Command-specific options
 
-| Option                      | Description                         |
-| --------------------------- | ----------------------------------- |
-| `--theme <theme>`           | named theme override                |
-| `--line-numbers`            | show line numbers                   |
-| `--no-line-numbers`         | hide line numbers                   |
-| `--sidebar`                 | show the directory tree             |
-| `--no-sidebar`              | hide the directory tree             |
-| `--wrap`                    | wrap long document lines            |
-| `--no-wrap`                 | keep long document lines on one row |
-| `-x, --tab-width <columns>` | tab stop width: 1-16                |
+| Option                      | Description                                                       |
+| --------------------------- | ----------------------------------------------------------------- |
+| `--theme <theme>`           | named theme override                                              |
+| `--line-numbers`            | show line numbers                                                 |
+| `--no-line-numbers`         | hide line numbers                                                 |
+| `--sidebar`                 | show the directory tree                                           |
+| `--no-sidebar`              | hide the directory tree                                           |
+| `--wrap`                    | wrap long document lines                                          |
+| `--no-wrap`                 | keep long document lines on one row                               |
+| `-x, --tab-width <columns>` | tab stop width: 1-16                                              |
+| `--line <n>`                | with --web, show this 1-based line first                          |
+| `--web`                     | serve this review in the browser instead of the terminal          |
+| `--no-open`                 | with --web, print the review URL without opening a browser        |
+| `--no-watch`                | do not reload when the input changes (overrides --web and config) |
+| `--watch`                   | auto-reload when the current diff input changes                   |
+| `--extension <path>`        | load an extension entry file or directory (repeatable)            |
+| `--no-extensions`           | disable user extensions for this run                              |
+| `--disable-extension <id>`  | disable one bundled or user extension for this run (repeatable)   |
+| `--enable-extension <id>`   | re-enable one extension for this run (repeatable)                 |
 
 ## `hunk diff`
 

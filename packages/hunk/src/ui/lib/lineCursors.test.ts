@@ -4,6 +4,7 @@ import {
   createTestHeaderOnlyDiffFile,
   lines,
 } from "../../../../../test/helpers/diff-helpers";
+import { createTestLineCursorList } from "../../../../../test/helpers/file-section-helpers";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { reviewGapId } from "../../core/review/expansion";
@@ -13,10 +14,9 @@ import {
   buildLineCursors,
   clampLineCursorToViewport,
   createLineCursorStabilizer,
+  EMPTY_LINE_CURSORS,
   findLineCursorAt,
-  findNextLineCursor,
   firstLineCursorInHunk,
-  reuseEquivalentLineCursors,
   resolveLineCursor,
   type LineCursor,
 } from "./lineCursors";
@@ -69,7 +69,7 @@ describe("buildLineCursors", () => {
   test("walks context and changed lines in rendered order", () => {
     const cursors = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
 
-    expect(cursors).toEqual([
+    expect([...cursors]).toEqual([
       {
         fileId: "alpha",
         hunkIndex: 0,
@@ -100,7 +100,9 @@ describe("buildLineCursors", () => {
   test("keeps old and new line numbering independent across hunks", () => {
     const cursors = cursorsFor([createTwoHunkFile("alpha", "alpha.ts")], "unified");
 
-    expect(cursors.map((cursor) => ({ hunkIndex: cursor.hunkIndex, ...cursor.target }))).toEqual([
+    expect(
+      [...cursors].map((cursor) => ({ hunkIndex: cursor.hunkIndex, ...cursor.target })),
+    ).toEqual([
       { hunkIndex: 0, side: "old", line: 1 },
       { hunkIndex: 0, side: "new", line: 1 },
       { hunkIndex: 1, side: "old", line: 10 },
@@ -117,7 +119,7 @@ describe("buildLineCursors", () => {
       context: 0,
     });
 
-    expect(cursorsFor([file], "split").map((cursor) => cursor.target)).toEqual([
+    expect([...cursorsFor([file], "split")].map((cursor) => cursor.target)).toEqual([
       { side: "old", line: 1 },
       { side: "new", line: 1 },
       { side: "old", line: 2 },
@@ -136,7 +138,7 @@ describe("buildLineCursors", () => {
       context: 0,
     });
 
-    expect(cursorsFor([file], "unified").map((cursor) => cursor.target)).toEqual([
+    expect([...cursorsFor([file], "unified")].map((cursor) => cursor.target)).toEqual([
       { side: "old", line: 1 },
       { side: "old", line: 2 },
       { side: "old", line: 3 },
@@ -163,10 +165,12 @@ describe("buildLineCursors", () => {
       { kind: "loaded", text: source },
     );
 
-    const collapsedLines = buildLineCursors([file], [collapsed]).map(
+    const collapsedLines = [...buildLineCursors([file], [collapsed])].map(
       (cursor) => cursor.target.line,
     );
-    const expandedLines = buildLineCursors([file], [expanded]).map((cursor) => cursor.target.line);
+    const expandedLines = [...buildLineCursors([file], [expanded])].map(
+      (cursor) => cursor.target.line,
+    );
 
     expect(collapsedLines).not.toContain(1);
     expect(expandedLines).toContain(1);
@@ -174,10 +178,12 @@ describe("buildLineCursors", () => {
   });
 
   test("flattens every visible file into one review stream", () => {
-    const cursors = cursorsFor(
-      [createTwoHunkFile("alpha", "alpha.ts"), createTwoHunkFile("beta", "beta.ts")],
-      "unified",
-    );
+    const cursors = [
+      ...cursorsFor(
+        [createTwoHunkFile("alpha", "alpha.ts"), createTwoHunkFile("beta", "beta.ts")],
+        "unified",
+      ),
+    ];
 
     expect(cursors).toHaveLength(8);
     expect(cursors.slice(0, 4).every((cursor) => cursor.fileId === "alpha")).toBe(true);
@@ -188,33 +194,28 @@ describe("buildLineCursors", () => {
     const empty = createTestHeaderOnlyDiffFile();
     const cursors = cursorsFor([createTwoHunkFile("alpha", "alpha.ts"), empty], "unified");
 
-    expect(cursors.some((cursor) => cursor.fileId === "alpha")).toBe(true);
-    expect(cursors.some((cursor) => cursor.fileId === empty.id)).toBe(false);
+    expect([...cursors].some((cursor) => cursor.fileId === "alpha")).toBe(true);
+    expect([...cursors].some((cursor) => cursor.fileId === empty.id)).toBe(false);
     expect(firstLineCursorInHunk(cursors, empty.id, 0)).toBeNull();
   });
 
   test("returns nothing when no files are visible", () => {
-    expect(buildLineCursors([], [])).toEqual([]);
-  });
-});
-
-describe("reuseEquivalentLineCursors", () => {
-  test("keeps list identity when remeasurement preserves every cursor", () => {
-    const previous = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
-    const next = previous.map((cursor) => ({ ...cursor, target: { ...cursor.target } }));
-
-    expect(reuseEquivalentLineCursors(previous, next)).toBe(previous);
+    expect([...buildLineCursors([], [])]).toEqual([]);
   });
 
-  test("keeps a changed cursor list", () => {
-    const previous = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
-    const next = previous.map((cursor, index) =>
-      index === 0
-        ? { ...cursor, target: { ...cursor.target, line: cursor.target.line + 1 } }
-        : cursor,
-    );
+  test("measures rows only for the file being read", () => {
+    const files = [createTwoHunkFile("alpha", "alpha.ts"), createTwoHunkFile("beta", "beta.ts")];
+    const geometry = files.map((file) => measureDiffSectionGeometry(file, "unified", true, theme));
+    Object.defineProperty(geometry[1]!, "rowBounds", {
+      get() {
+        throw new Error("Reading alpha must not measure beta's rows");
+      },
+    });
 
-    expect(reuseEquivalentLineCursors(previous, next)).toBe(next);
+    const cursors = buildLineCursors(files, geometry);
+
+    expect(cursors.first()?.fileId).toBe("alpha");
+    expect(firstLineCursorInHunk(cursors, "alpha", 1)?.target.line).toBe(10);
   });
 });
 
@@ -230,10 +231,20 @@ describe("createLineCursorStabilizer", () => {
   test("preserves stable cursor identity across equivalent remeasurement", () => {
     const stabilize = createLineCursorStabilizer();
     const stable = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
-    const measured = stable.map((cursor) => ({ ...cursor, target: { ...cursor.target } }));
+    const measured = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
 
+    expect([...measured]).toEqual([...stable]);
     expect(stabilize(stable)).toBe(stable);
     expect(stabilize(measured)).toBe(stable);
+  });
+
+  test("replaces the list when any cursor moves to another target", () => {
+    const stabilize = createLineCursorStabilizer();
+    const previous = cursorsFor([createContextWrappedFile("alpha", "alpha.ts")], "unified");
+    const next = cursorsFor([createTwoHunkFile("alpha", "alpha.ts")], "unified");
+
+    stabilize(previous);
+    expect([...stabilize(next)]).toEqual([...next]);
   });
 });
 
@@ -291,51 +302,6 @@ describe("findLineCursorAt", () => {
   });
 });
 
-describe("findNextLineCursor", () => {
-  const cursors = cursorsFor(
-    [createTwoHunkFile("alpha", "alpha.ts"), createTwoHunkFile("beta", "beta.ts")],
-    "unified",
-  );
-
-  test("steps forward and backward one line at a time", () => {
-    expect(findNextLineCursor(cursors, cursors[0]!, 1)).toEqual(cursors[1]!);
-    expect(findNextLineCursor(cursors, cursors[1]!, -1)).toEqual(cursors[0]!);
-  });
-
-  test("rolls across hunk and file boundaries", () => {
-    expect(findNextLineCursor(cursors, cursors[1]!, 1)).toEqual(cursors[2]!);
-    expect(findNextLineCursor(cursors, cursors[3]!, 1)).toEqual(cursors[4]!);
-    expect(findNextLineCursor(cursors, cursors[4]!, -1)).toEqual(cursors[3]!);
-  });
-
-  test("clamps at both ends instead of wrapping", () => {
-    expect(findNextLineCursor(cursors, cursors[0]!, -1)).toEqual(cursors[0]!);
-    expect(findNextLineCursor(cursors, cursors[cursors.length - 1]!, 1)).toEqual(
-      cursors[cursors.length - 1]!,
-    );
-  });
-
-  test("starts at the top of the stream when no cursor is set", () => {
-    expect(findNextLineCursor(cursors, null, 1)).toEqual(cursors[0]!);
-    expect(findNextLineCursor(cursors, null, -1)).toEqual(cursors[0]!);
-  });
-
-  test("recovers to the top when the current line left the stream", () => {
-    const retired: LineCursor = {
-      fileId: "gamma",
-      hunkIndex: 4,
-      stableKey: "line:4:new:99",
-      target: { side: "new", line: 99 },
-    };
-
-    expect(findNextLineCursor(cursors, retired, 1)).toEqual(cursors[0]!);
-  });
-
-  test("returns nothing when the stream is empty", () => {
-    expect(findNextLineCursor([], null, 1)).toBeNull();
-  });
-});
-
 describe("firstLineCursorInHunk", () => {
   const cursors = cursorsFor(
     [createTwoHunkFile("alpha", "alpha.ts"), createTwoHunkFile("beta", "beta.ts")],
@@ -356,7 +322,7 @@ describe("firstLineCursorInHunk", () => {
   });
 
   test("falls back to the top of the stream without a selected file", () => {
-    expect(firstLineCursorInHunk(cursors, undefined, 0)).toEqual(cursors[0]!);
+    expect(firstLineCursorInHunk(cursors, undefined, 0)).toEqual(cursors.first()!);
   });
 
   test("returns nothing when the selected file has no navigable lines", () => {
@@ -364,7 +330,7 @@ describe("firstLineCursorInHunk", () => {
   });
 
   test("returns nothing when the stream is empty", () => {
-    expect(firstLineCursorInHunk([], "alpha", 0)).toBeNull();
+    expect(firstLineCursorInHunk(EMPTY_LINE_CURSORS, "alpha", 0)).toBeNull();
   });
 });
 
@@ -372,7 +338,8 @@ describe("resolveLineCursor", () => {
   const cursors = cursorsFor([createTwoHunkFile("alpha", "alpha.ts")], "unified");
 
   test("keeps a cursor that still points at a real line", () => {
-    expect(resolveLineCursor(cursors, cursors[2]!)).toEqual(cursors[2]!);
+    const current = cursors.inFile("alpha")[2]!;
+    expect(resolveLineCursor(cursors, current)).toBe(current);
   });
 
   test("falls back to the same hunk when the line is gone", () => {
@@ -419,19 +386,22 @@ describe("resolveLineCursor", () => {
 });
 
 describe("clampLineCursorToViewport", () => {
-  const cursors = cursorsFor([createTwoHunkFile("alpha", "alpha.ts")], "unified");
+  const list = cursorsFor([createTwoHunkFile("alpha", "alpha.ts")], "unified");
+  const cursors = [...list];
   const boundsOf = (cursor: LineCursor) => {
     const index = cursors.findIndex((candidate) => candidate.stableKey === cursor.stableKey);
     return index < 0 ? undefined : { top: index, height: 1 };
   };
+  const sectionBoundsOf = () => ({ top: 0, height: cursors.length });
 
   test("leaves a visible current line where it is", () => {
     expect(
       clampLineCursorToViewport({
         boundsOf,
         current: cursors[1]!,
-        cursors,
+        cursors: list,
         scrollTop: 0,
+        sectionBoundsOf,
         viewportHeight: 3,
       }),
     ).toEqual(cursors[1]!);
@@ -442,8 +412,9 @@ describe("clampLineCursorToViewport", () => {
       clampLineCursorToViewport({
         boundsOf,
         current: cursors[0]!,
-        cursors,
+        cursors: list,
         scrollTop: 2,
+        sectionBoundsOf,
         viewportHeight: 2,
       }),
     ).toEqual(cursors[2]!);
@@ -454,8 +425,9 @@ describe("clampLineCursorToViewport", () => {
       clampLineCursorToViewport({
         boundsOf,
         current: cursors[3]!,
-        cursors,
+        cursors: list,
         scrollTop: 0,
+        sectionBoundsOf,
         viewportHeight: 2,
       }),
     ).toEqual(cursors[1]!);
@@ -473,8 +445,9 @@ describe("clampLineCursorToViewport", () => {
       clampLineCursorToViewport({
         boundsOf,
         current: retired,
-        cursors,
+        cursors: list,
         scrollTop: 1,
+        sectionBoundsOf,
         viewportHeight: 2,
       }),
     ).toEqual(cursors[1]!);
@@ -485,8 +458,9 @@ describe("clampLineCursorToViewport", () => {
       clampLineCursorToViewport({
         boundsOf,
         current: cursors[0]!,
-        cursors: [],
+        cursors: EMPTY_LINE_CURSORS,
         scrollTop: 40,
+        sectionBoundsOf,
         viewportHeight: 4,
       }),
     ).toEqual(cursors[0]!);
@@ -498,8 +472,9 @@ describe("clampLineCursorToViewport", () => {
         boundsOf,
         current: cursors[2]!,
         clampedFrom: cursors[0]!,
-        cursors,
+        cursors: list,
         scrollTop: 0,
+        sectionBoundsOf,
         viewportHeight: 3,
       }),
     ).toEqual(cursors[0]!);
@@ -511,8 +486,9 @@ describe("clampLineCursorToViewport", () => {
         boundsOf,
         current: cursors[3]!,
         clampedFrom: cursors[0]!,
-        cursors,
+        cursors: list,
         scrollTop: 0,
+        sectionBoundsOf,
         viewportHeight: 2,
       }),
     ).toEqual(cursors[0]!);
@@ -527,6 +503,7 @@ describe("clampLineCursorToViewport", () => {
         target: { side: "new", line: index + 1 },
       }),
     );
+    const longList = createTestLineCursorList(longCursors);
     let lookupCount = 0;
 
     /** Count measured lookups without introducing a linear fixture lookup. */
@@ -540,8 +517,9 @@ describe("clampLineCursorToViewport", () => {
         boundsOf: countedBoundsOf,
         current: longCursors[index]!,
         clampedFrom: longCursors[0]!,
-        cursors: longCursors,
+        cursors: longList,
         scrollTop: index,
+        sectionBoundsOf,
         viewportHeight: 2,
       });
     }
@@ -555,10 +533,57 @@ describe("clampLineCursorToViewport", () => {
         boundsOf,
         current: cursors[2]!,
         clampedFrom: cursors[0]!,
-        cursors,
+        cursors: list,
         scrollTop: 2,
+        sectionBoundsOf,
         viewportHeight: 2,
       }),
     ).toEqual(cursors[2]!);
+  });
+
+  describe("across files", () => {
+    const files = ["alpha", "beta", "gamma"].map((id) => createTwoHunkFile(id, `${id}.ts`));
+    const streamList = cursorsFor(files, "unified");
+    const stream = [...streamList];
+
+    /** Leave a two-row header above each file, as the review stream does. */
+    const streamBoundsOf = (cursor: LineCursor) => {
+      const index = stream.indexOf(cursor);
+      return { top: index + 2 * (Math.floor(index / 4) + 1), height: 1 };
+    };
+    const streamSectionBoundsOf = (fileId: string) => ({
+      top: 6 * files.findIndex((file) => file.id === fileId),
+      height: 6,
+    });
+
+    test("matches an exhaustive scan from every current line at every scroll position", () => {
+      for (const current of stream) {
+        for (let viewportHeight = 1; viewportHeight <= 7; viewportHeight += 1) {
+          for (let scrollTop = 0; scrollTop <= 18; scrollTop += 1) {
+            const bottom = scrollTop + viewportHeight;
+            const { top } = streamBoundsOf(current);
+            const expected =
+              top >= scrollTop && top + 1 <= bottom
+                ? current
+                : top < scrollTop
+                  ? (stream.find((cursor) => streamBoundsOf(cursor).top >= scrollTop) ??
+                    stream.at(-1))
+                  : (stream.findLast((cursor) => streamBoundsOf(cursor).top + 1 <= bottom) ??
+                    stream[0]);
+
+            expect(
+              clampLineCursorToViewport({
+                boundsOf: streamBoundsOf,
+                current,
+                cursors: streamList,
+                scrollTop,
+                sectionBoundsOf: streamSectionBoundsOf,
+                viewportHeight,
+              }),
+            ).toBe(expected!);
+          }
+        }
+      }
+    });
   });
 });

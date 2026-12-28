@@ -395,6 +395,7 @@ export const DIFF_MESSAGES: Record<ReviewEmptyDiffReason, string> = {
   "rename-only": "No textual hunks. This change only renames the file.",
   binary: "Binary file skipped",
   "too-large": "File too large to render automatically.",
+  unreadable: "Contents not shown because the file could not be read.",
   "new-file": "No textual hunks. The file is marked as new.",
   "deleted-file": "No textual hunks. The file is marked as deleted.",
   "no-hunks": "No textual hunks to render for this file.",
@@ -407,6 +408,7 @@ export function diffMessage(file: DiffFile) {
       changeKind: file.metadata.type,
       binary: Boolean(file.isBinary),
       tooLarge: Boolean(file.isTooLarge),
+      statsTruncated: Boolean(file.statsTruncated),
     })
   ];
 }

@@ -31,9 +31,14 @@ describe("extension directory catalog", () => {
       seen.add(listing.repo);
 
       const spec = installCommand(listing).replace("hunk extension install ", "");
-      expect(spec).toBe(listing.repo);
+      const cloneUrl = `https://github.com/${listing.repo}`;
+      expect(spec).toBe(listing.commit ? `${listing.repo}@${listing.commit}` : listing.repo);
+      expect(repositoryUrl(listing)).toBe(
+        listing.commit ? `${cloneUrl}/tree/${listing.commit}` : cloneUrl,
+      );
       expect(parseExtensionInstallSource(spec)).toMatchObject({
-        cloneUrl: repositoryUrl(listing),
+        cloneUrl,
+        ...(listing.commit ? { ref: listing.commit } : {}),
         name: listing.name,
       });
     }

@@ -9,6 +9,7 @@ import type { ReviewAction } from "./actions";
 import { resolveReviewNoteAnchor, reviewGapOwnerHunkIndex, reviewLineAnchor } from "./anchors";
 import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geometry";
 import { clamp } from "./navigation";
+import { createReviewAnchorTracker, type ReviewAnchorTracker } from "./noteReanchoring";
 import {
   isReviewNoteWithinClearScope,
   reviewFileKeysWithRetiredContent,
@@ -16,7 +17,9 @@ import {
 } from "./selectors";
 import {
   applyReviewRevealRequest,
+  isRenderableStoredReviewNote,
   reconcileReviewNoteResolution,
+  reviewNoteVisibleByPolicy,
   reviewRevealIntentsEqual,
   type ReviewDraftNote,
   type ReviewSourceStatus,
@@ -47,6 +50,31 @@ function withoutNote(notes: ReviewStoredNote[], noteId: string) {
   const next = [...notes];
   next.splice(index, 1);
   return next;
+}
+
+/** Keep note focus on a deleted reply's visible parent, or clear it when none applies. */
+function nextActiveNoteIdAfterRemoval(
+  state: ReviewState,
+  removed: ReviewStoredNote | undefined,
+  liveNotes: ReviewStoredNote[],
+  userNotes: ReviewStoredNote[],
+): string | null {
+  if (!removed || state.activeNoteId !== removed.note.id) {
+    return state.activeNoteId;
+  }
+  const parentId = removed.note.parentId;
+  if (!parentId) {
+    return null;
+  }
+  const parent = [...liveNotes, ...userNotes].find((entry) => entry.note.id === parentId);
+  if (
+    !parent ||
+    !isRenderableStoredReviewNote(parent) ||
+    !reviewNoteVisibleByPolicy(parent.note, state.showAgentNotes)
+  ) {
+    return null;
+  }
+  return parent.note.id;
 }
 
 /** Preserve and re-resolve a draft only while its addressed content still exists. */
@@ -155,19 +183,35 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
             ),
           )
         : undefined;
-      // Stored notes keep their anchors; only their resolution follows the new content.
-      const previousIdentity = new Map(
-        state.document.files.map((file) => [file.key, file.contentIdentity] as const),
-      );
+      // A stored note follows its lines when they only moved. Otherwise it keeps its anchor and
+      // only its resolution follows the new content. Replies carry their parent's anchor, so a
+      // thread moves together.
+      const previousFileByKey = new Map(state.document.files.map((file) => [file.key, file]));
+      const nextFileByKey = new Map(action.document.files.map((file) => [file.key, file]));
+      const anchorTrackers = new Map<string, ReviewAnchorTracker>();
       const reconcileNotes = (notes: ReviewStoredNote[]) => {
         let changed = false;
         const next = notes.map((entry) => {
           const fileKey = entry.note.fileKey;
+          const previousFile = previousFileByKey.get(fileKey);
+          const nextFile = nextFileByKey.get(fileKey);
           // A file returning after a reload without it is not known to have changed.
           const contentChanged =
-            previousIdentity.has(fileKey) &&
-            identityByKey.has(fileKey) &&
-            previousIdentity.get(fileKey) !== identityByKey.get(fileKey);
+            previousFile !== undefined &&
+            nextFile !== undefined &&
+            previousFile.contentIdentity !== nextFile.contentIdentity;
+          if (contentChanged && entry.resolution === "active") {
+            let trackAnchor = anchorTrackers.get(fileKey);
+            if (!trackAnchor) {
+              trackAnchor = createReviewAnchorTracker(previousFile, nextFile);
+              anchorTrackers.set(fileKey, trackAnchor);
+            }
+            const anchor = trackAnchor(entry.note.anchor);
+            if (anchor) {
+              changed = true;
+              return { ...entry, note: { ...entry.note, anchor } };
+            }
+          }
           const resolution = reconcileReviewNoteResolution(entry, contentChanged);
           if (resolution === entry.resolution) return entry;
           changed = true;
@@ -236,13 +280,14 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         ? state
         : { ...state, liveNotes: [...state.liveNotes, ...action.notes] };
     case "notes/remove-live": {
+      const removed = state.liveNotes.find((entry) => entry.note.id === action.noteId);
       const liveNotes = withoutNote(state.liveNotes, action.noteId);
       return liveNotes === state.liveNotes
         ? state
         : {
             ...state,
             liveNotes,
-            activeNoteId: state.activeNoteId === action.noteId ? null : state.activeNoteId,
+            activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, liveNotes, state.userNotes),
           };
     }
     case "notes/clear": {
@@ -267,13 +312,14 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       };
     }
     case "notes/remove-user": {
+      const removed = state.userNotes.find((entry) => entry.note.id === action.noteId);
       const userNotes = withoutNote(state.userNotes, action.noteId);
       return userNotes === state.userNotes
         ? state
         : {
             ...state,
             userNotes,
-            activeNoteId: state.activeNoteId === action.noteId ? null : state.activeNoteId,
+            activeNoteId: nextActiveNoteIdAfterRemoval(state, removed, state.liveNotes, userNotes),
           };
     }
     case "draft/start":

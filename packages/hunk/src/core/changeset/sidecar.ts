@@ -155,6 +155,8 @@ export function findSidecarFileContext(
   }
 
   return (
-    sidecar.files.find((file) => file.path === currentPath || file.path === previousPath) ?? null
+    sidecar.files.find((file) => file.path === currentPath) ??
+    sidecar.files.find((file) => file.path === previousPath) ??
+    null
   );
 }

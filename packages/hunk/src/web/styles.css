@@ -42,6 +42,34 @@ body {
   white-space: nowrap;
 }
 
+/* A pane and its resize edge share one landmark, and both stay flex items of the page. */
+.pane-landmark {
+  display: contents;
+}
+
+/* Off screen until the keyboard reaches it, then over the toolbar's corner. */
+.skip-link {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 100;
+  padding: 4px 12px;
+  color: var(--hunk-text);
+  background: var(--hunk-panel);
+  border: 1px solid var(--hunk-border);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .column-probe {
   position: absolute;
   visibility: hidden;
@@ -149,8 +177,8 @@ body {
 
 /* -- Toolbar ---------------------------------------------------------------------------- */
 
-/* One row, never wrapping: narrow windows drop labels first, then the stats, and collapse the
-   filter field last (see the media queries at the end of this section). */
+/* One row, never wrapping: narrow windows drop labels, then the stats, collapse the filter field,
+   and last move controls into the View menu (see the media queries at the end of this file). */
 .toolbar {
   position: relative;
   z-index: 10;
@@ -185,6 +213,7 @@ body {
 }
 
 .review-title {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
@@ -270,7 +299,7 @@ body {
   box-shadow: none;
 }
 
-.toolbar .tool-button:disabled {
+.toolbar .tool-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
 }
 
@@ -350,7 +379,7 @@ body {
   border-color: var(--hunk-accent);
 }
 
-.tool-button:disabled {
+.tool-button:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--hunk-muted);
 }
@@ -433,7 +462,7 @@ body {
   cursor: pointer;
 }
 
-.menu-row:hover:not(:disabled),
+.menu-row:hover:not(:disabled, [aria-disabled="true"]),
 .menu-row:focus-visible {
   background: var(--hunk-panel-alt);
 }
@@ -442,7 +471,7 @@ body {
   outline-offset: -2px;
 }
 
-.menu-row:disabled {
+.menu-row:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--hunk-muted);
 }
@@ -637,6 +666,11 @@ body {
   outline-offset: -2px;
 }
 
+/* Threads clip what they hold, so a focused card draws its ring inside too. */
+.note-card:focus-visible {
+  outline-offset: -2px;
+}
+
 .menu:focus-visible {
   outline-offset: -1px;
 }
@@ -664,6 +698,190 @@ body {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* What the review is of, when its source said: a title line and a quiet line of facts. */
+.review-info {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 9px 14px 8px;
+  color: var(--hunk-muted);
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--hunk-background);
+  border-bottom: 1px solid var(--hunk-border);
+}
+
+.review-info-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-info-title {
+  display: -webkit-box;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--hunk-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.review-info-title a {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+.review-info-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The clamped title clips an outset ring. */
+.review-info-title a:focus-visible {
+  outline-offset: -2px;
+}
+
+.review-info-id {
+  font-weight: 400;
+  color: var(--hunk-muted);
+}
+
+/* The word carries the state; the dot's color only repeats it. */
+.review-info-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--hunk-text);
+  background: var(--hunk-panel-alt);
+  border: 1px solid var(--hunk-border);
+  border-radius: 9px;
+}
+
+.review-info-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--hunk-muted);
+  border-radius: 50%;
+}
+
+.review-info-state[data-state="open"]::before {
+  background: var(--hunk-badge-added);
+}
+
+.review-info-state[data-state="closed"]::before {
+  background: var(--hunk-badge-removed);
+}
+
+.review-info-state[data-state="merged"]::before {
+  background: var(--hunk-accent);
+}
+
+.review-info-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  min-width: 0;
+}
+
+.review-info-facts > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-info-refs code,
+.review-info-revision code {
+  font-family: var(--code-font);
+  font-size: 11.5px;
+  color: var(--hunk-text);
+}
+
+.review-info-revision {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 0 5px;
+  font: inherit;
+  color: var(--hunk-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.review-info-revision:hover {
+  color: var(--hunk-text);
+  background: var(--hunk-panel-alt);
+}
+
+.review-info-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--hunk-text);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.review-info-toggle:hover {
+  background: var(--hunk-panel-alt);
+}
+
+.review-info-commits {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.review-info-commits li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 26px;
+}
+
+.review-info-commit-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hunk-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-info-commit-meta {
+  flex: none;
 }
 
 /* One line, 40px, always: the loading state reserves the same height. */
@@ -800,6 +1018,8 @@ body {
 
 .file-name {
   flex: 0 1 auto;
+  margin: 0;
+  font-weight: inherit;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -892,10 +1112,12 @@ body {
   box-shadow: inset 0 0 0 1px var(--hunk-file-modified);
 }
 
+/* One pixel, not zero: Chromium leaves text in an empty clipped box out of a copied selection. */
 .hidden-char > .hidden-char-source {
   display: inline-block;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
   overflow: hidden;
   font-size: 0;
 }
@@ -1046,6 +1268,16 @@ body {
 .gap-separator .icon {
   flex: none;
   margin-right: 6px;
+}
+
+/* The function or section the next hunk is in. It gives way first when the row runs short. */
+.gap-context {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 14px;
+  overflow: hidden;
+  font-family: var(--code-font);
+  text-overflow: ellipsis;
 }
 
 /* The additions column's half of a split-view gap row: the same band with no words, so the two
@@ -2791,7 +3023,7 @@ body {
 /* -- Review bar ------------------------------------------------------------------------ */
 
 /* One 34px row along the bottom. It never wraps: narrow windows drop the key hints, then the
-   next file's path, then the note count's word (see the media queries below). */
+   next file's directory and the progress track, then words (see the media queries below). */
 .review-bar {
   display: flex;
   flex: none;
@@ -2853,6 +3085,7 @@ body {
 }
 
 .bar-next {
+  overflow: hidden;
   flex: 0 1 auto;
   min-width: 0;
   margin-left: -6px;
@@ -2874,13 +3107,17 @@ body {
 }
 
 .bar-next-dir {
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .bar-next-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bar-all-viewed {
@@ -2971,14 +3208,20 @@ body {
   }
 }
 
+/* Narrow bars name the next file without its directory. The track goes too: the count beside it
+   says the same, and the name needs the room once the bar also counts notes. */
 @media (max-width: 640px) {
-  .bar-next-path {
+  .bar-next-dir,
+  .review-bar .progress-track {
     display: none;
   }
 }
 
 /* Hidden labels stay in the accessibility tree: they name their buttons. */
 @media (max-width: 560px) {
+  .bar-next-detail,
+  .bar-copy-detail,
+  .bar-all-viewed-label,
   .bar-notes-word {
     position: absolute;
     width: 1px;
@@ -2989,8 +3232,8 @@ body {
   }
 }
 
-/* Narrow toolbars drop words before controls, then the stats, and collapse the filter last;
-   the row itself never wraps. */
+/* Narrow toolbars drop words and stats, then narrow and collapse the filter, then drop the View
+   button's label, and last move controls into the View menu; the row itself never wraps. */
 /* Hidden labels stay in the accessibility tree: they name their icon buttons. */
 @media (max-width: 1180px) {
   .commands-button .pill-label {
@@ -3000,6 +3243,17 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* A narrow title takes a second line before it is cut; commit rows keep the title and revision. */
+@media (max-width: 600px) {
+  .review-info-title {
+    -webkit-line-clamp: 2;
+  }
+
+  .review-info-commit-meta {
+    display: none;
   }
 }
 
@@ -3014,6 +3268,13 @@ body {
   .toolbar-stats,
   .filter-field .shared-hint ~ .filter-key {
     display: none;
+  }
+}
+
+/* The filter gives up its spare width before the title is cut down to a stub. */
+@media (max-width: 900px) {
+  .filter-field {
+    width: 164px;
   }
 }
 
@@ -3037,7 +3298,7 @@ body {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 790px) {
   .filter-field {
     flex: none;
     min-width: 0;
@@ -3058,5 +3319,151 @@ body {
 
   .filter-field:not(:focus-within) :is(.shared-hint, .filter-key) {
     display: none;
+  }
+}
+
+.menu-narrow-only,
+.view-busy {
+  display: none;
+}
+
+.view-icon {
+  display: inline-flex;
+}
+
+/* Keeps the layout rows' shortcuts in one column, whichever row is checked. */
+.menu-row-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+}
+
+/* Below this the buttons would leave the title a stub, so they move into the View menu. */
+@media (max-width: 600px) {
+  .toolbar,
+  .review-bar {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .toolbar-title {
+    min-width: 0;
+  }
+
+  .toolbar-controls {
+    gap: 4px;
+  }
+
+  .toolbar :is(.toolbar-layout, .toolbar-separator, .toolbar-action, .commands-button) {
+    display: none;
+  }
+
+  .menu-narrow-only {
+    display: block;
+  }
+
+  .view-busy {
+    display: inline-flex;
+  }
+
+  .view-button[data-refreshing="true"] .view-icon {
+    display: none;
+  }
+
+  /* The gap is smaller here than these negative margins, so the buttons would overlap. */
+  .bar-next,
+  .bar-notes {
+    margin-inline: 0;
+  }
+
+  .toolbar .menu {
+    min-width: 0;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 54px);
+    overflow: auto;
+  }
+}
+
+/* -- Forced colors (Windows High Contrast and the like) --------------------------------- */
+
+/* The browser replaces every background, border color, and shadow with the reader's own few
+   colors, so a state drawn only with those disappears. Each such state is redrawn here in
+   system colors: Highlight marks what is selected or on. Changed lines keep their `+` and `-`
+   (stream/PierreFileView.tsx). */
+@media (forced-colors: active) {
+  .menu-switch {
+    box-sizing: border-box;
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+  }
+
+  .menu-switch::after {
+    top: 1px;
+    left: 1px;
+    background: ButtonText;
+  }
+
+  .menu-row[aria-checked="true"] .menu-switch {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .menu-row[aria-checked="true"] .menu-switch::after {
+    left: 13px;
+    background: HighlightText;
+  }
+
+  .segmented button[aria-checked="true"],
+  .segmented.icon-segmented button[aria-checked="true"],
+  .tool-button[aria-pressed="true"],
+  .toolbar .tool-button[aria-pressed="true"],
+  .toolbar .tool-button[aria-pressed="true"]:hover:not(:disabled) {
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  .toolbar .status[data-state="connected"],
+  .progress-fill {
+    background: CanvasText;
+  }
+
+  .progress-track {
+    outline: 1px solid CanvasText;
+  }
+
+  .hunk-rail {
+    background: Highlight;
+  }
+
+  .agent-highlight {
+    background: transparent;
+    outline: 2px solid Highlight;
+  }
+
+  /* A forced border shows even where the theme leaves it transparent, so an unselected row
+     would carry the selected row's bar. */
+  .flat-file,
+  .notes-row {
+    border-left-color: Canvas;
+  }
+
+  .side-panel-tabs [role="tab"] {
+    border-bottom-color: Canvas;
+  }
+
+  .flat-file[data-selected],
+  .notes-row[data-active] {
+    border-left-color: Highlight;
+  }
+
+  .side-panel-tabs [role="tab"][aria-selected="true"] {
+    border-bottom-color: Highlight;
+  }
+
+  .menu [role="option"][data-active],
+  .picker-option[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

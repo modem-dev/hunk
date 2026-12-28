@@ -917,4 +917,92 @@ describe("createWatchController", () => {
     expect(newSource.closes).toBe(0);
     expect(errors).toEqual([]);
   });
+
+  test("compares later checks with the baseline a refresh's own reload captured", async () => {
+    const clock = new FakeWatchClock();
+    const source = fakeSource();
+    const signatures = ["edit-1", "edit-2"];
+    let refreshes = 0;
+    const controller = createWatchController({
+      initialSignature: "old",
+      clock,
+      createEventSource: source.create,
+      getSignature: () => signatures.shift()!,
+      refresh: () => {
+        refreshes++;
+        // A second edit landed before this reload read its content.
+        expect(controller.rebase("edit-2")).toBe(true);
+      },
+    });
+
+    source.event();
+    clock.advance(200);
+    await settle();
+    expect(controller.getState().appliedSignature).toBe("edit-2");
+
+    source.event();
+    clock.advance(200);
+    await settle();
+    expect(refreshes).toBe(1);
+    expect(source.closes).toBe(0);
+  });
+
+  test("keeps the requesting signature when a refresh's reload captured no baseline", async () => {
+    const clock = new FakeWatchClock();
+    const source = fakeSource();
+    let checks = 0;
+    const controller = createWatchController({
+      initialSignature: "old",
+      clock,
+      createEventSource: source.create,
+      getSignature: () => (++checks, "new"),
+      refresh: () => {
+        controller.rebase(undefined);
+      },
+    });
+
+    source.event();
+    clock.advance(200);
+    await settle();
+    expect(checks).toBe(1);
+    expect(controller.getState().appliedSignature).toBe("new");
+  });
+
+  test("checks an unrequested reload without a baseline at once", async () => {
+    const clock = new FakeWatchClock();
+    const source = fakeSource();
+    let refreshes = 0;
+    const controller = createWatchController({
+      initialSignature: "same",
+      clock,
+      createEventSource: source.create,
+      getSignature: () => "same",
+      refresh: () => {
+        refreshes++;
+      },
+    });
+    source.ready();
+    await settle();
+
+    expect(controller.rebase(undefined)).toBe(true);
+    await settle();
+    expect(refreshes).toBe(1);
+  });
+
+  test("refuses to continue a degraded or closed watch", () => {
+    const clock = new FakeWatchClock();
+    const source = fakeSource();
+    const controller = createWatchController({
+      initialSignature: "same",
+      clock,
+      createEventSource: source.create,
+      getSignature: () => "same",
+      refresh: () => {},
+    });
+
+    source.error(Object.assign(new Error("no watches left"), { code: "ENOSPC" }));
+    expect(controller.rebase("same")).toBe(false);
+    controller.close();
+    expect(controller.rebase("same")).toBe(false);
+  });
 });

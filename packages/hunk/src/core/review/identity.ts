@@ -12,17 +12,6 @@
  * transport that verifies bytes, not here.
  */
 
-/** Four independent 32-bit FNV-1a lanes, giving a 128-bit identity from one pass. */
-const LANE_SEEDS = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b] as const;
-const LANE_PRIMES = [0x01000193, 0x01000199, 0x01000187, 0x0100019d] as const;
-
-/** Mix one UTF-16 code unit into every lane. */
-function mixLanes(lanes: number[], code: number) {
-  for (let lane = 0; lane < lanes.length; lane += 1) {
-    lanes[lane] = Math.imul(lanes[lane]! ^ code, LANE_PRIMES[lane]!);
-  }
-}
-
 /** Render one lane as eight lowercase hex characters. */
 function laneHex(value: number) {
   return (value >>> 0).toString(16).padStart(8, "0");
@@ -31,22 +20,41 @@ function laneHex(value: number) {
 /**
  * Hash an ordered sequence of strings into one stable identity.
  *
- * Each part is length-framed, so `["ab", "c"]` and `["a", "bc"]` cannot collide by
+ * Runs four independent 32-bit FNV-1a lanes over every UTF-16 code unit, giving a 128-bit identity
+ * from one pass. Each part is length-framed, so `["ab", "c"]` and `["a", "bc"]` cannot collide by
  * concatenation — the failure mode a naive join invites when parts are user-controlled
  * paths and file contents.
+ *
+ * Startup hashes every line of the changeset before the first frame, so the lanes stay in local
+ * integers and the mixing step is written out in both loops instead of going through a helper.
  */
 export function reviewContentDigest(parts: readonly string[]): string {
-  const lanes = [...LANE_SEEDS];
+  let lane0 = 0x811c9dc5;
+  let lane1 = 0x01000193;
+  let lane2 = 0x9e3779b9;
+  let lane3 = 0x85ebca6b;
+
   for (const part of parts) {
-    for (const code of `${part.length}:`) {
-      mixLanes(lanes, code.charCodeAt(0));
+    const frame = `${part.length}:`;
+    for (let index = 0; index < frame.length; index += 1) {
+      const code = frame.charCodeAt(index);
+      lane0 = Math.imul(lane0 ^ code, 0x01000193);
+      lane1 = Math.imul(lane1 ^ code, 0x01000199);
+      lane2 = Math.imul(lane2 ^ code, 0x01000187);
+      lane3 = Math.imul(lane3 ^ code, 0x0100019d);
     }
-    for (let index = 0; index < part.length; index += 1) {
-      mixLanes(lanes, part.charCodeAt(index));
+
+    // One pass past the end mixes the separator that closes every part.
+    for (let index = 0; index <= part.length; index += 1) {
+      const code = index < part.length ? part.charCodeAt(index) : 0x1f;
+      lane0 = Math.imul(lane0 ^ code, 0x01000193);
+      lane1 = Math.imul(lane1 ^ code, 0x01000199);
+      lane2 = Math.imul(lane2 ^ code, 0x01000187);
+      lane3 = Math.imul(lane3 ^ code, 0x0100019d);
     }
-    mixLanes(lanes, 0x1f);
   }
-  return lanes.map(laneHex).join("");
+
+  return laneHex(lane0) + laneHex(lane1) + laneHex(lane2) + laneHex(lane3);
 }
 
 export interface ReviewFileContentIdentityInput {

@@ -18,6 +18,11 @@
  * A launch failure is reported without the URL, because opener diagnostics end up in
  * terminals, logs, and bug reports.
  */
+import {
+  formatReviewAddress,
+  REVIEW_ADDRESS_FRAGMENT_KEY,
+  type ReviewAddress,
+} from "../../core/review/address";
 import { openUrlInBrowser, type OpenUrlResult } from "../../core/process/openUrl";
 import { resolveSessionBrokerConfig } from "../../session/broker/brokerConfig";
 import type { OpenedReviewResult } from "../../session/types";
@@ -31,11 +36,23 @@ export interface OpenSessionReviewOptions {
   open: boolean;
   env?: NodeJS.ProcessEnv;
   openUrl?: ReviewUrlOpener;
+  /** Where in the review the page starts; absent starts at its first hunk. */
+  address?: ReviewAddress;
 }
 
 /** The URL a browser opens to review this process's session. */
-export function sessionReviewUrl(sessionId: string, env?: NodeJS.ProcessEnv) {
-  return reviewProcessUrl(resolveSessionBrokerConfig(env).httpOrigin, sessionId);
+export function sessionReviewUrl(
+  sessionId: string,
+  env?: NodeJS.ProcessEnv,
+  address?: ReviewAddress,
+) {
+  const url = reviewProcessUrl(resolveSessionBrokerConfig(env).httpOrigin, sessionId);
+  if (!address) return url;
+  // The capability already opened the fragment, so the address joins it as a second parameter.
+  const parameter = new URLSearchParams({
+    [REVIEW_ADDRESS_FRAGMENT_KEY]: formatReviewAddress(address),
+  });
+  return `${url}&${parameter}`;
 }
 
 /** Open this session's review in a browser, or return its URL when asked not to open it. */
@@ -43,7 +60,7 @@ export async function openSessionReview(
   sessionId: string,
   options: OpenSessionReviewOptions,
 ): Promise<OpenedReviewResult> {
-  const url = sessionReviewUrl(sessionId, options.env);
+  const url = sessionReviewUrl(sessionId, options.env, options.address);
   if (!options.open) {
     return { opened: false, url };
   }

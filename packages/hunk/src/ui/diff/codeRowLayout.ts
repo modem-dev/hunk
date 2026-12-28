@@ -55,24 +55,93 @@ export type CodeRowLayoutPlan =
       wrappedLineCount: number;
     };
 
-/** Plan one cell from its concrete outer width, prefix, gutter, and wrapping policy. */
-function planCodeCellLayout(
-  spans: RenderSpan[],
-  width: number,
-  prefixWidth: number,
-  gutterWidth: number,
-  wrapLines: boolean,
-): CodeCellLayoutPlan {
-  const contentWidth = Math.max(0, width - prefixWidth - gutterWidth);
-  let measuredWrappedLineCount: number | undefined;
+/** Columns one code cell reserves before any of its text is measured. */
+export type CodeCellColumns = Omit<CodeCellLayoutPlan, "wrappedLineCount">;
+
+/** Split a cell's outer width into its prefix, gutter, and remaining code columns. */
+function codeCellColumns(width: number, prefixWidth: number, gutterWidth: number): CodeCellColumns {
   return {
     width,
     prefixWidth,
     gutterWidth,
-    contentWidth,
+    contentWidth: Math.max(0, width - prefixWidth - gutterWidth),
+  };
+}
+
+const CODE_ROW_PREFIX_WIDTH = 1;
+
+/** Return the columns kept free for the add-note badge at the right edge of a code row. */
+function addNoteBadgeColumns({
+  wrapLines,
+  reserveAddNoteColumn = false,
+  showAddNoteBadge = false,
+}: CodeRowLayoutOptions) {
+  return showAddNoteBadge || (wrapLines && reserveAddNoteColumn)
+    ? CODE_ROW_ADD_NOTE_BADGE_WIDTH
+    : 0;
+}
+
+/**
+ * Resolve the columns every split code row shares under one set of layout inputs.
+ *
+ * Column widths never depend on a row's text, so callers may resolve them once per section.
+ */
+export function resolveSplitCodeColumns(options: CodeRowLayoutOptions) {
+  const { width, lineNumberDigits, showLineNumbers } = options;
+  const { leftWidth: leftPaneWidth, rightWidth: rightPaneWidth } = resolveSplitPaneWidths(width);
+  const addNoteBadgeWidth = addNoteBadgeColumns(options);
+
+  /** Resolve one pane's cell columns from the width left after trailing affordances. */
+  const cell = (cellWidth: number) =>
+    codeCellColumns(
+      cellWidth,
+      CODE_ROW_PREFIX_WIDTH,
+      resolveSplitCellGeometry(cellWidth, lineNumberDigits, showLineNumbers, CODE_ROW_PREFIX_WIDTH)
+        .gutterWidth,
+    );
+
+  return {
+    leftPaneWidth,
+    rightPaneWidth,
+    addNoteBadgeWidth,
+    left: cell(leftPaneWidth),
+    right: cell(Math.max(0, rightPaneWidth - addNoteBadgeWidth)),
+  };
+}
+
+/** Resolve the columns every unified code row shares under one set of layout inputs. */
+export function resolveUnifiedCodeColumns(options: CodeRowLayoutOptions) {
+  const { width, lineNumberDigits, showLineNumbers } = options;
+  const addNoteBadgeWidth = addNoteBadgeColumns(options);
+  const cellWidth = Math.max(0, width - addNoteBadgeWidth);
+
+  return {
+    addNoteBadgeWidth,
+    cell: codeCellColumns(
+      cellWidth,
+      CODE_ROW_PREFIX_WIDTH,
+      resolveUnifiedCellGeometry(
+        cellWidth,
+        lineNumberDigits,
+        showLineNumbers,
+        CODE_ROW_PREFIX_WIDTH,
+      ).gutterWidth,
+    ),
+  };
+}
+
+/** Plan one cell's wrapping inside its resolved columns, measuring text only when asked. */
+function planCodeCellLayout(
+  spans: RenderSpan[],
+  columns: CodeCellColumns,
+  wrapLines: boolean,
+): CodeCellLayoutPlan {
+  let measuredWrappedLineCount: number | undefined;
+  return {
+    ...columns,
     get wrappedLineCount() {
       measuredWrappedLineCount ??= wrapLines
-        ? measureWrappedSpansLineCount(spans, contentWidth)
+        ? measureWrappedSpansLineCount(spans, columns.contentWidth)
         : 1;
       return measuredWrappedLineCount;
     },
@@ -82,14 +151,7 @@ function planCodeCellLayout(
 /** Plan all width-sensitive terminal geometry for one complete planned code row. */
 export function planCodeRowLayout(
   plannedRow: PlannedReviewRow,
-  {
-    width,
-    lineNumberDigits,
-    showLineNumbers,
-    wrapLines,
-    reserveAddNoteColumn = false,
-    showAddNoteBadge = false,
-  }: CodeRowLayoutOptions,
+  options: CodeRowLayoutOptions,
 ): CodeRowLayoutPlan | null {
   if (plannedRow.kind !== "diff-row") {
     return null;
@@ -100,52 +162,25 @@ export function planCodeRowLayout(
     return null;
   }
 
-  const prefixWidth = 1;
+  const { wrapLines } = options;
   // Range guides render in the pane's external annotation gutter and never consume code width.
   const trailingGuideWidth = 0;
-  const addNoteBadgeWidth =
-    showAddNoteBadge || (wrapLines && reserveAddNoteColumn) ? CODE_ROW_ADD_NOTE_BADGE_WIDTH : 0;
 
   if (row.type === "split-line") {
-    const { leftWidth: leftPaneWidth, rightWidth: rightPaneWidth } = resolveSplitPaneWidths(width);
-    const rightWidth = Math.max(0, rightPaneWidth - trailingGuideWidth - addNoteBadgeWidth);
-    const leftGeometry = resolveSplitCellGeometry(
-      leftPaneWidth,
-      lineNumberDigits,
-      showLineNumbers,
-      prefixWidth,
-    );
-    const rightGeometry = resolveSplitCellGeometry(
-      rightWidth,
-      lineNumberDigits,
-      showLineNumbers,
-      prefixWidth,
-    );
-    const left = planCodeCellLayout(
-      row.left.spans,
-      leftPaneWidth,
-      prefixWidth,
-      leftGeometry.gutterWidth,
-      wrapLines,
-    );
-    const right = planCodeCellLayout(
-      row.right.spans,
-      rightWidth,
-      prefixWidth,
-      rightGeometry.gutterWidth,
-      wrapLines,
-    );
+    const columns = resolveSplitCodeColumns(options);
+    const left = planCodeCellLayout(row.left.spans, columns.left, wrapLines);
+    const right = planCodeCellLayout(row.right.spans, columns.right, wrapLines);
 
     let measuredWrappedLineCount: number | undefined;
     return {
       kind: "split",
       left,
       right,
-      leftPaneWidth,
-      rightPaneWidth,
+      leftPaneWidth: columns.leftPaneWidth,
+      rightPaneWidth: columns.rightPaneWidth,
       noteGuideSide: plannedRow.noteGuideSide,
       trailingGuideWidth,
-      addNoteBadgeWidth,
+      addNoteBadgeWidth: columns.addNoteBadgeWidth,
       get wrappedLineCount() {
         measuredWrappedLineCount ??= Math.max(left.wrappedLineCount, right.wrappedLineCount);
         return measuredWrappedLineCount;
@@ -153,31 +188,17 @@ export function planCodeRowLayout(
     };
   }
 
-  const cellWidth = Math.max(0, width - trailingGuideWidth - addNoteBadgeWidth);
-  const cellGeometry = resolveUnifiedCellGeometry(
-    cellWidth,
-    lineNumberDigits,
-    showLineNumbers,
-    prefixWidth,
-  );
-  const cell = planCodeCellLayout(
-    row.cell.spans,
-    cellWidth,
-    prefixWidth,
-    cellGeometry.gutterWidth,
-    wrapLines,
-  );
+  const columns = resolveUnifiedCodeColumns(options);
+  const cell = planCodeCellLayout(row.cell.spans, columns.cell, wrapLines);
 
-  let measuredWrappedLineCount: number | undefined;
   return {
     kind: "unified",
     cell,
     noteGuideSide: plannedRow.noteGuideSide,
     trailingGuideWidth,
-    addNoteBadgeWidth,
+    addNoteBadgeWidth: columns.addNoteBadgeWidth,
     get wrappedLineCount() {
-      measuredWrappedLineCount ??= cell.wrappedLineCount;
-      return measuredWrappedLineCount;
+      return cell.wrappedLineCount;
     },
   };
 }

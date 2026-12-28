@@ -2,7 +2,7 @@
 /**
  * Previews a binary image file in place of "Binary file skipped": side by side, swipe, or
  * onion skin, with dimensions and byte sizes, over a checkerboard for transparency. An added or
- * deleted image shows its one side. Swipe and onion skin draw both images at one scale,
+ * deleted image, or one opened on its own, shows its one side. Swipe and onion skin draw both images at one scale,
  * anchored top-left, so images of different sizes overlay at their true relative size.
  *
  * Each side's `bytes` resource is read whole (refused past `MAX_REVIEW_BYTES_RESOURCE_BYTES`),
@@ -19,7 +19,7 @@ import {
   type ReviewResourceDescriptor,
 } from "../../core/review/resources";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
-import type { ReviewSide } from "../../core/review/types";
+import type { ReviewFileChangeKind, ReviewSide } from "../../core/review/types";
 import { reviewErrorMessage } from "../../session/reviewErrorCatalog";
 import { ReviewApiError } from "../transport/apiClient";
 import {
@@ -114,19 +114,22 @@ function useSideImage(descriptor: ReviewResourceDescriptor | undefined): SideIma
 }
 
 /** One side's caption: which side, dimensions, and size. */
-function caption(label: string, image: Extract<SideImage, { status: "ready" }>) {
-  return [label, `${image.width} × ${image.height}`, formatPreviewBytes(image.size)].join(" · ");
+function caption(label: string | undefined, image: Extract<SideImage, { status: "ready" }>) {
+  return [label, `${image.width} × ${image.height}`, formatPreviewBytes(image.size)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export interface ImagePreviewProps {
   path: string;
   fileKey: string;
+  changeKind: ReviewFileChangeKind;
   /** What the stream shows when there is nothing to preview. */
   fallback: ReactNode;
 }
 
 /** The image preview for one binary file. */
-export function ImagePreview({ path, fileKey, fallback }: ImagePreviewProps) {
+export function ImagePreview({ path, fileKey, changeKind, fallback }: ImagePreviewProps) {
   const context = useContext(PreviewContext);
   const descriptors = context?.resources(fileKey) ?? [];
   const bytesFor = (side: ReviewSide) =>
@@ -180,8 +183,11 @@ export function ImagePreview({ path, fileKey, fallback }: ImagePreviewProps) {
     return { ...entry, image: size ? { ...image, width: size.width, height: size.height } : image };
   });
   const single = ready.length === 1;
-  const label = (entry: (typeof ready)[number]) =>
-    single ? (entry.side === "old" ? "Deleted" : "Added") : entry.label;
+  // A lone image is the added or deleted one, or a file opened to be looked at, which is neither.
+  const label = (entry: (typeof ready)[number]) => {
+    if (!single) return entry.label;
+    return changeKind === "new" ? "Added" : changeKind === "deleted" ? "Deleted" : undefined;
+  };
   // Both sides share one drawing box in the stacked modes, sized from the larger image, so swipe
   // and onion skin line up pixel for pixel; side by side, each side gets its own size.
   const boxFor = (sides: typeof ready) => {
@@ -209,7 +215,7 @@ export function ImagePreview({ path, fileKey, fallback }: ImagePreviewProps) {
       className={className}
       style={{ ...(box.width > 0 ? { width: box.width, height: box.height } : {}), ...style }}
       src={entry.image.url}
-      alt={`${label(entry)}: ${revealReviewHiddenText(path)}`}
+      alt={[label(entry), revealReviewHiddenText(path)].filter(Boolean).join(": ")}
       draggable={false}
       onLoad={(event) => {
         const { naturalWidth, naturalHeight } = event.currentTarget;

@@ -5,20 +5,16 @@ import type {
 } from "@opentui/core";
 import { MouseButton } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { claimJobControlInterrupt } from "../core/process/jobControl";
 import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
 import { DOCUMENT_COMMAND_NAMES } from "../core/run/documentCommandCatalog";
+import {
+  WEB_LOCAL_COMMAND_NAMES,
+  WEB_LOCAL_FIXED_COMMAND_NAMES,
+} from "../core/run/webLocalCommandCatalog";
 import type {
   ExtensionCanonicalResolvedLayout,
   ExtensionReviewReloadResult,
@@ -47,9 +43,12 @@ import type { HunkSessionBrokerClient } from "../session/broker/brokerClient";
 import type { ReviewRefreshResult } from "../session/reviewProtocol";
 import { reviewErrorMessage } from "../session/reviewErrorCatalog";
 import type { ReloadedSessionResult, ReloadSessionOptions } from "../session/types";
-// Keep lightweight interaction chrome synchronous: first-use lazy suspension otherwise
-// delays its visible commit behind React's Suspense fallback/retry throttle.
+// Keep every dialog synchronous: a first-use lazy import suspends, and React then holds the
+// loaded dialog back for its 300 ms Suspense fallback/retry throttle.
+import { AGENT_SKILL_PROMPT, AgentSkillDialog } from "./components/chrome/AgentSkillDialog";
+import { FeedbackDialog } from "./components/chrome/FeedbackDialog";
 import { HelpDialog } from "./components/chrome/HelpDialog";
+import { ThemeSelectorDialog } from "./components/chrome/ThemeSelectorDialog";
 import { MenuDropdown } from "./components/chrome/MenuDropdown";
 import { MenuBar } from "./components/chrome/MenuBar";
 import { responsiveActiveMenuSpec, responsiveMenuSpecs } from "./components/chrome/menu";
@@ -117,8 +116,8 @@ import {
   isBundledExtensionId,
 } from "./lib/sessionRegistrations";
 import type { CurrentLineAlignment } from "./lib/hunkScroll";
-import type { LineCursor } from "./lib/lineCursors";
-import type { ReviewVerticalStop } from "./lib/reviewVerticalStops";
+import { EMPTY_LINE_CURSORS } from "./lib/lineCursors";
+import { EMPTY_REVIEW_VERTICAL_STOPS } from "./lib/reviewVerticalStops";
 import { useFilePresentationController } from "./fileViews/useFilePresentationController";
 import { useFilePresentationRendering } from "./fileViews/useFilePresentationRendering";
 import { mergeLineHighlightMaps } from "./highlights/merge";
@@ -158,16 +157,6 @@ type FocusArea = "files" | "filter" | "note";
 type StoredFocusArea = Exclude<FocusArea, "filter">;
 
 const FAST_CODE_HORIZONTAL_SCROLL_COLUMNS = 8;
-
-const LazyAgentSkillDialog = lazy(async () => ({
-  default: (await import("./components/chrome/AgentSkillDialog")).AgentSkillDialog,
-}));
-const LazyFeedbackDialog = lazy(async () => ({
-  default: (await import("./components/chrome/FeedbackDialog")).FeedbackDialog,
-}));
-const LazyThemeSelectorDialog = lazy(async () => ({
-  default: (await import("./components/chrome/ThemeSelectorDialog")).ThemeSelectorDialog,
-}));
 
 /** Clamp a value into an inclusive range. */
 function clamp(value: number, min: number, max: number) {
@@ -259,8 +248,9 @@ export function App({
   // App computes layout geometry below this hook call, so the controller reads
   // the current values through a ref instead of a render-time parameter.
   const noteGeometryRef = useRef<AgentNoteGeometrySnapshot | null>(null);
-  const [lineCursors, setLineCursors] = useState<LineCursor[]>([]);
-  const [reviewVerticalStops, setReviewVerticalStops] = useState<ReviewVerticalStop[]>([]);
+  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
+  const [lineCursors, setLineCursors] = useState(EMPTY_LINE_CURSORS);
+  const [reviewVerticalStops, setReviewVerticalStops] = useState(EMPTY_REVIEW_VERTICAL_STOPS);
   const getReviewGeneration = useCallback(
     () => reviewProducer?.getPositionedReviewState()?.generation ?? null,
     [reviewProducer],
@@ -273,10 +263,12 @@ export function App({
   const review = useTerminalReview({
     files: reviewFiles,
     initialShowAgentNotes: bootstrap.initialShowAgentNotes ?? false,
-    lineCursors,
+    lineCursors: cursorLine === "off" ? EMPTY_LINE_CURSORS : lineCursors,
+    revealableLineCursors: lineCursors,
     reviewVerticalStops,
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
+    reviewProducer,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
   });
@@ -329,6 +321,18 @@ export function App({
   const layoutToggleScrollTopRef = useRef<number | null>(null);
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
+  // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
+  // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
+  useEffect(
+    () =>
+      claimJobControlInterrupt(renderer, () => {
+        const selection = selectionActionsRef.current;
+        if (!selection?.copy()) return false;
+        selection.clear();
+        return true;
+      }),
+    [renderer],
+  );
   const [layoutToggleRequestId, setLayoutToggleRequestId] = useState(0);
   const [scrollEdgeRequest, setScrollEdgeRequest] = useState<{
     id: number;
@@ -369,7 +373,6 @@ export function App({
   const [wrapLines, setWrapLines] = useState(bootstrap.initialWrapLines ?? false);
   const [copyDecorations, setCopyDecorations] = useState(bootstrap.initialCopyDecorations ?? false);
   const [codeHorizontalOffset, setCodeHorizontalOffset] = useState(0);
-  const [cursorLine, setCursorLine] = useState<CursorLine>(bootstrap.initialCursorLine ?? "row");
   const [lineCursorAlignmentRequest, setLineCursorAlignmentRequest] = useState<{
     id: number;
     alignment: CurrentLineAlignment;
@@ -410,6 +413,7 @@ export function App({
 
   const {
     activeTheme,
+    adjacentThemes,
     baseTheme,
     themeId,
     themeSelectorItems,
@@ -664,7 +668,10 @@ export function App({
     (message: string) => extensions?.context.notify(message, "warning"),
     [extensions],
   );
+  // Ask `available` about the same public selection the pane renders: null once a filter hides it.
+  const paneSelection = getRenderExtensionSelection();
   const {
+    acceptedPanes,
     beginPaneResize,
     createPaneControls,
     currentLinePaint,
@@ -672,6 +679,8 @@ export function App({
     endPaneResize,
     filesPaneVisible,
     onCurrentLinePaintChange,
+    paneAvailabilityAnswers,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     reportPaneRenderFailure,
@@ -683,8 +692,8 @@ export function App({
     availabilityContext: {
       review: bootstrap.review ?? null,
       files: getRenderExtensionFileViews(),
-      selectedFileId,
-      selectedHunkIndex,
+      selectedFileId: paneSelection.file?.id ?? null,
+      selectedHunkIndex: paneSelection.hunkIndex,
     },
     bodyHeight,
     bodyWidth,
@@ -704,6 +713,7 @@ export function App({
     bodyHeight,
     bodyWidth,
     enabled: bootstrap.input.options.animations !== false,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     resizing: resizingPaneKey !== null,
@@ -714,7 +724,7 @@ export function App({
     [paneLayout.panes],
   );
   const { activePaneKey, activatePane, activateReview, paneSurfaceRef, reviewSurfaceRef } =
-    useActivePaneController({ renderer, visiblePaneKeys });
+    useActivePaneController({ paneLayoutSettled, renderer, visiblePaneKeys });
 
   useEffect(() => {
     if (resizingPaneKey === null) {
@@ -843,7 +853,9 @@ export function App({
           ...HISTORY_COMMAND_NAMES,
           ...DOCUMENT_COMMAND_NAMES,
           ...STATUS_COMMAND_NAMES,
+          ...WEB_LOCAL_COMMAND_NAMES,
         ]),
+        fixedCommandNames: WEB_LOCAL_FIXED_COMMAND_NAMES,
         userBindings: bootstrap.keybindings,
       }),
     [bootstrap.keybindings, registeredExtensionCommands],
@@ -1200,6 +1212,8 @@ export function App({
   const { canRefreshCurrentInput, refreshCurrentInput, triggerRefreshCurrentInput } =
     useCurrentReviewRefreshController({
       input: bootstrap.input,
+      editingNote: review.draftNote !== null,
+      isEditingNote: () => review.store.getSnapshot().draftNote !== null,
       onRegisterWorkspaceRefreshRequest,
       onReloadSession,
       onWatchReloadPending: publishWatchReloadPending,
@@ -1276,8 +1290,7 @@ export function App({
   }, []);
 
   /** Copy the agent skill prompt through the terminal clipboard integration. */
-  const copyAgentSkillPrompt = useCallback(async () => {
-    const { AGENT_SKILL_PROMPT } = await import("./components/chrome/AgentSkillDialog");
+  const copyAgentSkillPrompt = useCallback(() => {
     if (renderer.isOsc52Supported?.() && typeof renderer.copyToClipboardOSC52 === "function") {
       renderer.copyToClipboardOSC52(AGENT_SKILL_PROMPT);
       showTransientNotice("Copied agent skill prompt to clipboard");
@@ -1712,7 +1725,7 @@ export function App({
   const diffSeparatorWidth = Math.max(0, diffContentWidth - 2);
   const diffPaneScreenTop = (showMenuBar ? 1 : 0) + presentedPaneLayout.reviewBounds.y;
 
-  /** Render one pane from the exact accepted host rectangle. */
+  /** Render one pane from its presented rectangle, which can outlast its place in the plan. */
   const renderPane = (planned: PlannedPane) => {
     const selection = getRenderExtensionSelection();
     const { bounds, pane } = planned;
@@ -1729,6 +1742,9 @@ export function App({
         }}
       >
         <ExtensionPaneHost
+          accepted={acceptedPanes.has(pane.registered)}
+          availabilityAnswers={paneAvailabilityAnswers}
+          availabilityRound={paneAvailabilityRound}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}
@@ -1947,6 +1963,7 @@ export function App({
             lineCursorRevealRequest={review.lineCursorRevealRequest}
             lineCursorAlignmentRequest={lineCursorAlignmentRequest}
             theme={activeTheme}
+            adjacentThemes={adjacentThemes}
             width={diffPaneWidth}
             height={diffPaneHeight}
             onActiveAddNoteAffordanceChange={onActiveAddNoteAffordanceChange}
@@ -1993,6 +2010,7 @@ export function App({
       {statusBarVisible ? (
         <StatusLine
           badge={keyboardModeHint ?? null}
+          promptCovered={showHelp || feedback.isOpen}
           snapshot={statusLineSnapshot}
           terminalWidth={terminal.width}
           theme={activeTheme}
@@ -2024,27 +2042,23 @@ export function App({
       ) : null}
 
       {showAgentSkill ? (
-        <Suspense fallback={null}>
-          <LazyAgentSkillDialog
-            copySupported={renderer.isOsc52Supported?.() ?? false}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-            onClose={closeAgentSkill}
-            onCopyPrompt={copyAgentSkillPrompt}
-          />
-        </Suspense>
+        <AgentSkillDialog
+          copySupported={renderer.isOsc52Supported?.() ?? false}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+          onClose={closeAgentSkill}
+          onCopyPrompt={copyAgentSkillPrompt}
+        />
       ) : null}
 
       {feedback.isOpen ? (
-        <Suspense fallback={null}>
-          <LazyFeedbackDialog
-            controller={feedback}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-          />
-        </Suspense>
+        <FeedbackDialog
+          controller={feedback}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+        />
       ) : null}
 
       {showHelp ? (
@@ -2117,18 +2131,16 @@ export function App({
       ) : null}
 
       {themeSelectorOpen ? (
-        <Suspense fallback={null}>
-          <LazyThemeSelectorDialog
-            items={themeSelectorItems}
-            selectedIndex={themeSelectorSelectedIndex}
-            terminalHeight={terminal.height}
-            terminalWidth={terminal.width}
-            theme={baseTheme}
-            onAcceptItem={acceptThemeSelectorItem}
-            onClose={closeThemeSelector}
-            onPreviewItem={previewThemeSelectorItem}
-          />
-        </Suspense>
+        <ThemeSelectorDialog
+          items={themeSelectorItems}
+          selectedIndex={themeSelectorSelectedIndex}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+          onAcceptItem={acceptThemeSelectorItem}
+          onClose={closeThemeSelector}
+          onPreviewItem={previewThemeSelectorItem}
+        />
       ) : null}
     </box>
   );

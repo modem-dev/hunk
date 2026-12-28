@@ -11,9 +11,23 @@ test("the extension directory lists installable extensions", async ({ page }) =>
   // Every card's copy action must carry a command the CLI accepts.
   for (const command of await page.locator(".xcard [data-install]").all()) {
     expect(await command.getAttribute("data-install")).toMatch(
-      /^hunk extension install [\w.-]+\/[\w.-]+$/,
+      /^hunk extension install [\w.-]+\/[\w.-]+(?:@(?:[a-f0-9]{40}|[a-f0-9]{64}))?$/,
     );
   }
+});
+
+test("the reviewed extension links to the same commit its install command requests", async ({
+  page,
+}) => {
+  await page.goto("/extensions/");
+  const repo = "mikeclarke/hunk-reviewed";
+  const card = page.locator(`.xcard[data-name="${repo}"]`);
+  const commit = "622743cd970f521126979ff03738f8f30cf6987874aef5d666a165d8198beb7c";
+  await expect(card.locator("[data-install]")).toHaveAttribute(
+    "data-install",
+    `hunk extension install ${repo}@${commit}`,
+  );
+  await expect(card.locator(`a[href="https://github.com/${repo}/tree/${commit}"]`)).toBeVisible();
 });
 
 test("search and category filters narrow the grid", async ({ page }) => {

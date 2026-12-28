@@ -2,16 +2,13 @@
 
 import { formatCliError } from "./core/run/errors";
 import { formatDiffLineMetadataHandshake } from "./core/process/diffLineMetadata";
+import { explainNativeLibraryError } from "./core/process/nativeLibraryError";
 import { pagePlainText } from "./core/process/pager";
 import { takeProgramResumeToken } from "./core/process/programResume";
 import { startBunChildrenFromProcessEnv } from "./core/process/spawnEnvironment";
 import { writeStdout } from "./core/process/stdout";
 import { prepareStartupPlan } from "./app/startup";
 import { sanitizeTerminalLine, sanitizeTerminalText } from "./lib/terminalText";
-import { serveSessionBrokerDaemon } from "./session/broker/brokerServer";
-import { runSessionCommand } from "./session/agent/commands";
-import { DaemonBuildMismatchError } from "./session/agent/errors";
-import { stringifyJson } from "./session/agent/cliClient";
 
 /**
  * Build a yes/no prompt for commands that must confirm destructive work. A confirmation needs a
@@ -82,12 +79,38 @@ async function createFeedbackConfirm() {
   };
 }
 
+/**
+ * How long a review's loader has the thread to itself before UI modules start to load.
+ *
+ * Evaluating them blocks the event loop for longer than Git needs to start, so going first would
+ * hold back the subprocesses this overlap is meant to hide behind.
+ */
+const INTERACTIVE_PRELOAD_DELAY_MS = 35;
+
+/**
+ * Load the interactive app while its changeset loads.
+ *
+ * Runs only once startup has settled on an interactive review. Failures are left for the real
+ * imports below, which report them.
+ */
+function preloadInteractiveReview() {
+  import("./highlightWorkerClient")
+    .then(({ startHighlightWorker }) => startHighlightWorker())
+    .catch(() => {});
+  // Unreferenced, so a load that fails at once is not held open for modules nobody will use.
+  setTimeout(() => {
+    import("./ui/runInteractiveApp").catch(() => {});
+  }, INTERACTIVE_PRELOAD_DELAY_MS).unref();
+}
+
 async function main() {
   // Taken before anything can start a process, so no child of any command inherits the token.
   const programResumeToken = takeProgramResumeToken();
   // Bun's own spawn calls ignore `process.env` edits (oven-sh/bun#40846); make them follow.
   if (programResumeToken) startBunChildrenFromProcessEnv();
-  const startupPlan = await prepareStartupPlan();
+  const startupPlan = await prepareStartupPlan(undefined, {
+    onInteractiveReviewLoading: preloadInteractiveReview,
+  });
 
   if (startupPlan.kind === "help") {
     writeStdout(startupPlan.text);
@@ -100,6 +123,7 @@ async function main() {
   }
 
   if (startupPlan.kind === "daemon-serve") {
+    const { serveSessionBrokerDaemon } = await import("./session/broker/brokerServer");
     const server = await serveSessionBrokerDaemon();
     await server.stopped;
     return;
@@ -117,6 +141,14 @@ async function main() {
   }
 
   if (startupPlan.kind === "session-command") {
+    // The session wire schemas are built when these modules load, so every other command leaves
+    // them unloaded.
+    const [{ runSessionCommand }, { DaemonBuildMismatchError }, { stringifyJson }] =
+      await Promise.all([
+        import("./session/agent/commands"),
+        import("./session/agent/errors"),
+        import("./session/agent/cliClient"),
+      ]);
     try {
       writeStdout(await runSessionCommand(startupPlan.input));
     } catch (error) {
@@ -300,6 +332,6 @@ async function main() {
 }
 
 await main().catch((error) => {
-  process.stderr.write(formatCliError(error));
+  process.stderr.write(formatCliError(explainNativeLibraryError(error)));
   process.exitCode = 1;
 });

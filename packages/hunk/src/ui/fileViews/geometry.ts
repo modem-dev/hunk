@@ -100,12 +100,23 @@ export function measureFileViewGeometry({
     });
   }
 
+  const noteStops = plannedRows.flatMap((row, planIndex) =>
+    row.kind === "inline-note" && row.note.source !== "draft" && row.note.thread?.noteId
+      ? [[planIndex, row.note.thread.noteId, row.hunkIndex]]
+      : [],
+  );
+
   return {
     bodyHeight,
     hunkAnchorRows,
     hunkBounds,
     hunkSpans: [],
     lineNumberDigits: 1,
+    // The view decides which rows exist, so its identities come from the rows themselves. The
+    // prefix keeps them from ever matching the raw diff this view replaces.
+    lineStopIdentity: `view:${JSON.stringify(rowBounds.map((row) => row.stableKeys))}`,
+    noteStopIdentity: noteStops.length > 0 ? `view:${JSON.stringify(noteStops)}` : "",
+    rowLayoutIdentity: `view:${JSON.stringify(rowBounds.map((row) => [row.key, row.height]))}`,
     // Alternate rows are not Pierre rows, so raw copy selection intentionally remains unavailable.
     plannedRows: [],
     fileViewRows: plannedRows,

@@ -1,3 +1,4 @@
+import { findFileByPath } from "../../core/changeset/diffPaths";
 import type {
   HunkSessionRegistration,
   HunkSessionSnapshot,
@@ -15,26 +16,15 @@ export interface HunkSessionEntryLike {
   snapshot: HunkSessionSnapshot;
 }
 
-function findSelectedFile(session: ListedSession) {
+/** Match the live snapshot's file selection by id, then by path. */
+function findSelectedFile<File extends SessionFileSummary>(
+  files: readonly File[],
+  { selectedFileId, selectedFilePath }: HunkSessionSnapshot["state"],
+): File | null {
   return (
-    session.files.find(
-      (file) =>
-        file.id === session.snapshot.state.selectedFileId ||
-        file.path === session.snapshot.state.selectedFilePath ||
-        file.previousPath === session.snapshot.state.selectedFilePath,
-    ) ?? null
-  );
-}
-
-/** Match one review-export file against the live snapshot's current file selection. */
-function findSelectedReviewFile(entry: HunkSessionEntryLike) {
-  return (
-    entry.registration.info.files.find(
-      (file) =>
-        file.id === entry.snapshot.state.selectedFileId ||
-        file.path === entry.snapshot.state.selectedFilePath ||
-        file.previousPath === entry.snapshot.state.selectedFilePath,
-    ) ?? null
+    files.find((file) => file.id === selectedFileId) ??
+    (selectedFilePath === undefined ? undefined : findFileByPath(files, selectedFilePath)) ??
+    null
   );
 }
 
@@ -85,7 +75,7 @@ export function buildListedHunkSession(entry: HunkSessionEntryLike): ListedSessi
 
 /** Project the focused file and hunk for one Hunk session. */
 export function buildSelectedHunkSessionContext(session: ListedSession): SelectedSessionContext {
-  const selectedFile = findSelectedFile(session);
+  const selectedFile = findSelectedFile(session.files, session.snapshot.state);
 
   return {
     sessionId: session.sessionId,
@@ -115,7 +105,7 @@ export function buildHunkSessionReview(
   entry: HunkSessionEntryLike,
   options: { includePatch?: boolean; includeNotes?: boolean } = {},
 ): SessionReview {
-  const selectedFile = findSelectedReviewFile(entry);
+  const selectedFile = findSelectedFile(entry.registration.info.files, entry.snapshot.state);
   const includePatch = options.includePatch ?? false;
 
   return {
@@ -140,6 +130,11 @@ export function buildHunkSessionReview(
   };
 }
 
+/** Resolve a `--file` filter to the current path notes carry, as commands that add notes do. */
+function resolveNoteFilterPath(session: ListedSession, filePath: string) {
+  return findFileByPath(session.files, filePath)?.path ?? filePath;
+}
+
 /** Return the visible live comments for one Hunk session, optionally filtered to one file. */
 export function listHunkSessionComments(
   session: ListedSession,
@@ -149,9 +144,8 @@ export function listHunkSessionComments(
     return session.snapshot.state.liveComments;
   }
 
-  return session.snapshot.state.liveComments.filter(
-    (comment) => comment.filePath === filter.filePath,
-  );
+  const filePath = resolveNoteFilterPath(session, filter.filePath);
+  return session.snapshot.state.liveComments.filter((comment) => comment.filePath === filePath);
 }
 
 /** Return review notes for one Hunk session, optionally filtered to a file and source. */
@@ -159,8 +153,10 @@ export function listHunkSessionNotes(
   session: ListedSession,
   filter: { filePath?: string; source?: SessionReviewNoteSummary["source"] } = {},
 ): SessionReviewNoteSummary[] {
+  const filePath = filter.filePath ? resolveNoteFilterPath(session, filter.filePath) : undefined;
+
   return (session.snapshot.state.reviewNotes ?? []).filter((note) => {
-    if (filter.filePath && note.filePath !== filter.filePath) {
+    if (filePath && note.filePath !== filePath) {
       return false;
     }
 

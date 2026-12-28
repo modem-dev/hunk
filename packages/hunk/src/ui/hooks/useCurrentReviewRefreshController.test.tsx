@@ -26,6 +26,7 @@ function RefreshHarness({
   onRegister,
   onReload,
   onSetTheme,
+  onSetEditingNote,
   onWatchReloadPending,
   watchRuntime,
 }: {
@@ -33,13 +34,16 @@ function RefreshHarness({
   onController: (controller: CurrentReviewRefreshController) => void;
   onRegister: (request: WorkspaceRefreshRequest) => () => void;
   onSetTheme?: (setTheme: (themeId: string) => void) => void;
+  onSetEditingNote?: (setEditingNote: (editing: boolean) => void) => void;
   onReload: (input: CliInput, options?: ReloadSessionOptions) => Promise<ReloadedSessionResult>;
   onWatchReloadPending?: () => void;
   watchRuntime?: Parameters<typeof useCurrentReviewRefreshController>[0]["watchRuntime"];
 }) {
   const [themeId, setThemeId] = useState("dracula");
+  const [editingNote, setEditingNote] = useState(false);
   const controller = useCurrentReviewRefreshController({
     input,
+    editingNote,
     onRegisterWorkspaceRefreshRequest: onRegister,
     onReloadSession: onReload,
     onWatchReloadPending,
@@ -58,6 +62,7 @@ function RefreshHarness({
   });
   onController(controller);
   onSetTheme?.(setThemeId);
+  onSetEditingNote?.(setEditingNote);
 
   return (
     <box>
@@ -74,6 +79,40 @@ const reloadableInput: CliInput = {
 };
 
 describe("useCurrentReviewRefreshController", () => {
+  test("coalesces watch events until the note editor closes", async () => {
+    let controller!: CurrentReviewRefreshController;
+    let setEditingNote!: (editing: boolean) => void;
+    const reasons: Array<ReloadSessionOptions["reason"]> = [];
+    const setup = await testRender(
+      <RefreshHarness
+        input={reloadableInput}
+        onController={(value) => {
+          controller = value;
+        }}
+        onSetEditingNote={(setter) => {
+          setEditingNote = setter;
+        }}
+        onRegister={() => () => {}}
+        onReload={async (_input, options) => {
+          reasons.push(options?.reason);
+          return reloadedResult;
+        }}
+      />,
+      { width: 20, height: 4 },
+    );
+    try {
+      await act(async () => setup.renderOnce());
+      await act(async () => setEditingNote(true));
+      await controller.refreshWatchedInput();
+      await controller.refreshWatchedInput();
+      expect(reasons).toEqual([]);
+      await act(async () => setEditingNote(false));
+      expect(reasons).toEqual(["watch"]);
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("replaces and cleans up the registered descriptor while refresh operations stay stable", async () => {
     const registered: WorkspaceRefreshRequest[] = [];
     const cleaned: WorkspaceRefreshRequest[] = [];

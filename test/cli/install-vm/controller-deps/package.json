@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "verdaccio": "6.10.1"
+    "verdaccio": "6.11.5"
   }
 }

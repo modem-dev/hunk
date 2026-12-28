@@ -7,6 +7,7 @@ import {
   readWebViewPreferences,
   resolveWebLayout,
   resolveWebViewPreferences,
+  sidebarWidthForKey,
   storeWebViewOverrides,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -14,6 +15,15 @@ import {
 } from "./viewPreferences";
 
 describe("web view preferences", () => {
+  test("resizes the sidebar by key within its bounds", () => {
+    expect(sidebarWidthForKey("ArrowRight", 300)).toBe(316);
+    expect(sidebarWidthForKey("ArrowLeft", 300)).toBe(284);
+    expect(sidebarWidthForKey("ArrowLeft", SIDEBAR_MIN_WIDTH)).toBe(SIDEBAR_MIN_WIDTH);
+    expect(sidebarWidthForKey("Home", 300)).toBe(SIDEBAR_MIN_WIDTH);
+    expect(sidebarWidthForKey("End", 300)).toBe(SIDEBAR_MAX_WIDTH);
+    expect(sidebarWidthForKey("a", 300)).toBeUndefined();
+  });
+
   // Intent: auto layout follows the terminal's threshold in monospace columns, not pixels.
   test("splits in auto layout at the terminal's column threshold", () => {
     const column = 8;

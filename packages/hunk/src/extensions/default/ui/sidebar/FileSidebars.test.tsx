@@ -185,6 +185,19 @@ describe("FlexFileSidebar selected-row reveal", () => {
     }
   });
 
+  test("draws the rows around a selection it scrolled to while mounting", async () => {
+    // Reopening the sidebar mounts it with the review already far down the list.
+    const sidebar = await renderSidebar(fileId(FILE_COUNT - 1));
+    try {
+      const rows = (await sidebar.frame()).split("\n").slice(0, FRAME_ROWS);
+
+      expect(rows.filter((row) => row.trim() === "")).toEqual([]);
+      expect(rows.join("\n")).toContain(fileId(FILE_COUNT - FRAME_ROWS));
+    } finally {
+      await sidebar.destroy();
+    }
+  });
+
   test("keeps the selection visible after expanding and shrinking the viewport", async () => {
     const sidebar = await renderSidebar(fileId(25));
     try {

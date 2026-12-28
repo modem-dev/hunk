@@ -358,6 +358,51 @@ describe("runHeadlessReview", () => {
     await exited;
   });
 
+  test("a soft reload publishes the notes and selection it keeps, never an empty review", async () => {
+    const { bootstrap, left, right } = await createTestHeadlessBootstrap();
+    const lines = Array.from({ length: 40 }, (_unused, index) => `const v${index} = ${index};`);
+    writeFileSync(left, `${lines.join("\n")}\n`);
+    lines[1] = "const v1 = 100;";
+    lines[30] = "const v30 = 300;";
+    writeFileSync(right, `${lines.join("\n")}\n`);
+    const { fake, session, signals, exited } = await startTestHeadlessReview(bootstrap);
+    await session.coordinator.reload(bootstrap.input, { resetApp: false });
+    await fake.dispatch({
+      command: "comment",
+      requestId: "r1",
+      input: { filePath: "after.ts", side: "new", line: 31, summary: "Kept", reveal: true },
+    } as HunkSessionServerMessage);
+    await Promise.resolve();
+    const before = fake.snapshots.at(-1)!.state;
+    expect(before).toMatchObject({ liveCommentCount: 1, selectedHunkIndex: 1 });
+
+    const published = fake.snapshots.length;
+    const result = await session.coordinator.reload(bootstrap.input, { resetApp: false });
+
+    // The first snapshot is the one the reload publishes before the replacement mounts.
+    const during = fake.snapshots[published]!.state;
+    expect(during).toMatchObject({
+      liveCommentCount: 1,
+      liveComments: [{ commentId: "mcp:r1" }],
+      reviewNoteCount: 1,
+      selectedHunkIndex: 1,
+      showAgentNotes: before.showAgentNotes,
+      reviewPublication: { stateRevision: 0 },
+    });
+    expect(result).toMatchObject({ selectedFilePath: "after.ts", selectedHunkIndex: 1 });
+
+    // A resetting reload starts a fresh review, so nothing carries over.
+    const reset = fake.snapshots.length;
+    await session.coordinator.reload(bootstrap.input);
+    expect(fake.snapshots[reset]!.state).toMatchObject({
+      liveCommentCount: 0,
+      selectedHunkIndex: 0,
+    });
+
+    signals.emit("SIGTERM");
+    await exited;
+  });
+
   test("shuts down in order: reloads refused, extensions retired, broker client stopped", async () => {
     const { bootstrap } = await createTestHeadlessBootstrap();
     const { fake, session, exited } = await startTestHeadlessReview(bootstrap);
@@ -528,6 +573,26 @@ describe("runHeadlessReview", () => {
     expect(review.hold.acquired).toBe(0);
   });
 
+  test("names a malformed frame origin instead of starting a daemon that ignores it", async () => {
+    const { bootstrap } = await createTestHeadlessBootstrap({ open: false });
+    let created = false;
+
+    const failure = await runHeadlessReview(bootstrap, {
+      env: { HUNK_REVIEW_FRAME_ORIGINS: "https://evil.example" },
+      createReviewRuntime: () => {
+        created = true;
+        throw new Error("The review must not start.");
+      },
+    }).then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+
+    expect(failure?.name).toBe("HunkUserError");
+    expect(failure?.message).toContain("HUNK_REVIEW_FRAME_ORIGINS accepts exact loopback origins");
+    expect(created).toBe(false);
+  });
+
   test("gives up on a daemon that never answers within the registration bound", async () => {
     const { bootstrap } = await createTestHeadlessBootstrap({ open: false });
     const review = await startTestHeadlessReview(bootstrap, undefined, {
@@ -607,12 +672,13 @@ describe("runHeadlessReview", () => {
     expect(session.getHost()).toBe(host);
     expect(session.runtime.reviewProducer.getPublication().generation).not.toBe(generation);
     expect(session.runtime.reviewProducer.getReviewState()).toBe(host.getSnapshot());
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[0]?.closeCount).toBe(1);
+    // The reload left the watch plan unchanged, so the running observer keeps watching.
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(0);
 
     signals.emit("SIGINT");
     await exited;
-    expect(watch.sources[1]?.closeCount).toBe(1);
+    expect(watch.sources[0]?.closeCount).toBe(1);
   });
 
   test("keeps following a sidecar that lives outside the repository", async () => {
@@ -650,14 +716,14 @@ describe("runHeadlessReview", () => {
 
     await session.coordinator.reload({ kind: "diff", left, right, options: {} });
     expect(session.coordinator.getBootstrap().input.options.watch).toBe(true);
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[0]?.closeCount).toBe(1);
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(0);
 
     // An explicit opt-out still ends the watch.
     await session.coordinator.reload({ kind: "diff", left, right, options: { watch: false } });
     expect(session.coordinator.getBootstrap().input.options.watch).toBe(false);
-    expect(watch.sources).toHaveLength(2);
-    expect(watch.sources[1]?.closeCount).toBe(1);
+    expect(watch.sources).toHaveLength(1);
+    expect(watch.sources[0]?.closeCount).toBe(1);
 
     signals.emit("SIGINT");
     await exited;

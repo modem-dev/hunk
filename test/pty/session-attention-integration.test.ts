@@ -23,8 +23,14 @@ const NEEDLE_START = 13;
 const NEEDLE_END = 19;
 
 const tempDirs: string[] = [];
+let daemon: ReturnType<typeof Bun.spawn> | undefined;
 
-afterEach(() => {
+afterEach(async () => {
+  if (daemon) {
+    daemon.kill();
+    await daemon.exited;
+    daemon = undefined;
+  }
   harness.cleanup();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -124,150 +130,342 @@ async function waitUntil<T>(
   }
 }
 
+/** Wait for the review to register before issuing session commands. */
+async function waitForSession(port: number, configHome: string) {
+  return waitUntil("registered Hunk session", () => {
+    const listed = runSessionCli(["list", "--json"], port, configHome);
+    if (listed.exitCode !== 0) {
+      return null;
+    }
+
+    const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
+    return parsed.sessions[0]?.sessionId ?? null;
+  });
+}
+
+/** Start a broker-backed review without holding a temporary directory open on Windows. */
+async function launchSessionReview(args: string[], cols: number, rows = 24, cwd = repoRoot) {
+  const configHome = harness.createIsolatedConfigHome();
+  const port = await reserveLoopbackPort();
+  const env = {
+    XDG_CONFIG_HOME: configHome,
+    HUNK_RUNTIME_DIR: undefined,
+    XDG_RUNTIME_DIR: configHome,
+    HUNK_MCP_DISABLE: "0",
+    HUNK_MCP_PORT: String(port),
+  };
+  // Own the daemon process rather than trusting a PID returned by a loopback listener.
+  daemon = Bun.spawn([process.execPath, "packages/hunk/src/main.tsx", "daemon", "serve"], {
+    cwd: repoRoot,
+    env: { ...process.env, ...env },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+
+  await waitUntil("session daemon health", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/health`).catch(() => null);
+    return response?.ok ? true : null;
+  });
+  const session = await harness.launchHunk({ args, cwd, cols, rows, env });
+  return { session, port, configHome };
+}
+
+test("session reload keeps the draft editable when its file changes", async () => {
+  const { before, after } = harness.createTextFilePair("old content\n", "new content\n");
+  const args = ["diff", "--files", before, after, "--mode", "unified"];
+  const { session, port, configHome } = await launchSessionReview(args, 100);
+
+  try {
+    await session.waitForText(/new content/);
+    const sessionId = await waitForSession(port, configHome);
+
+    /** Request a soft reload of the same file pair through the broker. */
+    const reload = () => runSessionCli(["reload", sessionId, "--", ...args], port, configHome);
+
+    await harness.pressAndWaitForText(session, "c", /Draft note/);
+    await session.type("Keep this");
+    await session.waitForText(/Keep this/);
+
+    expect(reload().exitCode).toBe(0);
+    writeFileSync(after, "changed content\n");
+    const refused = reload();
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr).toContain("Save or cancel the draft");
+    await session.type(" draft");
+    await session.waitForText(/Keep this draft/);
+
+    await harness.pressAndWaitForSnapshot(
+      session,
+      "escape",
+      (text) => !text.includes("Draft note"),
+    );
+    expect(reload().exitCode).toBe(0);
+    await session.waitForText(/changed content/);
+  } finally {
+    session.close();
+  }
+});
+
 describe("PTY session attention marks", () => {
-  test("a session CLI highlight paints the range and reveals the deep line", async () => {
-    const configHome = harness.createIsolatedConfigHome();
-    const fixture = createTallFilePair();
-    const port = await reserveLoopbackPort();
-    const session = await harness.launchHunk({
-      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
-      cwd: fixture.dir,
-      cols: 140,
-      rows: 24,
-      env: {
-        XDG_CONFIG_HOME: configHome,
-        HUNK_RUNTIME_DIR: undefined,
-        XDG_RUNTIME_DIR: configHome,
-        // The harness disables session brokering by default; this test is about it.
-        HUNK_MCP_DISABLE: "0",
-        HUNK_MCP_PORT: String(port),
-      },
-    });
-
-    let daemonPid: number | null = null;
-
-    try {
-      const review = await harness.waitForSnapshot(
-        session,
-        (text) => text.includes("line001"),
-        30_000,
+  // With the line marker off no cursor can rest on the target, but the viewport must still reach it.
+  test.each(["row", "off"])(
+    "session CLI highlights and focused comments reveal their deep lines with cursor line %s",
+    async (cursorLine) => {
+      const { before, after } = createTallFilePair();
+      const { session, port, configHome } = await launchSessionReview(
+        ["diff", "--files", before, after, "--mode", "unified", "--cursor-line", cursorLine],
+        140,
       );
-      // The review opens at the hunk anchor, pages above the marked line.
-      expect(review).not.toContain(NEEDLE_TOKEN);
 
-      const health = await waitUntil("session daemon health", async () => {
-        try {
-          const response = await fetch(`http://127.0.0.1:${port}/health`);
-          return response.ok ? ((await response.json()) as { pid: number }) : null;
-        } catch {
-          return null;
-        }
+      try {
+        const review = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("line001"),
+          30_000,
+        );
+        // The review opens at the hunk anchor, pages above the marked line.
+        expect(review).not.toContain(NEEDLE_TOKEN);
+
+        const sessionId = await waitForSession(port, configHome);
+
+        // Mark "needle" on the deep line and focus it in one call.
+        const highlight = runSessionCli(
+          [
+            "highlight",
+            "add",
+            sessionId,
+            "--file",
+            "after.ts",
+            "--new-line",
+            String(NEEDLE_LINE),
+            "--start",
+            String(NEEDLE_START),
+            "--end",
+            String(NEEDLE_END),
+            "--tone",
+            "warning",
+            "--focus",
+            "--json",
+          ],
+          port,
+          configHome,
+        );
+        expect(highlight.stderr).toBe("");
+        expect(highlight.exitCode).toBe(0);
+        expect(JSON.parse(highlight.stdout)).toMatchObject({
+          result: {
+            filePath: "after.ts",
+            side: "new",
+            line: NEEDLE_LINE,
+            start: NEEDLE_START,
+            end: NEEDLE_END,
+            tone: "warning",
+            fileMarkCount: 1,
+            revealed: "line",
+          },
+        });
+
+        // The focus reveal landed the marked line near the viewport top, where
+        // every other Hunk reveal lands.
+        const revealed = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes(NEEDLE_TOKEN),
+          20_000,
+        );
+        const row = lineIndexOf(revealed, NEEDLE_TOKEN);
+        expect(row).toBeGreaterThan(0);
+        expect(row).toBeLessThan(12);
+
+        // The mark paints: cells under "needle" carry a background the same
+        // row's unmarked cells do not. Text snapshots cannot show this; the
+        // per-cell backgrounds can.
+        const rowText = revealed.split("\n")[row]!;
+        const markedColumn = rowText.indexOf("needle");
+        const unmarkedColumn = rowText.indexOf(NEEDLE_TOKEN);
+        expect(markedColumn).toBeGreaterThanOrEqual(0);
+        const backgrounds = rowCellBackgrounds(session, row);
+        expect(backgrounds[markedColumn]).toBeDefined();
+        expect(backgrounds[markedColumn]).not.toBe(backgrounds[unmarkedColumn]);
+
+        // Clearing removes the only mark and reports honest counts.
+        const cleared = runSessionCli(
+          ["highlight", "clear", sessionId, "--json"],
+          port,
+          configHome,
+        );
+        expect(cleared.exitCode).toBe(0);
+        expect(JSON.parse(cleared.stdout)).toMatchObject({
+          result: { removedCount: 1, remainingCount: 0 },
+        });
+
+        // Line-target navigation reports the same line-exact landing.
+        const navigate = runSessionCli(
+          ["navigate", sessionId, "--file", "after.ts", "--new-line", "25", "--json"],
+          port,
+          configHome,
+        );
+        expect(navigate.exitCode).toBe(0);
+        expect(JSON.parse(navigate.stdout)).toMatchObject({
+          result: { filePath: "after.ts", revealed: "line", side: "new", line: 25 },
+        });
+        const navigated = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("line025") && !text.includes(NEEDLE_TOKEN),
+          20_000,
+        );
+        const navigatedRow = lineIndexOf(navigated, "line025");
+        expect(navigatedRow).toBeGreaterThan(0);
+        expect(navigatedRow).toBeLessThan(12);
+
+        // A focused comment shows its own card, not the top of the hunk it hangs in. The last line
+        // is the hard case: the card adds the very rows the viewport has to scroll into.
+        const comment = runSessionCli(
+          [
+            "comment",
+            "add",
+            sessionId,
+            "--file",
+            "after.ts",
+            "--new-line",
+            "130",
+            "--summary",
+            "FOCUSEDNOTE",
+            "--focus",
+          ],
+          port,
+          configHome,
+        );
+        expect(comment.exitCode).toBe(0);
+        const commented = await harness.waitForSnapshot(
+          session,
+          (text) => text.includes("FOCUSEDNOTE"),
+          5_000,
+        );
+        expect(commented).toContain("line130");
+      } finally {
+        session.close();
+      }
+    },
+  );
+
+  test("a same-line live reply leaves a separate draft editable", async () => {
+    const fixture = harness.createMultiHunkFilePair();
+    const reviewArgs = [
+      "diff",
+      "--files",
+      fixture.before,
+      fixture.after,
+      "--mode",
+      "unified",
+      "--agent-notes",
+    ];
+    const { session, port, configHome } = await launchSessionReview(
+      reviewArgs,
+      140,
+      16,
+      fixture.dir,
+    );
+    try {
+      const sessionId = await waitForSession(port, configHome);
+
+      for (let reload = 0; reload < 3; reload++) {
+        const result = runSessionCli(["reload", sessionId, "--", ...reviewArgs], port, configHome);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+      }
+      await session.waitForText(/line3 = 3/);
+      await session.writeRaw("jjj");
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("First thread");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => text.includes("First thread") && !text.includes("Draft note"),
+      );
+      const parentId = await waitUntil("saved user note", () => {
+        const listed = runSessionCli(
+          ["comment", "list", sessionId, "--type", "user", "--json"],
+          port,
+          configHome,
+        );
+        if (listed.exitCode !== 0) return null;
+        const parsed = JSON.parse(listed.stdout) as {
+          comments: Array<{ noteId: string; body: string }>;
+        };
+        return parsed.comments.find((note) => note.body === "First thread")?.noteId ?? null;
       });
-      daemonPid = health.pid;
 
-      const sessionId = await waitUntil("registered Hunk session", () => {
-        const listed = runSessionCli(["list", "--json"], port, configHome);
-        if (listed.exitCode !== 0) {
-          return null;
-        }
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("before after");
+      await session.waitForText(/before after/);
+      for (let i = 0; i < "after".length; i++) await session.press("left");
 
-        const parsed = JSON.parse(listed.stdout) as { sessions: Array<{ sessionId: string }> };
-        return parsed.sessions[0]?.sessionId ?? null;
-      });
-
-      // Mark "needle" on the deep line and focus it in one call.
-      const highlight = runSessionCli(
+      const reply = runSessionCli(
         [
-          "highlight",
+          "comment",
           "add",
           sessionId,
-          "--file",
-          "after.ts",
-          "--new-line",
-          String(NEEDLE_LINE),
-          "--start",
-          String(NEEDLE_START),
-          "--end",
-          String(NEEDLE_END),
-          "--tone",
-          "warning",
-          "--focus",
+          "--reply-to",
+          parentId,
+          "--summary",
+          "replytoken ".repeat(2800).trim(),
           "--json",
         ],
         port,
         configHome,
       );
-      expect(highlight.stderr).toBe("");
-      expect(highlight.exitCode).toBe(0);
-      expect(JSON.parse(highlight.stdout)).toMatchObject({
-        result: {
-          filePath: "after.ts",
-          side: "new",
-          line: NEEDLE_LINE,
-          start: NEEDLE_START,
-          end: NEEDLE_END,
-          tone: "warning",
-          fileMarkCount: 1,
-          revealed: "line",
-        },
-      });
+      expect(reply.stderr).toBe("");
+      expect(reply.exitCode).toBe(0);
+      await session.waitForText(/replytoken/);
+      await session.waitForText(/before after/);
 
-      // The focus reveal landed the marked line near the viewport top, where
-      // every other Hunk reveal lands.
-      const revealed = await harness.waitForSnapshot(
+      await session.type("reply ");
+      const continued = await session.waitForText(/before reply after/);
+      expect(continued).toContain("Draft note");
+      session.resize({ cols: 172, rows: 16 });
+      await harness.waitForSnapshot(
         session,
-        (text) => text.includes(NEEDLE_TOKEN),
-        20_000,
+        (text) =>
+          text.includes("before reply after") &&
+          text.split("\n").some((line) => line.trimEnd().length > 150),
       );
-      const row = lineIndexOf(revealed, NEEDLE_TOKEN);
-      expect(row).toBeGreaterThan(0);
-      expect(row).toBeLessThan(12);
+      await session.type("resize ");
+      await session.waitForText(/before reply resize after/);
+      const saved = await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => text.includes("before reply resize after") && !text.includes("Draft note"),
+      );
+      expect(saved).toContain("Your note");
 
-      // The mark paints: cells under "needle" carry a background the same
-      // row's unmarked cells do not. Text snapshots cannot show this; the
-      // per-cell backgrounds can.
-      const rowText = revealed.split("\n")[row]!;
-      const markedColumn = rowText.indexOf("needle");
-      const unmarkedColumn = rowText.indexOf(NEEDLE_TOKEN);
-      expect(markedColumn).toBeGreaterThanOrEqual(0);
-      const backgrounds = rowCellBackgrounds(session, row);
-      expect(backgrounds[markedColumn]).toBeDefined();
-      expect(backgrounds[markedColumn]).not.toBe(backgrounds[unmarkedColumn]);
-
-      // Clearing removes the only mark and reports honest counts.
-      const cleared = runSessionCli(["highlight", "clear", sessionId, "--json"], port, configHome);
-      expect(cleared.exitCode).toBe(0);
-      expect(JSON.parse(cleared.stdout)).toMatchObject({
-        result: { removedCount: 1, remainingCount: 0 },
-      });
-
-      // Line-target navigation reports the same line-exact landing.
-      const navigate = runSessionCli(
-        ["navigate", sessionId, "--file", "after.ts", "--new-line", "25", "--json"],
+      await harness.pressAndWaitForText(session, "c", /Draft note - .* R3/);
+      await session.type("deliberately off screen");
+      await session.waitForText(/deliberately off screen/);
+      await session.scrollUp(500, 90, 8);
+      await session.waitForText(/First thread/);
+      const nextReply = runSessionCli(
+        [
+          "comment",
+          "add",
+          sessionId,
+          "--reply-to",
+          parentId,
+          "--summary",
+          "Later live reply",
+          "--json",
+        ],
         port,
         configHome,
       );
-      expect(navigate.exitCode).toBe(0);
-      expect(JSON.parse(navigate.stdout)).toMatchObject({
-        result: { filePath: "after.ts", revealed: "line", side: "new", line: 25 },
-      });
-      const navigated = await harness.waitForSnapshot(
-        session,
-        (text) => text.includes("line025") && !text.includes(NEEDLE_TOKEN),
-        20_000,
-      );
-      const navigatedRow = lineIndexOf(navigated, "line025");
-      expect(navigatedRow).toBeGreaterThan(0);
-      expect(navigatedRow).toBeLessThan(12);
+      expect(nextReply.exitCode).toBe(0);
+      // Beyond the reveal retries: a visible draft follows the update, but a draft the reviewer
+      // deliberately scrolled away from must not pull the viewport back down.
+      await Bun.sleep(200);
+      const stillAtTop = await session.text({ immediate: true });
+      expect(stillAtTop).toContain("First thread");
+      expect(stillAtTop).not.toContain("deliberately off screen");
     } finally {
       session.close();
-      if (daemonPid) {
-        try {
-          process.kill(daemonPid, "SIGTERM");
-        } catch {
-          // Ignore daemons that already exited during cleanup.
-        }
-      }
     }
   });
 });

@@ -65,9 +65,21 @@ export function FileGroupHeader({
   );
 }
 
-/** Clamp hierarchy indentation so a row always retains space for its visible label. */
+/** Columns a sidebar label keeps before hierarchy indentation stops growing. */
+const MIN_SIDEBAR_LABEL_WIDTH = 12;
+
+/**
+ * Clamp hierarchy indentation so a row always retains a readable label.
+ *
+ * Deep trees stop indenting once the label would drop below `MIN_SIDEBAR_LABEL_WIDTH`
+ * columns (or the whole label area when that is narrower), instead of squeezing the name
+ * down to a bare ellipsis.
+ */
 export function fileSidebarIndentWidth(depth: number, textWidth: number, reservedWidth: number) {
-  return Math.min(Math.max(0, depth) * 2, Math.max(0, textWidth - reservedWidth - 1));
+  const labelArea = Math.max(1, textWidth - reservedWidth);
+  const minLabelWidth = Math.min(MIN_SIDEBAR_LABEL_WIDTH, labelArea);
+
+  return Math.min(Math.max(0, depth) * 2, labelArea - minLabelWidth);
 }
 
 /** Render one mouse-toggleable directory row in the navigation sidebar. */

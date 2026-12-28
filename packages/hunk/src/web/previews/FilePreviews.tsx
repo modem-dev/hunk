@@ -142,7 +142,14 @@ export function FilePreviewBody({
   const markdown = useMarkdownSource(fileKey, file?.path ?? "", file?.changeKind ?? "change");
   if (!file || !mounted) return <>{children}</>;
   if (emptyReason === "binary" && file.flags.binary && isPreviewImagePath(file.path)) {
-    return <ImagePreview path={file.path} fileKey={fileKey} fallback={children} />;
+    return (
+      <ImagePreview
+        path={file.path}
+        fileKey={fileKey}
+        changeKind={file.changeKind}
+        fallback={children}
+      />
+    );
   }
   if (markdown.rendered) {
     return <MarkdownPreview fileKey={fileKey} side={markdown.side} fallback={children} />;
