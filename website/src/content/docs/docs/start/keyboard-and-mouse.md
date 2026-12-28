@@ -50,6 +50,22 @@ Hunk navigation stays review-wide: hunk and file shortcuts move through the same
 
 Hunk may offer to save view changes on quit. Saving writes personal preferences globally unless the repository already has a `.hunk/config.toml`.
 
+## Filter files
+
+The file filter (`Tab`, or the filter field in a browser review) narrows the sidebar and the review stream. Matching ignores case, and every word must match, in any order:
+
+| Query           | Shows files                                                              |
+| --------------- | ------------------------------------------------------------------------ |
+| `ui app`        | whose path, previous path, or agent summary contains both words          |
+| `"note policy"` | containing the quoted text exactly, spaces included                      |
+| `*.tsx`         | whose name matches the glob, in any folder                               |
+| `*test*`        | whose name matches, or inside a folder whose name matches                |
+| `src/*/App.tsx` | whose whole path matches the glob (a glob with `/` starts at the root)   |
+| `{docs,web}/**` | under either folder                                                      |
+| `!test`         | except those whose path contains `test` (also `!"phrase"` and `!*.lock`) |
+
+A word becomes a glob when it contains `*`, `?`, or `{`; globs and `!` exclusions read the current and previous path, never the agent summary. Quoted text is never a glob, and a `[` alone stays literal, so `app/[slug]/` matches as typed.
+
 ## Select, copy, and annotate
 
 | Key             | Action                                         |

@@ -232,7 +232,9 @@ duplication); hunk header text (browser delegates to Pierre separators); platfor
   `core/review/selectors.ts` is the only matcher, and `filterReviewFiles` is deleted. The
   terminal's behavior won on both points of difference: paths are normalized before matching
   (core's matcher did not), and the three fields are joined before the substring test, so a query
-  may span the boundary between them. Residual: the committed-vs-live decision is still open —
+  may span the boundary between them. The query syntax (AND-ed words, quoted phrases, path globs,
+  `!` exclusions) lives in the same matcher; list call sites compile it once with
+  `createReviewFileFilter`. Residual: the committed-vs-live decision is still open —
   the terminal matches live per keystroke, and planning reads the immediate filter while
   rendering reads a one-render-deferred copy of it. The browser's tree search closes in Phase 5.
 - **B6. Reveal-target derivation — web re-derives, wrongly.** Web `App.tsx` recomputes the

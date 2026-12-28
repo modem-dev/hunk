@@ -69,6 +69,9 @@ describe("review state helpers", () => {
     // The agent's file summary is part of the haystack, not just the path.
     expect(visibleFor("gamma.ts note")).toEqual(["gamma"]);
     expect(visibleFor("nothing-matches")).toEqual([]);
+    // Query syntax reaches the terminal stream: globs, negations, and the previous path.
+    expect(visibleFor("src/*.ts !alpha")).toEqual(["beta", "gamma"]);
+    expect(visibleFor("!legacy-*")).toEqual(["alpha", "gamma"]);
   });
 
   // Intent: annotated navigation plans against a file-key index the terminal derives once.
