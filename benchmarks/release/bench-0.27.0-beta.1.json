@@ -29,6 +29,30 @@
     {
       "name": "wrapped-cjk/wrapped_cjk_long_line_mount_first_frame_ms",
       "reason": "Maintainer accepted for 0.27.0-beta.1 only. Evidence from the original five-sample beta.1 snapshot before #1562: Mount took 29.80 ms vs 20.92 ms stored. Against 0.26.0 on the same VM (26.60 ms), the 3.20 ms difference was below both thresholds."
+    },
+    {
+      "name": "bootstrap-load/git_diff_subprocess_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Git subprocess time was 16.72 ms against 11.20 ms stored. Nine alternating runs on the same VM measured 15.20 ms before #1562 and 15.10 ms after."
+    },
+    {
+      "name": "interaction-latency/hunk_nav_press_median_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. The 39.15 ms result exceeds the earlier 30–36 ms allowance. Nine alternating runs showed a difference but 31 further runs per revision measured 43.04 ms before #1562 and 42.39 ms after. Accepted explicitly for the startup and large-review gains."
+    },
+    {
+      "name": "interaction-latency/scroll_tick_p95_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Scroll p95 was 9.88 ms or less across both release checks. Nine alternating runs measured 8.30 ms before #1562 and 7.46 ms after, not a repeatable slowdown from the change."
+    },
+    {
+      "name": "non-ascii-stream/non_ascii_cold_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Nine alternating runs measured 11.13 ms before #1562 and 11.39 ms after. The stored baseline difference did not reproduce between builds on the same machine."
+    },
+    {
+      "name": "startup-first-frame/startup_first_frame_min_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Nine alternating runs measured 258.86 ms before #1562 and 259.64 ms after for minimum first-frame time."
+    },
+    {
+      "name": "startup-first-frame/startup_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0-beta.1 only. Nine alternating runs measured 270.60 ms before #1562 and 266.76 ms after for median first-frame time."
     }
   ],
   "results": [
