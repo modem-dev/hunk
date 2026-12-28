@@ -24,9 +24,9 @@ head:
 
 ## [Hunk 0.27](/changelog/0.27/)
 
-Prerelease · December 23, 2026 · 1 release · 17 changes
+Prerelease · December 23, 2026 · 2 releases · 124 changes
 
-Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.
+Hunk 0.27 opens large reviews faster, lets you comment on any line of a file in the browser, and keeps drafts safe when a review reloads.
 
 ## [Hunk 0.26](/changelog/0.26/)
 

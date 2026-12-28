@@ -11,7 +11,7 @@
       <link>https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</link>
       <guid isPermaLink="true">https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</guid>
       <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
-      <description>Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.</description>
+      <description>Hunk 0.27 opens large reviews faster, lets you comment on any line of a file in the browser, and keeps drafts safe when a review reloads.</description>
     </item>
     <item>
       <title>Hunk 0.26</title>
