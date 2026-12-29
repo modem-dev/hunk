@@ -60,7 +60,6 @@ function createTestCommands(
     applyFilePresentationToAllMatching: record("applyFilePresentationToAllMatching"),
     focusFilter: record("focusFilter"),
     moveSelection: record("moveSelection"),
-    moveNoteCursor: record("moveNoteCursor"),
     openAgentSkill: record("openAgentSkill"),
     openThemeSelector: record("openThemeSelector"),
     requestQuit: record("requestQuit"),
@@ -325,7 +324,7 @@ describe("builtinCommandKeyDefaults", () => {
       "2",
     ]);
     // Commands with contextual or menu routing ship unbound and remain user-bindable.
-    // The filter and note stepping gave `/`, `n`, and `N` to content search.
+    // The filter gave `/` to content search.
     expect(
       defaults
         .filter((entry) => entry.defaultKeys.length === 0)
@@ -341,9 +340,7 @@ describe("builtinCommandKeyDefaults", () => {
       "hunk.review.clearSelection",
       "hunk.review.focusFilter",
       "hunk.review.nextAnnotatedFile",
-      "hunk.review.nextNote",
       "hunk.review.previousAnnotatedFile",
-      "hunk.review.previousNote",
       "hunk.view.applyFilePresentationToAllMatching",
       "hunk.view.cursorLineNumber",
       "hunk.view.cursorLineOff",
@@ -424,7 +421,7 @@ describe("executeAppCommand", () => {
     expect(executeAppCommand(commands, "hunk.review.pageDown", { count: 2 })).toBe(true);
     expect(ran).toEqual([
       "moveSelection:hunk,3",
-      "moveNoteCursor:-2",
+      "moveSelection:note,-2",
       "stepDiffLine:-4",
       "scrollDiff:2,viewport",
     ]);

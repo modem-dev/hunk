@@ -4457,6 +4457,7 @@ describe("UI components", () => {
       "[ / ]                    previous / next hunk",
       ", / .                    previous / next file",
       "{ / }                    annotated hunk / exact note",
+      "< / >                    previous / next conversation",
       "Left / Right             scroll code sideways (Shift = faster)",
       "g / Home                 jump to start",
       "G / End                  jump to end",

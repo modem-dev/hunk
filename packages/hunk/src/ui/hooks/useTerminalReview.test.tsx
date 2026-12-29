@@ -2298,7 +2298,7 @@ describe("useTerminalReview", () => {
       expect(expectValue(controllerRef.current).lineCursor).toBeNull();
       expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe("reply");
 
-      await act(async () => expectValue(controllerRef.current).moveNoteCursor(-1));
+      await act(async () => expectValue(controllerRef.current).moveSelection("annotated-hunk", -1));
       await flush(setup);
       expect(expectValue(controllerRef.current).store.getSnapshot().activeNoteId).toBe("root");
 
