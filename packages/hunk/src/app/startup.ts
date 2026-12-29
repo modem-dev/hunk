@@ -7,7 +7,11 @@ import type { loadAppBootstrap } from "../core/changeset/loaders";
 import { negotiateDiffLineMetadataVersion } from "../core/process/diffLineMetadata";
 import { looksLikePatchInput } from "../core/process/pager";
 import { sanitizeTerminalText } from "../lib/terminalText";
-import { detectTerminalColors, themeModeForTerminalColors } from "../core/theme/detection";
+import {
+  detectTerminalColors,
+  themeModeForTerminalColors,
+  type DetectTerminalThemeOptions,
+} from "../core/theme/detection";
 import { setDetectedTerminalColors, themeFollowsTerminal } from "../core/theme/terminalColors";
 import {
   openControllingTerminal,
@@ -323,6 +327,23 @@ export async function prepareStartupPlan(
     }
   }
 
+  /**
+   * Resolves the light/dark mode a surface starts with. Embedded surfaces inherit their owner's
+   * mode, because that owner holds the terminal; otherwise a theme that follows the terminal
+   * probes `input`, and a null `input` means this launch has no terminal to query.
+   */
+  const resolveInitialThemeMode = async (
+    theme: string | undefined,
+    input: DetectTerminalThemeOptions["input"] | null,
+  ) => {
+    if (deps.terminalThemeMode) return deps.terminalThemeMode;
+    if (!input || !themeFollowsTerminal(theme)) return undefined;
+
+    const terminalColors = await detectTerminalColorsImpl({ input, output: stdout });
+    setDetectedTerminalColors(terminalColors ?? undefined);
+    return themeModeForTerminalColors(terminalColors);
+  };
+
   if (parsedCliInput.kind === "extension-cli") {
     const invocation = parsedCliInput;
     const baseVcsCatalog = await loadBaseVcsCatalog();
@@ -569,17 +590,10 @@ export async function prepareStartupPlan(
       stdoutIsTTY,
     });
     try {
-      if (deps.terminalThemeMode)
-        bootstrap.initialization.theme.initialThemeMode = deps.terminalThemeMode;
-      else if (interactive && themeFollowsTerminal(bootstrap.launchOptions.theme)) {
-        const terminalColors = await detectTerminalColorsImpl({
-          input: process.stdin,
-          output: stdout,
-        });
-        setDetectedTerminalColors(terminalColors ?? undefined);
-        bootstrap.initialization.theme.initialThemeMode =
-          themeModeForTerminalColors(terminalColors);
-      }
+      bootstrap.initialization.theme.initialThemeMode = await resolveInitialThemeMode(
+        bootstrap.launchOptions.theme,
+        interactive ? process.stdin : null,
+      );
       deps.signal?.throwIfAborted();
       return { kind: interactive ? "status-interactive" : "status-static", bootstrap };
     } catch (error) {
@@ -607,6 +621,16 @@ export async function prepareStartupPlan(
       stdinIsTTY,
       stdoutIsTTY,
     });
+    try {
+      bootstrap.initialization.theme.initialThemeMode = await resolveInitialThemeMode(
+        bootstrap.initialization.theme.initialTheme,
+        useInteractiveHistory ? process.stdin : null,
+      );
+    } catch (error) {
+      await bootstrap.close();
+      await bootstrap.extensionSession.shutdown();
+      throw error;
+    }
     return {
       kind: useInteractiveHistory ? "history-interactive" : "history-static",
       bootstrap,
@@ -754,27 +778,13 @@ export async function prepareStartupPlan(
     controllingTerminal = openControllingTerminalImpl();
   }
 
-  // Embedded reviews inherit their owner's detected mode so bootstrap never queries a terminal
-  // whose input and renderer are already exclusively owned.
-  let initialThemeMode: AppBootstrap["initialThemeMode"] = deps.terminalThemeMode;
-  if (
-    !headlessWeb &&
-    !initialThemeMode &&
-    themeFollowsTerminal(cliInput.options.theme) &&
-    stdoutIsTTY
-  ) {
-    const themeInput = controllingTerminal?.stdin ?? (stdinIsTTY ? process.stdin : null);
-    if (themeInput) {
-      const terminalColors = await whileStartupOwnsExtensions(() =>
-        detectTerminalColorsImpl({
-          input: themeInput,
-          output: stdout,
-        }),
-      );
-      setDetectedTerminalColors(terminalColors ?? undefined);
-      initialThemeMode = themeModeForTerminalColors(terminalColors);
-    }
-  }
+  const themeInput =
+    !headlessWeb && stdoutIsTTY
+      ? (controllingTerminal?.stdin ?? (stdinIsTTY ? process.stdin : null))
+      : null;
+  const initialThemeMode = await whileStartupOwnsExtensions(() =>
+    resolveInitialThemeMode(cliInput.options.theme, themeInput),
+  );
 
   // Extensions load before the changeset so later stages can hand their VCS adapters and
   // changeset transforms to the loading pipeline. External adapters may settle a root the
