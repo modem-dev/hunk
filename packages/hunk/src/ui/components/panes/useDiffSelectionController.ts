@@ -258,7 +258,8 @@ export function useDiffSelectionController({
   const commitKeyboardSelectionFocus = useCallback(
     (focus: LineCursor) => {
       const keyboardSelection = keyboardSelectionRef.current;
-      if (!keyboardSelection || focus.target.side !== keyboardSelection.side) return false;
+      if (!keyboardSelection) return false;
+      if (layout === "split" && focus.target.side !== keyboardSelection.side) return false;
       const bounds = lineCursorBoundsOf(focus);
       if (!bounds) return false;
       const focusTop = bounds.top;
@@ -285,7 +286,7 @@ export function useDiffSelectionController({
       setSelectionDrag(selection);
       return true;
     },
-    [keyboardSelectionColumns, lineCursorBoundsOf],
+    [keyboardSelectionColumns, layout, lineCursorBoundsOf],
   );
 
   /** Begin keyboard acquisition at the current measured source row. */
@@ -303,14 +304,14 @@ export function useDiffSelectionController({
     return commitKeyboardSelectionFocus(renderedLineCursor);
   }, [commitKeyboardSelectionFocus, lineCursorBoundsOf, renderedLineCursor]);
 
-  /** Move keyboard focus through source rows on the anchored side. */
+  /** Move keyboard focus through source rows, staying on the anchored side in split layout. */
   const moveKeyboardSelection = useCallback(
     (delta: number) => {
       const keyboardSelection = keyboardSelectionRef.current;
       if (!keyboardSelection || !onViewportLineCursorChange) return false;
       const candidates = lineCursors.mapFiles((fileCursors) =>
         fileCursors.flatMap((cursor) => {
-          if (cursor.target.side === keyboardSelection.side) return [cursor];
+          if (layout !== "split" || cursor.target.side === keyboardSelection.side) return [cursor];
           const contextSides = contextLineStableKeySides(cursor.stableKey);
           return keyboardSelection.side === "old" && contextSides
             ? [{ ...cursor, target: { side: "old" as const, line: contextSides.oldLine } }]
@@ -328,7 +329,7 @@ export function useDiffSelectionController({
       onViewportLineCursorChange(next);
       return true;
     },
-    [commitKeyboardSelectionFocus, lineCursors, onViewportLineCursorChange],
+    [commitKeyboardSelectionFocus, layout, lineCursors, onViewportLineCursorChange],
   );
 
   useEffect(() => {
