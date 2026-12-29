@@ -9,6 +9,32 @@
     "arch": "x64"
   },
   "samplesPerBenchmark": 5,
+  "acceptedRegressions": [
+    {
+      "name": "interaction-latency/hunk_nav_press_median_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 33.54 ms on v0.26.0 and 35.27 ms on the stable candidate. The 1.73 ms increase was below the 5 ms absolute threshold."
+    },
+    {
+      "name": "interaction-latency/hunk_nav_press_p95_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 53.60 ms on v0.26.0 and 52.91 ms on the stable candidate. The slowdown did not reproduce."
+    },
+    {
+      "name": "startup-first-frame/startup_first_color_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 412.94 ms on v0.26.0 and 373.36 ms on the stable candidate. The slowdown did not reproduce."
+    },
+    {
+      "name": "startup-first-frame/startup_post_paint_key_max_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 47.19 ms on v0.26.0 and 48.92 ms on the stable candidate. The 1.73 ms increase was below the 5 ms absolute threshold."
+    },
+    {
+      "name": "wrapped-cjk/wrapped_cjk_518_mount_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 123.51 ms on v0.26.0 and 105.42 ms on the stable candidate. The slowdown did not reproduce."
+    },
+    {
+      "name": "wrapped-cjk/wrapped_cjk_long_line_mount_first_frame_ms",
+      "reason": "Maintainer accepted for 0.27.0 only. In 15 alternating runs per revision on the same VM, the median was 26.92 ms on v0.26.0 and 29.93 ms on the stable candidate. The 3.01 ms increase was below the 5 ms absolute threshold."
+    }
+  ],
   "results": [
     {
       "name": "bootstrap-load/file_pair_bootstrap_ms",
