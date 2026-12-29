@@ -7,6 +7,13 @@
     <language>en</language>
     <atom:link href="https://hunk.dev/changelog/rss.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Hunk 0.27</title>
+      <link>https://hunk.dev/changelog/0.27/#v0-27-0</link>
+      <guid isPermaLink="true">https://hunk.dev/changelog/0.27/#v0-27-0</guid>
+      <pubDate>Mon, 28 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Hunk 0.27 opens large reviews faster, lets you comment on any line of a file in the browser, and keeps drafts safe when a review reloads.</description>
+    </item>
+    <item>
       <title>Hunk 0.27.0-beta.0 (Prerelease)</title>
       <link>https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</link>
       <guid isPermaLink="true">https://hunk.dev/changelog/0.27/#v0-27-0-beta-0</guid>
