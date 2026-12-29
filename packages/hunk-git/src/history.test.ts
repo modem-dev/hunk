@@ -226,6 +226,51 @@ describe("Git history production", () => {
     }
   });
 
+  test("labels branches and the newest tags when there are more refs than the limit", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "hunk-git-history-refs-"));
+    const git = (args: string[], env: Record<string, string> = {}, stdin = "") => {
+      const result = Bun.spawnSync(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+        { cwd: repo, env: { ...process.env, ...env }, stdin: Buffer.from(stdin), stderr: "pipe" },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const commitOn = (day: string) => {
+      const date = `2026-01-${day}T00:00:00Z`;
+      git(["commit", "--quiet", "--allow-empty", "-m", day], {
+        GIT_AUTHOR_DATE: date,
+        GIT_COMMITTER_DATE: date,
+      });
+      return git(["rev-parse", "HEAD"]);
+    };
+
+    try {
+      git(["init", "--quiet", "--initial-branch=main"]);
+      const oldId = commitOn("01");
+      const newId = commitOn("02");
+      const tags = Array.from({ length: 10_000 }, (_, i) => `create refs/tags/a${i} ${oldId}\n`);
+      git(["update-ref", "--stdin"], {}, `${tags.join("")}create refs/tags/z ${newId}\n`);
+
+      const history = createGitVcsAdapter().history!.open({}, { cwd: repo });
+      try {
+        const page = await history.read({ limit: 10 });
+        expect(page.commits.map((commit) => commit.revisionId)).toEqual([newId, oldId]);
+        expect(page.commits[0]!.decorations).toEqual([
+          { kind: "head", label: "HEAD", attachedLocalBranch: "main" },
+          { kind: "local-branch", label: "main" },
+          { kind: "tag", label: "z" },
+        ]);
+        // 10,000 labels in all: main, z and 9,998 of the 10,000 older tags.
+        expect(page.commits[1]!.decorations).toHaveLength(9_998);
+      } finally {
+        await history.close();
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test("plans a root-inclusive direct range with Git's native empty tree", async () => {
     const repo = mkdtempSync(join(tmpdir(), "hunk-git-history-range-"));
     const git = (...args: string[]) => {
