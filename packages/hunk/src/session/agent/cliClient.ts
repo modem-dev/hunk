@@ -32,6 +32,7 @@ import type {
   ListedSession,
   NavigatedSelectionResult,
   ReloadedSessionResult,
+  EditedCommentResult,
   RemovedCommentResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
@@ -43,6 +44,7 @@ import type {
   SessionCommentApplyCommandInput,
   SessionCommentClearCommandInput,
   SessionCommentListCommandInput,
+  SessionCommentEditCommandInput,
   SessionCommentRemoveCommandInput,
   SessionHighlightAddCommandInput,
   SessionHighlightClearCommandInput,
@@ -67,6 +69,7 @@ export interface HunkSessionCliClient {
   listComments(
     input: SessionCommentListCommandInput,
   ): Promise<Array<SessionLiveCommentSummary | SessionReviewNoteSummary>>;
+  editComment(input: SessionCommentEditCommandInput): Promise<EditedCommentResult>;
   removeComment(input: SessionCommentRemoveCommandInput): Promise<RemovedCommentResult>;
   clearComments(input: SessionCommentClearCommandInput): Promise<ClearedCommentsResult>;
   addHighlight(input: SessionHighlightAddCommandInput): Promise<AppliedHighlightResult>;
@@ -256,6 +259,20 @@ class HttpHunkSessionCliClient implements HunkSessionCliClient {
         type: input.type,
       })
     ).comments;
+  }
+
+  async editComment(input: SessionCommentEditCommandInput) {
+    return (
+      await this.request({
+        action: "comment-edit",
+        selector: input.selector,
+        commentId: input.commentId,
+        summary: input.summary,
+        rationale: input.rationale,
+        markup: input.markup,
+        author: input.author,
+      })
+    ).result;
   }
 
   async removeComment(input: SessionCommentRemoveCommandInput) {
@@ -561,8 +578,11 @@ export function formatReloadOutput(selector: SessionSelectorInput, result: Reloa
   return `Reloaded ${formatSessionSelector(selector)} with ${formatSessionPath(result.title)} (${result.fileCount} files). Selected: ${selected}.\n`;
 }
 
-/** Format the STML render notes attached to one applied comment, if any. */
-function formatMarkupNotes(result: AppliedCommentResult, indent = "") {
+/** Format the STML render notes attached to one applied or edited comment, if any. */
+function formatMarkupNotes(
+  result: Pick<AppliedCommentResult, "markupWidth" | "markupNotes">,
+  indent = "",
+) {
   const widthHint =
     result.markupWidth !== undefined
       ? ` (preview with \`hunk markup render - --width ${result.markupWidth}\`)`
@@ -613,6 +633,17 @@ export function formatCommentListOutput(
       ].join("\n"),
     )
     .join("\n\n")}\n`;
+}
+
+/** Report one in-place comment edit, with any render notes for markup it replaced. */
+export function formatEditCommentOutput(
+  selector: SessionSelectorInput,
+  result: EditedCommentResult,
+) {
+  return `${[
+    `Edited live comment ${result.commentId} in ${formatSessionSelector(selector)}.`,
+    ...formatMarkupNotes(result),
+  ].join("\n")}\n`;
 }
 
 export function formatRemoveCommentOutput(

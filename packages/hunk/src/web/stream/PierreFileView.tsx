@@ -45,6 +45,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { createIconElement, Icon } from "../icons/Icon";
 import { HIDDEN_CHARACTER_SHADOW_CSS, revealHiddenCharactersIn } from "../format/RevealedText";
+import { reviewGapLabel } from "../../core/review/expansion";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
 import type { ReviewSide } from "../../core/review/types";
 import { pierreHighlightRenderOptions } from "../../core/documents/highlightRenderOptions";
@@ -163,8 +164,7 @@ function modelSide(side: SelectedLineRange["side"]): ReviewSide {
 
 /** The words one gap separator shows for its state. */
 export function gapSeparatorText(gap: ReviewGapView) {
-  const count = gap.address.lineCount;
-  const lines = `${count} unchanged ${count === 1 ? "line" : "lines"}`;
+  const lines = reviewGapLabel(gap.address);
   switch (gap.state) {
     case "loading":
       return `Loading ${lines}…`;
@@ -179,8 +179,7 @@ export function gapSeparatorText(gap: ReviewGapView) {
 
 /** The words an expanded gap's collapse control shows, as the terminal's row says them. */
 export function expandedGapText(gap: ReviewGapView) {
-  const count = gap.address.lineCount;
-  return `Hide ${count} unchanged ${count === 1 ? "line" : "lines"}`;
+  return `Hide ${reviewGapLabel(gap.address)}`;
 }
 
 /**
@@ -626,6 +625,7 @@ export function PierreFileView({
     [],
   );
 
+  const { trailingRow } = plan;
   const rail = selectedHunk === undefined ? undefined : geometry?.hunks[selectedHunk];
   return (
     <div className="pierre-frame">
@@ -655,6 +655,20 @@ export function PierreFileView({
           aria-hidden="true"
         />
       ))}
+      {trailingRow ? (
+        <button
+          type="button"
+          className="gap-separator gap-separator-trailing"
+          data-gap-id={trailingRow.gapId}
+          data-gap-state={trailingRow.state}
+          disabled={trailingRow.state === "loading"}
+          title={trailingRow.state === "collapsed" ? "Show unchanged lines" : ""}
+          onClick={() => onToggleGap(trailingRow.gapId)}
+        >
+          {trailingRow.state === "collapsed" ? <Icon name="chevron-down" size={14} /> : null}
+          {gapSeparatorText(trailingRow)}
+        </button>
+      ) : null}
       {plan.gaps
         .filter((gap) => gap.state === "expanded")
         .map((gap) => {

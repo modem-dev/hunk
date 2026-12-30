@@ -9,11 +9,14 @@ import {
   HIGHLIGHT_RANGE_MESSAGE,
   NO_ACTIVE_SESSIONS_MESSAGE,
   noDiffFileMatchesMessage,
+  noLiveCommentMatchesMessage,
   RELOAD_SEPARATOR_MESSAGE,
   REVIEW_PATCHES_TOO_LARGE_MESSAGE,
   reviewResourceUnavailableMessage,
+  userNoteNotEditableMessage,
 } from "./errors";
 import {
+  COMMENT_CHANGE_CONSTRAINT,
   COMMENT_DIRECTION_CONSTRAINT,
   COMMENT_TARGET_CONSTRAINT,
   HIGHLIGHT_TARGET_CONSTRAINT,
@@ -126,6 +129,9 @@ describe("agent error messages", () => {
       }).message,
       reviewResourceUnavailableMessage("src/App.tsx"),
       REVIEW_PATCHES_TOO_LARGE_MESSAGE,
+      constraintViolationMessage(COMMENT_CHANGE_CONSTRAINT),
+      noLiveCommentMatchesMessage("mcp:1"),
+      userNoteNotEditableMessage("user:1"),
     ];
 
     // Quotes match messages by prefix rather than array position, so reordering

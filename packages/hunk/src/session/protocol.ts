@@ -3,6 +3,7 @@ import type {
   SessionCommentApplyCommandInput,
   SessionCommentClearCommandInput,
   SessionCommentListCommandInput,
+  SessionCommentEditCommandInput,
   SessionCommentRemoveCommandInput,
   SessionHighlightAddCommandInput,
   SessionHighlightClearCommandInput,
@@ -23,6 +24,7 @@ import type {
   OpenedReviewResult,
   RefusedSession,
   ReloadedSessionResult,
+  EditedCommentResult,
   RemovedCommentResult,
   SelectedSessionContext,
   SessionLiveCommentSummary,
@@ -73,6 +75,7 @@ export type SessionDaemonAction =
   | "comment-add"
   | "comment-apply"
   | "comment-list"
+  | "comment-edit"
   | "comment-rm"
   | "comment-clear"
   | "highlight-add"
@@ -155,6 +158,15 @@ export type SessionDaemonRequest =
       type?: SessionCommentListCommandInput["type"];
     }
   | {
+      action: "comment-edit";
+      selector: SessionCommentEditCommandInput["selector"];
+      commentId: string;
+      summary?: string;
+      rationale?: string;
+      markup?: string;
+      author?: string;
+    }
+  | {
       action: "comment-rm";
       selector: SessionCommentRemoveCommandInput["selector"];
       commentId: string;
@@ -199,6 +211,7 @@ export interface SessionDaemonResponses {
   "comment-add": { result: AppliedCommentResult };
   "comment-apply": { result: AppliedCommentBatchResult };
   "comment-list": { comments: Array<SessionLiveCommentSummary | SessionReviewNoteSummary> };
+  "comment-edit": { result: EditedCommentResult };
   "comment-rm": { result: RemovedCommentResult };
   "comment-clear": { result: ClearedCommentsResult };
   "highlight-add": { result: AppliedHighlightResult };

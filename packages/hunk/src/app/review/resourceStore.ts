@@ -74,6 +74,8 @@ export interface ReviewResourceStoreOptions {
   digest: ReviewDigestFn;
   concurrency?: number;
   maxCacheBytes?: number;
+  /** Told about each resource produced for a caller, once its bytes passed verification. */
+  onProduced?: (descriptor: ReviewResourceDescriptor, bytes: Uint8Array) => void;
 }
 
 export class ReviewResourceStore {
@@ -85,6 +87,7 @@ export class ReviewResourceStore {
   private readonly materialized = new Map<string, MaterializedReviewResource>();
   /** One production per resource id; concurrent readers await this exact promise. */
   private readonly inFlight = new Map<string, Promise<ReviewResourceLoad>>();
+  private readonly onProduced: ReviewResourceStoreOptions["onProduced"];
   private cachedBytes = 0;
   private active = 0;
   private readonly waiting: Array<() => void> = [];
@@ -94,11 +97,13 @@ export class ReviewResourceStore {
     digest,
     concurrency = REVIEW_RESOURCE_LOAD_CONCURRENCY,
     maxCacheBytes = MAX_REVIEW_PRODUCER_RESOURCE_BYTES,
+    onProduced,
   }: ReviewResourceStoreOptions) {
     this.publication = publication;
     this.digest = digest;
     this.concurrency = Math.max(1, concurrency);
     this.maxCacheBytes = maxCacheBytes;
+    this.onProduced = onProduced;
   }
 
   /**
@@ -142,6 +147,8 @@ export class ReviewResourceStore {
       .then((load) => {
         if (load.ok) {
           this.retain(resourceId, load.resource);
+          const descriptor = reviewPublicationResource(this.publication, resourceId);
+          if (descriptor) this.onProduced?.(descriptor, load.resource.bytes);
         }
         return load;
       })
