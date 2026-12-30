@@ -39,6 +39,7 @@ import {
   selectActiveReviewNote,
   selectLastDismissedSidecarNote,
   selectNavigableReviewNotes,
+  selectLoadedReviewSource,
   selectNormalizedSelection,
   selectReviewFileByKey,
   selectReviewNavigationFiles,
@@ -271,7 +272,8 @@ export interface ReviewDraftStartedOutcome {
  * The resolved address travels with the outcome rather than being looked up again: the
  * side whose source text fills the gap, both per-side ranges, and the identity of the
  * content behind them. A caller that re-derived any of those could expand a different
- * range than the one the review just recorded as expanded.
+ * range than the one the review just recorded as expanded. Expanding a gap whose length
+ * waits on the source reports empty ranges and a zero line count.
  */
 export interface ReviewExpansionToggledOutcome {
   type: "expansion/toggled";
@@ -664,7 +666,10 @@ function planExpansionToggle(
   const file = requireReviewFile(state, intent.fileKey);
   // Validated against the same addressing every renderer draws and every note-line check
   // accepts, so a gap a surface can offer is exactly a gap this intent can expand (A1).
-  const address = reviewGapAddress(reviewGapSourceForFile(file), intent.gapId);
+  const address = reviewGapAddress(
+    reviewGapSourceForFile(file, selectLoadedReviewSource(state, file.key)),
+    intent.gapId,
+  );
   if (!address) {
     throw new ReviewIntentPlanningError(
       "gap-not-found",
@@ -743,6 +748,45 @@ export function requireReviewNoteCapacity(
       `The review's notes would exceed the ${MAX_REVIEW_NOTES_TOTAL_BYTES}-byte total it can carry.`,
     );
   }
+}
+
+/** The note text an in-place edit may replace; anchor, identity, and thread position never change. */
+export type ReviewNoteContentChange = Partial<
+  Pick<ReviewNote, "summary" | "rationale" | "markup" | "author">
+>;
+
+/**
+ * Build the stored note one in-place edit leaves behind, or refuse the edit.
+ *
+ * Every edit path calls this — a saved edit draft, a direct reviewer edit, and an agent's
+ * `comment edit` (`ReviewSessionHost`) — so all of them keep the note's id, creation time, anchor,
+ * and parent, stamp `updatedAt`, and answer to the same size bounds. Fields absent from `change`
+ * keep their value; a present `undefined` clears one.
+ */
+export function editStoredReviewNote(
+  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  current: ReviewStoredNote,
+  change: ReviewNoteContentChange,
+  timestamp: string | undefined,
+): ReviewStoredNote {
+  if (change.summary !== undefined && isBlankReviewNoteBody(change.summary)) {
+    throw new ReviewIntentPlanningError(
+      "blank-note",
+      "An edited review note cannot be blank; delete it instead.",
+    );
+  }
+  const note: ReviewStoredNote = {
+    ...current,
+    note: {
+      ...current.note,
+      ...change,
+      summary: change.summary?.trim() ?? current.note.summary,
+      updatedAt: requireFact(timestamp, "timestamp"),
+    },
+  };
+  requireReviewNoteWithinSizeLimit(note.note);
+  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  return note;
 }
 
 /** Plan persistence of an active create/reply draft as one user note. */
@@ -838,16 +882,7 @@ function planUserNoteUpdate(
       "An edited review note cannot be blank; cancel or delete it instead.",
     );
   }
-  const note: ReviewStoredNote = {
-    ...current,
-    note: {
-      ...current.note,
-      summary: draft.body.trim(),
-      updatedAt: requireFact(facts.timestamp, "timestamp"),
-    },
-  };
-  requireReviewNoteWithinSizeLimit(note.note);
-  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  const note = editStoredReviewNote(state, current, { summary: draft.body }, facts.timestamp);
   return {
     actions: [{ type: "draft/save-edit", note }],
     outcome: { type: "notes/updated", note },
@@ -958,22 +993,7 @@ function planDirectUserNoteEdit(
       `Review note ${intent.noteId} is not editable.`,
     );
   }
-  if (isBlankReviewNoteBody(intent.body)) {
-    throw new ReviewIntentPlanningError(
-      "blank-note",
-      "An edited review note cannot be blank; delete it instead.",
-    );
-  }
-  const note: ReviewStoredNote = {
-    ...current,
-    note: {
-      ...current.note,
-      summary: intent.body.trim(),
-      updatedAt: requireFact(facts.timestamp, "timestamp"),
-    },
-  };
-  requireReviewNoteWithinSizeLimit(note.note);
-  requireReviewNoteCapacity(state, { replace: { before: current.note, after: note.note } });
+  const note = editStoredReviewNote(state, current, { summary: intent.body }, facts.timestamp);
   return {
     actions: [{ type: "notes/replace-user", note }],
     outcome: { type: "notes/updated", note },

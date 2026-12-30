@@ -28,6 +28,7 @@ import {
   formatCommentListOutput,
   formatCommentOutput,
   formatContextOutput,
+  formatEditCommentOutput,
   formatHighlightOutput,
   formatListOutput,
   formatNavigationOutput,
@@ -52,6 +53,7 @@ const REQUIRED_ACTION_BY_COMMAND: Record<SessionCommandInput["action"], SessionD
   "comment-add": "comment-add",
   "comment-apply": "comment-apply",
   "comment-list": "comment-list",
+  "comment-edit": "comment-edit",
   "comment-rm": "comment-rm",
   "comment-clear": "comment-clear",
   "highlight-add": "highlight-add",
@@ -273,6 +275,15 @@ export async function runSessionCommand(input: SessionCommandInput) {
 
       return renderOutput(input.output, { comments }, () =>
         formatCommentListOutput(input.selector, comments as SessionLiveCommentSummary[]),
+      );
+    }
+    case "comment-edit": {
+      const result = await client.editComment({
+        ...input,
+        selector: normalizedSelector!,
+      });
+      return renderOutput(input.output, { result }, () =>
+        formatEditCommentOutput(input.selector, result),
       );
     }
     case "comment-rm": {

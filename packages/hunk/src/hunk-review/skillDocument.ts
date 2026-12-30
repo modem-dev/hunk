@@ -146,6 +146,7 @@ const COMMENTS_SECTION = [
       commands["comment-add"],
       commands["comment-apply"],
       commands["comment-list"],
+      commands["comment-edit"],
       commands["comment-rm"],
       commands["comment-clear"],
     ),
@@ -156,6 +157,7 @@ const COMMENTS_SECTION = [
   ...bashFence([
     ...(commands["comment-add"].examples ?? []),
     ...(commands["comment-apply"].examples ?? []),
+    ...(commands["comment-edit"].examples ?? []),
   ]),
   "",
   "- Agent notes start hidden: the user sees them only after pressing `a` or setting `agent_notes = true`. `--focus` jumps to the new note (or the first note in a batch) and turns agent notes on, so pass it on the first note you leave in a session, or tell the user to press `a`",
@@ -164,6 +166,8 @@ const COMMENTS_SECTION = [
   "- Root `comment add` notes require `--file`, `--summary`, and exactly one of `--old-line` or `--new-line`; replies use `--reply-to <note-id>` with `--summary` and inherit the parent's anchor",
   "- `comment apply` items require `summary` plus either `replyTo` by itself or `filePath` with exactly one target such as `hunk`, `hunkNumber`, `oldLine`, or `newLine`",
   "- `comment apply` reads a JSON batch from stdin and validates the full batch before mutating the live session",
+  '- `comment edit` rewrites an agent comment you already left: it replaces only the fields you pass and keeps the id, creation time, position, and replies. Use it for wording fixes instead of `comment rm` plus `comment add`. An empty `--rationale ""`, `--markup ""`, or `--author ""` clears that field. A comment with markup shows the markup, so change both together. To move a comment to another line, add a new one there, then `comment rm` the old one if it has no replies; a comment with replies cannot be removed',
+  "- `comment edit` refuses notes the user wrote; reply to those instead",
   "- `comment list` and `comment clear` accept optional `--file`",
   "- Quote `--summary` and `--rationale` defensively in the shell",
 ];

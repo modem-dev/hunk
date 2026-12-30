@@ -19,6 +19,7 @@ import type {
   ReviewRangeAnchor,
   ReviewSide,
 } from "./types";
+import type { ReviewLoadedSource } from "./expansion";
 
 export type ReviewNoteResolution = "active" | "stale" | "orphaned";
 
@@ -193,7 +194,7 @@ export type ReviewDraftNote =
 
 export type ReviewSourceStatus =
   | { kind: "loading" }
-  | { kind: "loaded"; text: string }
+  | ({ kind: "loaded" } & ReviewLoadedSource)
   | { kind: "error"; reason?: "too-large" };
 
 export interface ReviewExpandedGapState {

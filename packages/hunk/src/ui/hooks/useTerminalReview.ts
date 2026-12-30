@@ -75,6 +75,8 @@ import type {
   LiveComment,
   NavigateToHunkToolInput,
   NavigatedSelectionResult,
+  EditCommentToolInput,
+  EditedCommentResult,
   RemovedCommentResult,
   SessionLiveCommentSummary,
   SessionReviewNoteSummary,
@@ -263,6 +265,7 @@ export interface TerminalReview {
     options?: { includeUser?: boolean },
   ) => ClearedCommentsResult;
   navigateToLocation: (input: NavigateToHunkToolInput) => NavigatedSelectionResult;
+  editLiveComment: (input: EditCommentToolInput) => EditedCommentResult;
   removeLiveComment: (commentId: string) => RemovedCommentResult;
   /** Agent attention marks per file id, painted through the extension line-highlight pipeline. */
   agentLineHighlightsByFileId: ReadonlyMap<string, readonly ValidatedLineHighlight[]>;
@@ -1135,6 +1138,13 @@ export function useTerminalReview({
     [host, measureMarkup, revealLine],
   );
 
+  /** Replace text fields of one agent live comment in place, without moving the review. */
+  const editLiveComment = useCallback(
+    (input: EditCommentToolInput): EditedCommentResult =>
+      host.editLiveComment(input, { measureMarkup }),
+    [host, measureMarkup],
+  );
+
   /** Prefer the row above the card, falling back to its anchor before layout is ready. */
   const fallbackLineCursorAboveActiveNote = useCallback(
     (noteId: string): LineCursor | null => {
@@ -1356,6 +1366,7 @@ export function useTerminalReview({
     moveNoteCursor,
     moveSelection,
     navigateToLocation,
+    editLiveComment,
     removeLiveComment,
     removeUserNote,
     dismissNote,

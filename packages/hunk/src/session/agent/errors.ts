@@ -31,6 +31,10 @@ export function constraintViolationMessage(constraint: AgentCommandConstraint) {
     return `Specify exactly one ${constraint.label}: ${formatFlagChoices(constraint.flags)}.`;
   }
 
+  if (constraint.kind === "at-least-one") {
+    return `Specify at least one ${constraint.label}: ${formatFlagChoices(constraint.flags)}.`;
+  }
+
   return `Specify either ${formatFlagChoices(constraint.flags)}, not both.`;
 }
 
@@ -52,6 +56,16 @@ export const NO_ACTIVE_SESSIONS_MESSAGE =
 /** A navigation or comment target referenced a file outside the loaded review. */
 export function noDiffFileMatchesMessage(filePath: string) {
   return `No diff file matches ${filePath}.`;
+}
+
+/** An edit or removal named a comment the session does not hold as a live comment. */
+export function noLiveCommentMatchesMessage(commentId: string) {
+  return `No live comment matches id ${commentId}.`;
+}
+
+/** An edit named a note the reviewer wrote, which agents may remove but never rewrite. */
+export function userNoteNotEditableMessage(noteId: string) {
+  return `Cannot edit ${noteId}: it is the reviewer's own note. Reply with \`hunk session comment add --reply-to ${noteId}\` instead.`;
 }
 
 /**
@@ -188,6 +202,19 @@ export const AGENT_ERROR_DOCS: AgentErrorDoc[] = [
   {
     quote: "Specify exactly one comment target",
     remedy: "pass `comment add` one of `--old-line` or `--new-line`.",
+  },
+  {
+    quote: "Specify at least one comment change",
+    remedy: "pass `comment edit` the fields to replace; the fields you omit keep their value.",
+  },
+  {
+    quote: "No live comment matches id ...",
+    remedy:
+      "take the id from `comment list`. Notes loaded from an `--agent-context` sidecar cannot be edited or removed.",
+  },
+  {
+    quote: "Cannot edit ...",
+    remedy: "the user wrote that note. Reply to it with `comment add --reply-to` instead.",
   },
   {
     quote: "Specify exactly one highlight target",
