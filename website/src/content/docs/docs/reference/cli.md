@@ -872,6 +872,33 @@ hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type
 
 **Positionals:** `[sessionId]`.
 
+### `hunk session comment edit`
+
+change the text of one live inline review note in place
+
+```bash
+hunk session comment edit (<session-id> | --repo <path>) <comment-id> [--summary <text>] [--rationale <text>] [--author <name>] [--markup <stml>] [--json]
+```
+
+| Option               | Description                                               |
+| -------------------- | --------------------------------------------------------- |
+| `--summary <text>`   | replace the short review note                             |
+| `--rationale <text>` | replace the longer explanation ("" clears it)             |
+| `--markup <stml>`    | replace the experimental STML body ("" clears it)         |
+| `--author <name>`    | replace the author label ("" clears it)                   |
+| `--repo <path>`      | target the live session whose repo root matches this path |
+| `--json`             | emit structured JSON                                      |
+
+**Positionals:** `[targets...]` — &lt;session-id&gt; &lt;comment-id&gt;, or &lt;comment-id&gt; with --repo.
+
+**Constraints:** at least one of `--summary <text>`, `--rationale <text>`, `--markup <stml>`, `--author <name>`.
+
+**Examples:**
+
+```bash
+hunk session comment edit --repo . comment-1 --summary "Tighten this sentence"
+```
+
 ### `hunk session comment rm`
 
 remove one inline review note

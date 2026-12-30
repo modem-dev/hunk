@@ -36,6 +36,7 @@ import type {
   NavigateToHunkToolInput,
   NavigatedSelectionResult,
   ReloadedSessionResult,
+  EditedCommentResult,
   RemovedCommentResult,
 } from "../types";
 import {
@@ -80,6 +81,7 @@ const SUPPORTED_SESSION_ACTIONS: SessionDaemonAction[] = [
   "comment-add",
   "comment-apply",
   "comment-list",
+  "comment-edit",
   "comment-rm",
   "comment-clear",
   "highlight-add",
@@ -423,6 +425,9 @@ function sessionApiAuthorizationFacts(
     reload: "reload_session",
     "comment-add": "comment",
     "comment-apply": "comment_batch",
+    // Persisted caller grants predate `edit_comment` and are validated exactly, so an edit runs
+    // under the scope that already lets a caller write live comments.
+    "comment-edit": "comment",
     "comment-rm": "remove_comment",
     "comment-clear": "clear_comments",
     "highlight-add": "highlight",
@@ -550,6 +555,24 @@ export async function handleSessionApiRequest(
             : {
                 comments: state.listComments(input.selector, { filePath: input.filePath }),
               };
+        break;
+      case "comment-edit":
+        response = {
+          result: await state.dispatchCommand<EditedCommentResult, "edit_comment">({
+            selector: input.selector,
+            command: "edit_comment",
+            input: {
+              ...input.selector,
+              commentId: input.commentId,
+              summary: input.summary,
+              rationale: input.rationale,
+              markup: input.markup,
+              author: input.author,
+            },
+            timeoutMessage: "Timed out waiting for the session to edit the requested comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
+          }),
+        };
         break;
       case "comment-rm":
         response = {

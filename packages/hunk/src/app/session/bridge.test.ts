@@ -40,6 +40,10 @@ function createHandlers() {
       fileCount: 1,
       selectedHunkIndex: 0,
     })),
+    editLiveComment: mock((input) => ({
+      commentId: input.commentId,
+      updatedAt: "2026-05-10T00:00:00.000Z",
+    })),
     removeLiveComment: mock((commentId: string) => ({
       commentId,
       removed: true,
@@ -118,7 +122,7 @@ describe("createHunkSessionBridge", () => {
     expect(handlers.openAgentNotes).toHaveBeenCalledTimes(1);
   });
 
-  test("routes navigate, reload, remove, and clear commands through their dedicated handlers", async () => {
+  test("routes navigate, reload, edit, remove, and clear commands through their dedicated handlers", async () => {
     const handlers = createHandlers();
     const bridge = createHunkSessionBridge(handlers);
 
@@ -140,6 +144,12 @@ describe("createHunkSessionBridge", () => {
     });
     await bridge.dispatchCommand({
       type: "command",
+      requestId: "edit-1",
+      command: "edit_comment",
+      input: { sessionId: "session-1", commentId: "comment-1", summary: "Clearer" },
+    });
+    await bridge.dispatchCommand({
+      type: "command",
       requestId: "rm-1",
       command: "remove_comment",
       input: { sessionId: "session-1", commentId: "comment-1" },
@@ -157,6 +167,11 @@ describe("createHunkSessionBridge", () => {
       { kind: "vcs", staged: false, options: {} },
       { resetApp: false, sourcePath: "/repo" },
     );
+    expect(handlers.editLiveComment).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      commentId: "comment-1",
+      summary: "Clearer",
+    });
     expect(handlers.removeLiveComment).toHaveBeenCalledTimes(1);
     expect(handlers.clearLiveComments).toHaveBeenCalledTimes(1);
     expect(handlers.clearLiveComments).toHaveBeenCalledWith("src/example.ts", {
