@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { createTestDiffFile } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestDeferred,
+  createTestDiffFile,
+  createTestPartialDiffFile,
+} from "../../../../../test/helpers/diff-helpers";
 import { ReviewProducer } from "../review/producer";
 import { reviewGapId } from "../../core/review/expansion";
 import { reviewResourceId } from "../../core/review/resources";
 import { createReviewStore } from "../../core/review/store";
+import type { ReviewFile } from "../../core/review/types";
 import {
   HUNK_REVIEW_PROTOCOL_VERSION,
   type RemoteReviewIntent,
@@ -66,6 +71,29 @@ function envelope(action: RemoteReviewIntent, generation: string, expectedStateR
     action,
     ...(expectedStateRevision !== undefined ? { expectedStateRevision } : {}),
   };
+}
+
+/** Save a note on line 20, claimed from the gap after a one-hunk file's last hunk. */
+function addTrailingNote(producer: ReviewProducer, generation: string, file: ReviewFile) {
+  return applySessionReviewAction(
+    producer,
+    envelope(
+      {
+        type: "notes/add-user",
+        body: "About the last line",
+        fileKey: file.key,
+        hunkIndex: 0,
+        target: { side: "new", line: 20 },
+        expandedLineProof: {
+          gapId: reviewGapId("trailing", 0),
+          side: "new",
+          line: 20,
+          sourceIdentity: file.sourceIdentity!,
+        },
+      },
+      generation,
+    ),
+  );
 }
 
 describe("applySessionReviewAction", () => {
@@ -472,6 +500,120 @@ describe("applySessionReviewAction", () => {
     // declared — the branch the prototype's broker copy dropped (D3).
     expect(note.anchor.intersectingHunkIndices).toEqual([]);
     expect(note.anchor.ownerHunkIndex).toBe(1);
+  });
+
+  // Intent: a browser that expanded the rest of a VCS patch's file read its source from this
+  // producer, which is what lets the session believe a line no patch or expansion here shows.
+  test("accepts a note after a partial patch once its source was served", async () => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const { producer, publication, file } = createProducerForFile(
+      createTestPartialDiffFile({ before, after: before.replace("line 5\n", "changed\n") }),
+    );
+    const addNote = () => addTrailingNote(producer, publication.generation, file);
+    expect(addNote()).toMatchObject({ ok: false, code: "gap-not-found" });
+
+    const source = publication.resources.find((resource) => resource.kind === "source")!;
+    await producer.materializeResources([source.id]);
+    expect(addNote().ok).toBe(true);
+    expect(producer.getReviewState()!.userNotes.at(-1)!.note.anchor.preferred).toEqual({
+      side: "new",
+      line: 20,
+    });
+  });
+
+  // Intent: a browser keeps attested text and open gaps over a reload that left the file alone, so
+  // a note on a line it still shows is accepted without the source being served again.
+  test.each([
+    { name: "accepts", attested: true, edited: false, ok: true },
+    { name: "rejects unattested source for", attested: false, edited: false, ok: false },
+    { name: "rejects changed source for", attested: true, edited: true, ok: false },
+  ])("$name a trailing note after a reload", async ({ attested, edited, ok }) => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const build = (id: string, change: string) => {
+      const after = before.replace("line 5\n", `${change}\n`);
+      return {
+        ...createTestPartialDiffFile({ id, before, after }),
+        sourceFetcher: {
+          ...(attested ? { cacheKey: "snapshot" } : {}),
+          getFullText: async (side: "old" | "new") => (side === "old" ? before : after),
+        },
+      };
+    };
+    const producer = new ReviewProducer({ files: [build("kept", "changed"), build("other", "a")] });
+    const source = producer
+      .getPublication()
+      .resources.find((resource) => resource.kind === "source")!;
+    await producer.materializeResources([source.id]);
+
+    const publication = producer.publish({
+      files: [build("kept", edited ? "changed again" : "changed"), build("other", "b")],
+    });
+    producer.attachStore(createReviewStore(publication.document));
+    const file = publication.document.files[0]!;
+    const result = addTrailingNote(producer, publication.generation, file);
+    expect(result).toMatchObject(ok ? { ok } : { ok, code: "gap-not-found" });
+  });
+
+  // Intent: the browser compares the source with the old side's length before it shows a line after
+  // the last hunk, so the session must refuse the lines that comparison refuses, whichever side
+  // was served first. An old side it could not serve leaves both with the source alone.
+  test.each([
+    { name: "accepts an unchanged file", grown: false, old: "served", order: ["source", "old"] },
+    { name: "refuses a grown file", grown: true, old: "served", order: ["source", "old"] },
+    { name: "refuses it old side first", grown: true, old: "served", order: ["old", "source"] },
+    { name: "accepts without an old side", grown: true, old: "missing", order: ["old", "source"] },
+  ])("$name when checking a trailing note", async ({ grown, old, order }) => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed\n");
+    const { producer, publication, file } = createProducerForFile({
+      ...createTestPartialDiffFile({ before, after }),
+      sourceFetcher: { getFullText: async () => (grown ? `${after}appended\n` : after) },
+      byteFetcher: {
+        getBytes: async (side) =>
+          side === "old" && old === "served" ? new TextEncoder().encode(before) : null,
+      },
+    });
+    for (const step of order) {
+      const resource = publication.resources.find((candidate) =>
+        step === "source"
+          ? candidate.kind === "source"
+          : candidate.kind === "bytes" && candidate.side === "old",
+      )!;
+      await producer.materializeResources([resource.id]);
+    }
+
+    const result = addTrailingNote(producer, publication.generation, file);
+    expect(result).toMatchObject(
+      grown && old === "served" ? { ok: false, code: "gap-not-found" } : { ok: true },
+    );
+  });
+
+  // Intent: a read that was still running when the review reloaded describes the text it started
+  // from, so it must not replace what the current review measured under the same identity.
+  test("ignores a source read that finishes after a reload", async () => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed\n");
+    const build = (getFullText: () => Promise<string>) => ({
+      ...createTestPartialDiffFile({ before, after }),
+      sourceFetcher: { cacheKey: "snapshot", getFullText },
+    });
+    const sourceId = (producer: ReviewProducer) =>
+      producer.getPublication().resources.find((resource) => resource.kind === "source")!.id;
+
+    const late = createTestDeferred<string>();
+    const producer = new ReviewProducer({ files: [build(() => late.promise)] });
+    const lateRead = producer.materializeResources([sourceId(producer)]);
+
+    const publication = producer.publish({ files: [build(async () => after)] });
+    producer.attachStore(createReviewStore(publication.document));
+    const file = publication.document.files[0]!;
+    await producer.materializeResources([sourceId(producer)]);
+    expect(producer.getMeasuredTail(file)?.newRange).toEqual([9, 20]);
+
+    late.resolve(`${after}appended\n`);
+    await lateRead;
+    expect(producer.getMeasuredTail(file)?.newRange).toEqual([9, 20]);
+    expect(addTrailingNote(producer, publication.generation, file).ok).toBe(true);
   });
 
   test("edits a saved note in place and creates a nested reply", () => {

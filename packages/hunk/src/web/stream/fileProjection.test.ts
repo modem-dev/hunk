@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { projectReviewDocument } from "../../core/review/document";
 import type { ReviewSourceStatus } from "../../core/review/state";
-import { createTestDiffFile } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestDiffFile,
+  createTestPartialDiffFile,
+} from "../../../../../test/helpers/diff-helpers";
 import { reviewHunkRowFractions } from "../../core/review/geometry";
 import {
   planReviewFileRender,
@@ -61,6 +64,50 @@ function planWith(status: ReviewSourceStatus | undefined) {
     sourceStatusByFileKey: status ? { [file.key]: status } : {},
   });
 }
+
+describe("planReviewFileRender of a VCS patch's trailing gap", () => {
+  const after = `${AFTER.join("\n")}\n`;
+
+  /** Plan a one-hunk partial file whose 17 trailing lines the patch leaves out. */
+  function planTrailing(expanded: boolean, status?: ReviewSourceStatus) {
+    const file = projectReviewDocument([
+      createTestPartialDiffFile({ before: `${BEFORE.join("\n")}\n`, after, context: 2 }),
+    ]).files[0]!;
+    const plan = planReviewFileRender(file, {
+      expandedGaps: expanded ? [{ fileKey: file.key, gapId: "trailing:0", expanded: true }] : [],
+      sourceStatusByFileKey: status ? { [file.key]: status } : {},
+    });
+    return { file, plan };
+  }
+
+  test("draws and reserves one row until the gap is filled", () => {
+    const { plan } = planTrailing(false);
+    // Six diff lines in unified view, a leading separator, and the page's own trailing row.
+    expect(plan.reservedRows).toEqual({ split: 7, unified: 8 });
+    expect(plan.trailingRow).toMatchObject({ gapId: "trailing:0", state: "collapsed" });
+    expect(plan.trailingRow?.address.unmeasured).toBe(true);
+    expect(planTrailing(true, { kind: "loading" }).plan.trailingRow?.state).toBe("loading");
+    expect(planTrailing(true, { kind: "error" }).plan.trailingRow?.state).toBe("error");
+  });
+
+  test("fills the gap from loaded source and hands Pierre the lines", () => {
+    const { plan } = planTrailing(true, { kind: "loaded", text: after });
+    expect(plan.trailingRow).toBeUndefined();
+    expect(plan.reservedRows).toEqual({ split: 6 + 17, unified: 7 + 17 });
+    const hunk = plan.metadata!.hunks[0]!;
+    const tail = hunk.hunkContent.at(-1)!;
+    expect(tail).toMatchObject({ type: "context", lines: 17 });
+    expect(plan.metadata!.additionLines.slice(tail.additionLineIndex)).toEqual(
+      AFTER.slice(23).map((line) => `${line}\n`),
+    );
+    expect(plan.metadata!.unifiedLineCount).toBe(18 + 6 + 17);
+  });
+
+  test("reports source that is not the patch's own as unloadable", () => {
+    const { plan } = planTrailing(true, { kind: "loaded", text: `edited since\n${after}` });
+    expect(plan.trailingRow?.state).toBe("error");
+  });
+});
 
 describe("reviewGapHunkContext", () => {
   test("names what the next hunk is in, and nothing after the last hunk", () => {

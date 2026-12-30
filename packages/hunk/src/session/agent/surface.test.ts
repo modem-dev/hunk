@@ -28,6 +28,7 @@ describe("session agent command surface", () => {
       "session comment add",
       "session comment apply",
       "session comment list",
+      "session comment edit",
       "session comment rm",
       "session comment clear",
     ]);

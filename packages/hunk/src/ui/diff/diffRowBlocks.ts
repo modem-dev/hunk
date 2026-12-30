@@ -7,9 +7,13 @@
 import type { FileDiffMetadata, Hunk } from "@pierre/diffs";
 import {
   reviewLeadingGap,
+  reviewGapFullSource,
   reviewTrailingGap,
   type ReviewGapAddress,
+  type ReviewGapFullSource,
 } from "../../core/review/expansion";
+import type { DiffFile } from "../../core/changeset/model";
+import type { ReviewSourceStatus } from "../../core/review/state";
 
 /** A run of code lines, addressed by where each side starts in the patch and in the file. */
 interface DiffLineBlock {
@@ -30,14 +34,25 @@ export type DiffRowBlock =
   | ({ kind: "context" } & DiffLineBlock)
   | ({ kind: "change" } & DiffLineBlock);
 
+/** Describe the source behind one file's gaps from its reader and what has been loaded. */
+export function diffFileFullSource(file: DiffFile, sourceStatus: ReviewSourceStatus | undefined) {
+  return reviewGapFullSource({
+    changeKind: file.metadata.type,
+    readable: file.sourceFetcher !== undefined,
+    loaded: sourceStatus?.kind === "loaded" ? sourceStatus : undefined,
+  });
+}
+
 /**
  * Yield every block one file draws, top to bottom.
  *
- * A hunk scope suppresses collapsed gaps along with the hunks it leaves out.
+ * A hunk scope suppresses collapsed gaps along with the hunks it leaves out. `fullSource` is what
+ * a partial patch's trailing gap depends on; a surface that cannot expand gaps leaves it out.
  */
 export function* diffRowBlocks(
   metadata: FileDiffMetadata,
   visibleHunkIndexes?: ReadonlySet<number>,
+  fullSource?: ReviewGapFullSource,
 ): Generator<DiffRowBlock, void, undefined> {
   for (const [hunkIndex, hunk] of metadata.hunks.entries()) {
     if (visibleHunkIndexes && !visibleHunkIndexes.has(hunkIndex)) continue;
@@ -77,7 +92,9 @@ export function* diffRowBlocks(
     }
   }
 
-  const trailingGap = visibleHunkIndexes ? undefined : reviewTrailingGap(metadata);
+  const trailingGap = visibleHunkIndexes
+    ? undefined
+    : reviewTrailingGap({ ...metadata, fullSource });
   if (trailingGap) {
     yield { kind: "gap", gap: trailingGap };
   }
