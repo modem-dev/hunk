@@ -420,6 +420,7 @@ describe("Hunk session daemon server", () => {
           "comment-add",
           "comment-apply",
           "comment-list",
+          "comment-edit",
           "comment-rm",
           "comment-clear",
           "highlight-add",

@@ -465,6 +465,7 @@ export async function runHeadlessReview(
           env: deps.env,
           openUrl: deps.openUrl,
         }),
+      editLiveComment: (input) => host.editLiveComment(input),
       removeLiveComment: (commentId) => host.removeLiveComment(commentId),
       reviewProducer: producer,
     }),

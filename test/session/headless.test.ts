@@ -357,6 +357,49 @@ describe.skipIf(process.platform === "win32")("headless review session", () => {
           "--next-comment",
         ]).result,
       ).toMatchObject({ filePath: "values.ts" });
+
+      // An edit replaces only the named field, in place, and reaches the browser's shared state.
+      const noteId = added.result.commentId;
+      const listNotes = () =>
+        sessionJson<{ comments: Array<Record<string, unknown> & { noteId: string }> }>(port, [
+          "comment",
+          "list",
+          sessionId,
+          "--type",
+          "all",
+        ]).comments;
+      const beforeEdit = listNotes();
+      const edited = session(port, [
+        "comment",
+        "edit",
+        sessionId,
+        noteId,
+        "--summary",
+        "Check this value again",
+      ]);
+      expect(edited.stderr).toBe("");
+      expect(edited.stdout).toBe(`Edited live comment ${noteId} in session ${sessionId}.\n`);
+      const afterEdit = await waitUntil("the edited comment in the session snapshot", () => {
+        const notes = listNotes();
+        return notes.some((note) => note.body === "Check this value again") ? notes : null;
+      });
+      expect(afterEdit).toEqual(
+        beforeEdit.map((note) =>
+          note.noteId === noteId
+            ? { ...note, body: "Check this value again", updatedAt: expect.any(String) }
+            : note,
+        ),
+      );
+      const editedState = (await (await reviewApi(url, sessionId, "state")).json()) as {
+        state: { notes: Array<{ note: { id: string } }> };
+      };
+      expect(editedState.state.notes.find((entry) => entry.note.id === noteId)).toMatchObject({
+        note: { summary: "Check this value again", markup: "<b>bold</b>" },
+      });
+      const missing = session(port, ["comment", "edit", sessionId, "mcp:gone", "--author", "Pi"]);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr).toContain("No live comment matches id mcp:gone.");
+
       sessionJson(port, ["comment", "rm", sessionId, added.result.commentId]);
       expect(
         sessionJson<{ result: { removedCount: number } }>(port, [
