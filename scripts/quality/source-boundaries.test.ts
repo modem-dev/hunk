@@ -535,6 +535,9 @@ describe("shared review primitives seam", () => {
           const allowed =
             target &&
             (isWithin(REVIEW_MODEL_ROOT, target) ||
+              // The review descriptor the shared state carries; checked browser-safe above.
+              isWithin(REVIEW_DESCRIPTOR_PATH, target) ||
+              isWithin(EXTENSION_API_TYPES_PATH, target) ||
               BROWSER_SAFE_SESSION_MODULES.some((module) => isWithin(module, target)));
           return allowed ? [] : [`${repoPath(path)} -> ${specifier}`];
         }

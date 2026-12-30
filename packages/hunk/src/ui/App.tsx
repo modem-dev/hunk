@@ -6,6 +6,7 @@ import type {
 import { MouseButton } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { claimJobControlInterrupt } from "../core/process/jobControl";
 import type { PersistedViewPreferences } from "../core/run/config";
 import { STATUS_COMMAND_NAMES } from "../core/run/statusCommandCatalog";
 import { HISTORY_COMMAND_NAMES } from "../core/run/historyCommandCatalog";
@@ -321,6 +322,18 @@ export function App({
   const layoutToggleScrollTopRef = useRef<number | null>(null);
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
+  // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
+  // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
+  useEffect(
+    () =>
+      claimJobControlInterrupt(renderer, () => {
+        const selection = selectionActionsRef.current;
+        if (!selection?.copy()) return false;
+        selection.clear();
+        return true;
+      }),
+    [renderer],
+  );
   const [layoutToggleRequestId, setLayoutToggleRequestId] = useState(0);
   const [scrollEdgeRequest, setScrollEdgeRequest] = useState<{
     id: number;
@@ -371,6 +384,7 @@ export function App({
   const [showAgentSkill, setShowAgentSkill] = useState(false);
   const feedbackEnabled = bootstrap.feedbackEnabled ?? true;
   const feedback = useFeedbackFormController({ enabled: feedbackEnabled, sendFeedback });
+  const [reviewQuitConfirmOpen, setReviewQuitConfirmOpen] = useState(false);
   const [storedFocusArea, setFocusArea] = useState<StoredFocusArea>("files");
   // Bumped when printable input is held for a draft editor that has not mounted
   // yet, so the flush retries after every commit that could have mounted it.
@@ -401,6 +415,7 @@ export function App({
 
   const {
     activeTheme,
+    adjacentThemes,
     baseTheme,
     themeId,
     themeSelectorItems,
@@ -554,12 +569,36 @@ export function App({
   });
   const {
     saveConfigPromptOpen,
-    requestQuit,
+    requestQuit: requestViewPreferenceQuit,
     saveViewPreferencesAndQuit,
     discardViewPreferencesAndQuit,
     neverAskToSaveViewPreferencesAndQuit,
     closeSaveConfigPrompt,
   } = viewPreferenceQuit;
+  /** Human notes, live comments, and open drafts exist only in memory and vanish on quit. */
+  const hasReviewWorkToLose = review.storedNoteCount > 0 || review.draftNote !== null;
+
+  /** Ask before quitting when in-memory review work would be lost, then continue the quit flow. */
+  const requestQuit = useCallback(() => {
+    if (hasReviewWorkToLose) {
+      closeHelp();
+      setReviewQuitConfirmOpen(true);
+      return;
+    }
+
+    requestViewPreferenceQuit();
+  }, [closeHelp, hasReviewWorkToLose, requestViewPreferenceQuit]);
+
+  /** Discard in-memory review work and continue into the view-preference quit flow. */
+  const confirmReviewQuit = useCallback(() => {
+    setReviewQuitConfirmOpen(false);
+    requestViewPreferenceQuit();
+  }, [requestViewPreferenceQuit]);
+
+  /** Keep the current review open after an accidental quit shortcut. */
+  const cancelReviewQuit = useCallback(() => {
+    setReviewQuitConfirmOpen(false);
+  }, []);
   const notifyExtensionMode = useCallback(
     (message: string, type?: ExtensionNotifyType) => extensions?.context.notify(message, type),
     [extensions],
@@ -654,7 +693,10 @@ export function App({
     (message: string) => extensions?.context.notify(message, "warning"),
     [extensions],
   );
+  // Ask `available` about the same public selection the pane renders: null once a filter hides it.
+  const paneSelection = getRenderExtensionSelection();
   const {
+    acceptedPanes,
     beginPaneResize,
     createPaneControls,
     currentLinePaint,
@@ -662,6 +704,8 @@ export function App({
     endPaneResize,
     filesPaneVisible,
     onCurrentLinePaintChange,
+    paneAvailabilityAnswers,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     reportPaneRenderFailure,
@@ -673,8 +717,8 @@ export function App({
     availabilityContext: {
       review: bootstrap.review ?? null,
       files: getRenderExtensionFileViews(),
-      selectedFileId,
-      selectedHunkIndex,
+      selectedFileId: paneSelection.file?.id ?? null,
+      selectedHunkIndex: paneSelection.hunkIndex,
     },
     bodyHeight,
     bodyWidth,
@@ -694,6 +738,7 @@ export function App({
     bodyHeight,
     bodyWidth,
     enabled: bootstrap.input.options.animations !== false,
+    paneAvailabilityRound,
     paneLayout,
     paneLayoutSettled,
     resizing: resizingPaneKey !== null,
@@ -1677,6 +1722,9 @@ export function App({
     moveMenuItem,
     moveThemeSelector,
     openMenu,
+    reviewQuitConfirmOpen,
+    confirmReviewQuit,
+    cancelReviewQuit,
     saveConfigPromptOpen,
     saveViewPreferencesAndQuit,
     discardViewPreferencesAndQuit,
@@ -1709,7 +1757,7 @@ export function App({
   const diffSeparatorWidth = Math.max(0, diffContentWidth - 2);
   const diffPaneScreenTop = (showMenuBar ? 1 : 0) + presentedPaneLayout.reviewBounds.y;
 
-  /** Render one pane from the exact accepted host rectangle. */
+  /** Render one pane from its presented rectangle, which can outlast its place in the plan. */
   const renderPane = (planned: PlannedPane) => {
     const selection = getRenderExtensionSelection();
     const { bounds, pane } = planned;
@@ -1726,6 +1774,9 @@ export function App({
         }}
       >
         <ExtensionPaneHost
+          accepted={acceptedPanes.has(pane.registered)}
+          availabilityAnswers={paneAvailabilityAnswers}
+          availabilityRound={paneAvailabilityRound}
           registered={pane.registered}
           review={bootstrap.review ?? null}
           reviewGeneration={getReviewGeneration()}
@@ -1944,6 +1995,7 @@ export function App({
             lineCursorRevealRequest={review.lineCursorRevealRequest}
             lineCursorAlignmentRequest={lineCursorAlignmentRequest}
             theme={activeTheme}
+            adjacentThemes={adjacentThemes}
             width={diffPaneWidth}
             height={diffPaneHeight}
             onActiveAddNoteAffordanceChange={onActiveAddNoteAffordanceChange}
@@ -2065,6 +2117,29 @@ export function App({
           onChangeInput={setExtensionDialogInputValue}
           onPickOption={setExtensionDialogSelectedIndex}
         />
+      ) : null}
+
+      {reviewQuitConfirmOpen ? (
+        <ConfirmDialog
+          actions={[
+            { keyLabel: "enter/y", label: "quit", run: confirmReviewQuit },
+            { keyLabel: "esc/n", label: "keep reviewing", run: cancelReviewQuit },
+          ]}
+          height={confirmDialogHeight(2)}
+          terminalHeight={terminal.height}
+          terminalWidth={terminal.width}
+          theme={baseTheme}
+          title="Quit review?"
+          width={64}
+          onClose={cancelReviewQuit}
+        >
+          <box style={{ width: "100%", height: 1 }}>
+            <text fg={baseTheme.muted}>This review has comments or notes that are not saved.</text>
+          </box>
+          <box style={{ width: "100%", height: 1 }}>
+            <text fg={baseTheme.muted}>Quitting now will discard them.</text>
+          </box>
+        </ConfirmDialog>
       ) : null}
 
       {saveConfigPromptOpen ? (

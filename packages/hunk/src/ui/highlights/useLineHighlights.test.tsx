@@ -109,6 +109,51 @@ describe("useLineHighlights", () => {
     }
   });
 
+  test("empty results skip publication but still clear earlier marks", async () => {
+    let marked = false;
+    let calls = 0;
+    const highlighter = createTestHighlighter(() => {
+      calls++;
+      return marked ? [{ side: "new", line: 1, range: [0, 2] }] : [];
+    });
+    const key = registeredLineHighlighterKey(highlighter);
+    const highlighters = [highlighter];
+    let refresh = () => {};
+    let paints = 0;
+    let hasMarks = false;
+
+    /** Simulate starting a search, finding a match and clearing it. */
+    function Harness() {
+      const [epochs, setEpochs] = useState<LineHighlightEpochState>(() => new Map());
+      refresh = () => setEpochs((current) => bumpScopedEpoch(current, key, file.id));
+      hasMarks = useLineHighlights({ files, highlighters, epochs, onIssue: ignoreIssue }).has(
+        file.id,
+      );
+      paints++;
+      return null;
+    }
+
+    const setup = await testRender(createElement(Harness), { width: 10, height: 2 });
+    try {
+      const mounted = paints;
+      await act(async () => {
+        await setup.renderOnce();
+      });
+      expect(calls).toBe(1);
+      expect(paints).toBe(mounted);
+      expect(hasMarks).toBe(false);
+
+      for (marked of [true, false]) {
+        await act(async () => {
+          refresh();
+        });
+        expect(hasMarks).toBe(marked);
+      }
+    } finally {
+      await act(async () => setup.renderer.destroy());
+    }
+  });
+
   test("re-derives exactly the invalidated file when an epoch bumps", async () => {
     const calls: string[] = [];
     const secondFile = createTestDiffFile({

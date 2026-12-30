@@ -27,6 +27,7 @@ import {
 } from "./reviewGap";
 import { DEFAULT_SCROLL_OFF, MAX_SCROLL_OFF, MIN_SCROLL_OFF, validateScrollOff } from "./scrollOff";
 import { DEFAULT_TAB_WIDTH, validateTabWidth } from "./tabWidth";
+import { setTopLevelTomlValue } from "./tomlEdit";
 import { DEFAULT_WHEEL_SCROLL_LINES, validateWheelScrollLines } from "./wheelScrollLines";
 import { canReloadInput } from "./inputReload";
 import { findProjectRootCandidate } from "../process/projectRoot";
@@ -246,37 +247,6 @@ function serializeTomlPreferenceValue(value: string | boolean) {
   }
 
   return JSON.stringify(value);
-}
-
-/** Update one top-level TOML key while preserving sections and unrelated comments. */
-function upsertTopLevelTomlValue(source: string, key: string, serializedValue: string) {
-  const lines = source.length > 0 ? source.split("\n") : [];
-  const assignment = `${key} = ${serializedValue}`;
-  let firstTableIndex = lines.findIndex((line) => /^\s*\[/.test(line));
-  if (firstTableIndex < 0) {
-    firstTableIndex = lines.length;
-  }
-
-  const keyPattern = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
-  for (let index = 0; index < firstTableIndex; index += 1) {
-    if (keyPattern.test(lines[index] ?? "")) {
-      lines[index] = assignment;
-      return `${lines.join("\n").replace(/\n*$/, "")}\n`;
-    }
-  }
-
-  let insertAt = firstTableIndex;
-  const hasTableSpacer = insertAt > 0 && lines[insertAt - 1] === "";
-  if (hasTableSpacer) {
-    insertAt -= 1;
-  }
-  lines.splice(
-    insertAt,
-    0,
-    assignment,
-    ...(hasTableSpacer || insertAt === lines.length ? [] : [""]),
-  );
-  return `${lines.join("\n").replace(/\n*$/, "")}\n`;
 }
 
 /** Accept only the current-line styles the review stream can draw. */
@@ -1380,7 +1350,7 @@ export function saveGlobalViewPreferences(
   let nextSource = readConfigSource(configPath);
   for (const change of changes) {
     if (change.nextValue !== UNSET_PREFERENCE_VALUE) {
-      nextSource = upsertTopLevelTomlValue(nextSource, change.configKey, change.nextValue);
+      nextSource = setTopLevelTomlValue(nextSource, change.configKey, change.nextValue);
     }
   }
 
@@ -1397,7 +1367,7 @@ export function saveViewPreferencesPromptPreference(
   }: Pick<ConfigResolutionOptions, "env"> & { configPath?: string } = {},
 ) {
   const configPath = resolveWritableConfigPath(configuredPath, env);
-  const nextSource = upsertTopLevelTomlValue(
+  const nextSource = setTopLevelTomlValue(
     readConfigSource(configPath),
     VIEW_PREFERENCES_PROMPT_CONFIG_KEY,
     serializeTomlPreferenceValue(promptSaveViewPreferences),

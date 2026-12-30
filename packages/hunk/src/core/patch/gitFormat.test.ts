@@ -96,6 +96,37 @@ describe("sanitizeGitPatchText", () => {
     );
   });
 
+  // Moving a file between top-level folders named `a` and `b` looks prefixed already.
+  test.each(["rename", "copy"])(
+    "adds prefixes to a noprefix %s from folder a to folder b",
+    (kind) => {
+      expect(
+        sanitizeGitPatch(
+          patch(
+            "diff --git a/old.ts b/new.ts",
+            "similarity index 100%",
+            `${kind} from a/old.ts`,
+            `${kind} to b/new.ts`,
+          ),
+        ).text,
+      ).toBe(
+        patch(
+          "diff --git a/a/old.ts b/b/new.ts",
+          "similarity index 100%",
+          `${kind} from a/old.ts`,
+          `${kind} to b/new.ts`,
+        ),
+      );
+    },
+  );
+
+  // The header reads as `a/k b/k` at first sight, but the path is `a/k b/k` on both sides.
+  test("adds prefixes to a noprefix path that itself looks like a prefixed pair", () => {
+    expect(sanitizeGitPatchText("diff --git a/k b/k a/k b/k")).toBe(
+      "diff --git a/a/k b/k b/a/k b/k",
+    );
+  });
+
   test("adds prefixes to quoted noprefix paths containing spaces", () => {
     const input = patch('diff --git "foo bar.ts" "foo bar.ts"', "--- foo bar.ts", "+++ foo bar.ts");
     expect(sanitizeGitPatchText(input)).toBe(
@@ -307,6 +338,37 @@ describe("sanitizeGitPatchText", () => {
     expect(sanitizeGitPatchText(input)).toBe(
       patch("diff --git a/new.ts b/new.ts", "--- /dev/null", "+++ b/new.ts", "@@ -0,0 +1 @@", "+a"),
     );
+  });
+
+  // Untouched blocks are copied as slices, so the text around a rewritten block has to line up.
+  test("rewrites one block without disturbing the canonical text around it", () => {
+    const before = patch(
+      "Subject: rename one",
+      "",
+      "diff --git a/one.ts b/one.ts",
+      "--- a/one.ts",
+      "+++ b/one.ts",
+      "@@ -1 +1 @@",
+      "-rename from x",
+      "+diff --git a/x b/x",
+    );
+    const after =
+      "diff --git a/last.ts b/last.ts\n--- a/last.ts\n+++ b/last.ts\n@@ -1 +1 @@\n-p\n+q";
+
+    expect(
+      sanitizeGitPatch(
+        patch(
+          before,
+          'diff --git "a/\\303\\251.ts" "b/\\303\\251.ts"',
+          '--- "a/\\303\\251.ts"',
+          '+++ "b/\\303\\251.ts"',
+          after,
+        ),
+      ),
+    ).toEqual({
+      text: patch(before, "diff --git a/é.ts b/é.ts", "--- a/é.ts", "+++ b/é.ts", after),
+      filePaths: [undefined, { path: "é.ts" }, undefined],
+    });
   });
 
   test("normalizes every block in a multi-file patch independently", () => {
@@ -620,5 +682,74 @@ describe("combined Git patch normalization", () => {
     const patch = "diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-old\n+new\n";
 
     expect(sanitizeGitPatchText(patch)).toBe(patch);
+  });
+});
+
+describe("reversed Git patch prefixes", () => {
+  // `git diff -R` swaps the side prefixes, so the old path starts with b/ and the new one with a/.
+  test.each([
+    ["plain path", "a.txt"],
+    ["path with a space", "with space.txt"],
+    ["real a/ directory", "a/x.txt"],
+    ["real b/ directory", "b/x.txt"],
+  ])("moves swapped prefixes back onto their sides (%s)", (_label, path) => {
+    const body = ["@@ -1 +1 @@", "-b/old", "+a/new"];
+
+    expect(
+      sanitizeGitPatchText(
+        patch(`diff --git b/${path} a/${path}`, `--- b/${path}`, `+++ a/${path}`, ...body),
+      ),
+    ).toBe(patch(`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, ...body));
+  });
+
+  test("reads quoted, added, and deleted files", () => {
+    expect(
+      sanitizeGitPatch(
+        patch(
+          String.raw`diff --git "b/\303\251.txt" "a/\303\251.txt"`,
+          String.raw`--- "b/\303\251.txt"`,
+          "+++ /dev/null",
+          "diff --git b/gone.txt a/gone.txt",
+          "new file mode 100644",
+          "--- /dev/null",
+          "+++ a/gone.txt",
+        ),
+      ),
+    ).toEqual({
+      text: patch(
+        "diff --git a/é.txt b/é.txt",
+        "--- a/é.txt",
+        "+++ /dev/null",
+        "diff --git a/gone.txt b/gone.txt",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/gone.txt",
+      ),
+      filePaths: [{ path: "é.txt" }, undefined],
+    });
+  });
+
+  test.each([
+    ["new.txt", "old.txt"],
+    ["new name.txt", "old.txt"],
+    ["b/new.txt", "a/old.txt"],
+  ])("reads a reversed rename from %s to %s", (from, to) => {
+    const metadata = ["similarity index 90%", `rename from ${from}`, `rename to ${to}`];
+
+    expect(
+      sanitizeGitPatchText(
+        patch(`diff --git b/${from} a/${to}`, ...metadata, `--- b/${from}`, `+++ a/${to}`),
+      ),
+    ).toBe(patch(`diff --git a/${from} b/${to}`, ...metadata, `--- a/${from}`, `+++ b/${to}`));
+  });
+
+  test("keeps a noprefix rename between real b/ and a/ directories", () => {
+    const metadata = ["similarity index 90%", "rename from b/x.txt", "rename to a/x.txt"];
+
+    expect(
+      sanitizeGitPatchText(
+        patch("diff --git b/x.txt a/x.txt", ...metadata, "--- b/x.txt", "+++ a/x.txt"),
+      ),
+    ).toBe(patch("diff --git a/b/x.txt b/a/x.txt", ...metadata, "--- a/b/x.txt", "+++ b/a/x.txt"));
   });
 });

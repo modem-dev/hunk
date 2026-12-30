@@ -10,8 +10,22 @@
  */
 import type { ReviewEmptyDiffReason } from "../../core/review/document";
 import type { ReviewHiddenTextFacts } from "../../core/review/hiddenText";
-import { reviewFileLabelParts } from "../../core/review/fileLabels";
+import { reviewFileLabelParts, type reviewFileChangeGlyph } from "../../core/review/fileLabels";
 import type { ReviewFileChangeKind } from "../../core/review/types";
+
+/** What a change-kind letter means, for readers who cannot see its color or letter. */
+const CHANGE_KIND_LABELS: Record<ReturnType<typeof reviewFileChangeGlyph>["role"], string> = {
+  fileUntracked: "Untracked",
+  fileNew: "Added",
+  fileDeleted: "Deleted",
+  fileRenamed: "Renamed",
+  fileModified: "Modified",
+};
+
+/** The accessible name of one file's change-kind letter. */
+export function webChangeKindLabel(role: keyof typeof CHANGE_KIND_LABELS) {
+  return CHANGE_KIND_LABELS[role];
+}
 
 /** The header path for one file, in the pieces the header styles differently. */
 export interface WebFileHeaderPath {

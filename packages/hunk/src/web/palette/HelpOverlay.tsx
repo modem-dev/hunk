@@ -32,12 +32,12 @@ export function HelpOverlay({ sections, onClose }: HelpOverlayProps) {
         }
       }}
     >
-      <header className="help-header">
+      <div className="help-header">
         <h2 id="help-title">Keyboard shortcuts</h2>
         <button ref={closeRef} type="button" className="tool-button" onClick={onClose}>
           Close
         </button>
-      </header>
+      </div>
       <div className="help-sections">
         {sections.map((section) => (
           <section key={section.title} className="help-section" aria-label={section.title}>

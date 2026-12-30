@@ -1,5 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { webFileHeaderPath, webFileStateChip, webHiddenTextChip } from "./fileHeader";
+import {
+  webChangeKindLabel,
+  webFileHeaderPath,
+  webFileStateChip,
+  webHiddenTextChip,
+} from "./fileHeader";
+
+describe("webChangeKindLabel", () => {
+  test("names each change-kind letter in a word", () => {
+    expect(
+      (["fileNew", "fileModified", "fileRenamed", "fileDeleted", "fileUntracked"] as const).map(
+        webChangeKindLabel,
+      ),
+    ).toEqual(["Added", "Modified", "Renamed", "Deleted", "Untracked"]);
+  });
+});
 
 describe("webFileHeaderPath", () => {
   test("splits a path into its directory and basename", () => {

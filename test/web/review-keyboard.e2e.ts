@@ -9,7 +9,8 @@
  */
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   openTestThemeMenu,
   openTestViewMenu,
@@ -299,9 +300,9 @@ test("switches layout and view options from the keyboard", async ({ page }) => {
   await expect(page.getByTestId("layout-auto")).toHaveAttribute("aria-checked", "true");
 
   await page.keyboard.press("s");
-  await expect(page.locator("nav.sidebar")).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
   await page.keyboard.press("s");
-  await expect(page.locator("nav.sidebar")).toHaveCount(1);
+  await expect(page.locator(".sidebar")).toHaveCount(1);
 
   // The View menu's rows track the shortcuts while it is closed.
   await page.keyboard.press("w");
@@ -376,7 +377,7 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
   await page.keyboard.type("]].1s");
   await expect(page.locator("#probe-input")).toHaveValue("]].1s");
   await expect(page.getByTestId("selected-hunk")).toHaveAttribute("data-hunk-index", "0");
-  await expect(page.locator("nav.sidebar")).toHaveCount(1);
+  await expect(page.locator(".sidebar")).toHaveCount(1);
   await expect(page.locator(".review-app")).toHaveAttribute("data-layout", "split");
   await page.locator("#probe-input").blur();
 
@@ -422,7 +423,9 @@ test("leaves typing and browser shortcuts alone", async ({ page }) => {
 test("keeps focus order sane and the open theme menu accessible", async ({ page }) => {
   await openTestReview(page);
 
-  // Toolbar first, then the sidebar, then the stream.
+  // The skip link first, then the toolbar, the sidebar, and the stream.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to review" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("toggle-sidebar")).toBeFocused();
   const order: string[] = [];

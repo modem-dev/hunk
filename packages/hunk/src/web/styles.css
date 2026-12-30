@@ -42,6 +42,34 @@ body {
   white-space: nowrap;
 }
 
+/* A pane and its resize edge share one landmark, and both stay flex items of the page. */
+.pane-landmark {
+  display: contents;
+}
+
+/* Off screen until the keyboard reaches it, then over the toolbar's corner. */
+.skip-link {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 100;
+  padding: 4px 12px;
+  color: var(--hunk-text);
+  background: var(--hunk-panel);
+  border: 1px solid var(--hunk-border);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .column-probe {
   position: absolute;
   visibility: hidden;
@@ -185,6 +213,7 @@ body {
 }
 
 .review-title {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
@@ -270,7 +299,7 @@ body {
   box-shadow: none;
 }
 
-.toolbar .tool-button:disabled {
+.toolbar .tool-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
 }
 
@@ -350,7 +379,7 @@ body {
   border-color: var(--hunk-accent);
 }
 
-.tool-button:disabled {
+.tool-button:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--hunk-muted);
 }
@@ -637,6 +666,11 @@ body {
   outline-offset: -2px;
 }
 
+/* Threads clip what they hold, so a focused card draws its ring inside too. */
+.note-card:focus-visible {
+  outline-offset: -2px;
+}
+
 .menu:focus-visible {
   outline-offset: -1px;
 }
@@ -664,6 +698,190 @@ body {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* What the review is of, when its source said: a title line and a quiet line of facts. */
+.review-info {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 9px 14px 8px;
+  color: var(--hunk-muted);
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--hunk-background);
+  border-bottom: 1px solid var(--hunk-border);
+}
+
+.review-info-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-info-title {
+  display: -webkit-box;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--hunk-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.review-info-title a {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+.review-info-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The clamped title clips an outset ring. */
+.review-info-title a:focus-visible {
+  outline-offset: -2px;
+}
+
+.review-info-id {
+  font-weight: 400;
+  color: var(--hunk-muted);
+}
+
+/* The word carries the state; the dot's color only repeats it. */
+.review-info-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--hunk-text);
+  background: var(--hunk-panel-alt);
+  border: 1px solid var(--hunk-border);
+  border-radius: 9px;
+}
+
+.review-info-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--hunk-muted);
+  border-radius: 50%;
+}
+
+.review-info-state[data-state="open"]::before {
+  background: var(--hunk-badge-added);
+}
+
+.review-info-state[data-state="closed"]::before {
+  background: var(--hunk-badge-removed);
+}
+
+.review-info-state[data-state="merged"]::before {
+  background: var(--hunk-accent);
+}
+
+.review-info-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  min-width: 0;
+}
+
+.review-info-facts > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-info-refs code,
+.review-info-revision code {
+  font-family: var(--code-font);
+  font-size: 11.5px;
+  color: var(--hunk-text);
+}
+
+.review-info-revision {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 0 5px;
+  font: inherit;
+  color: var(--hunk-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.review-info-revision:hover {
+  color: var(--hunk-text);
+  background: var(--hunk-panel-alt);
+}
+
+.review-info-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--hunk-text);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.review-info-toggle:hover {
+  background: var(--hunk-panel-alt);
+}
+
+.review-info-commits {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.review-info-commits li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 26px;
+}
+
+.review-info-commit-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hunk-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-info-commit-meta {
+  flex: none;
 }
 
 /* One line, 40px, always: the loading state reserves the same height. */
@@ -800,6 +1018,8 @@ body {
 
 .file-name {
   flex: 0 1 auto;
+  margin: 0;
+  font-weight: inherit;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -892,10 +1112,12 @@ body {
   box-shadow: inset 0 0 0 1px var(--hunk-file-modified);
 }
 
+/* One pixel, not zero: Chromium leaves text in an empty clipped box out of a copied selection. */
 .hidden-char > .hidden-char-source {
   display: inline-block;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  margin-right: -1px;
   overflow: hidden;
   font-size: 0;
 }
@@ -3021,6 +3243,17 @@ body {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* A narrow title takes a second line before it is cut; commit rows keep the title and revision. */
+@media (max-width: 600px) {
+  .review-info-title {
+    -webkit-line-clamp: 2;
+  }
+
+  .review-info-commit-meta {
+    display: none;
   }
 }
 

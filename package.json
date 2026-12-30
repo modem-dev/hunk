@@ -18,6 +18,7 @@
     "generate:skill": "bun run ./scripts/generate/generate-skill.ts",
     "generate:session-wire": "bun run ./scripts/generate/generate-session-wire.ts",
     "generate:theme-colors": "bun run ./scripts/generate/generate-theme-diff-colors.ts",
+    "generate:cjk-manifest": "bun run ./test/cjk-conformance/generate.ts && oxfmt --write ./test/cjk-conformance/manifest.json",
     "generate:docs": "bun run ./scripts/generate/generate-docs.ts",
     "generate:changelog": "bun run ./scripts/generate/generate-changelog.ts",
     "generate:og": "bun run ./website/scripts/generate-og.ts",
@@ -44,8 +45,12 @@
     "test:windows": "bun run ./scripts/test/run-test-suite.ts --group=windows && bun run ./scripts/test/run-test-suite.ts --group=windows-ui",
     "test:theme-contrast": "bun test packages/hunk/src/ui/themes.test.ts --test-name-pattern contrast",
     "test:integration": "bun run ./scripts/test/run-test-suite.ts --group=integration",
+    "test:cjk": "bun test ./test/cjk-conformance",
     "test:session-broker-node": "bun run ./scripts/test/test-session-broker-node.ts",
     "test:web": "bun run build:web && playwright test --config test/web/playwright.config.ts --trace off",
+    "test:coverage": "bun run ./scripts/test/run-test-suite.ts --coverage --coverage-reporter=lcov --coverage-dir=coverage/bun --timeout=20000",
+    "test:web:coverage": "bun run ./scripts/test/run-web-coverage.ts",
+    "coverage:report": "bun run ./scripts/test/coverage/report.ts",
     "test:tty-smoke": "HUNK_RUN_TTY_SMOKE=1 \"${npm_execpath:-bun}\" test ./test/smoke",
     "test:install-vm": "bun run ./test/cli/install-vm/runner.ts",
     "test:install-vm:clean": "bun run ./test/cli/install-vm/runner.ts --clean",
@@ -79,6 +84,7 @@
     "bench:resize-memory": "bun run benchmarks/resize-memory.ts",
     "bench:daemon-memory": "bun run scripts/benchmarks/daemon-memory-check.ts",
     "bench:competitors": "bun run benchmarks/competitors.ts",
+    "bench:cjk-competitors": "bun run benchmarks/cjk-competitors.ts",
     "nix:update-lock": "nix run .#update-bun-lock"
   },
   "devDependencies": {
@@ -102,7 +108,7 @@
     "@types/react": "^19.2.14",
     "@types/ws": "^8.18.1",
     "bun": "^1.4.4",
-    "dependency-cruiser": "18.2.0",
+    "dependency-cruiser": "18.7.2",
     "diff": "^8.0.3",
     "ghostty-opentui": "^1.5.0",
     "knip": "^6.32.0",
@@ -118,7 +124,9 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "shell-quote": "1.12.0"
+    "shell-quote": "1.12.0",
+    "tinypool": "2.1.2",
+    "zod": "4.6.7"
   },
   "simple-git-hooks": {
     "pre-commit": "bunx lint-staged"

@@ -145,6 +145,49 @@ describe("config persistence", () => {
     );
   });
 
+  test("leaves a config it cannot edit safely as it was", () => {
+    const home = createTempDir("hunk-save-config-home-");
+    const configPath = join(home, "config.toml");
+    const source = '[theme]\nlabel = "Keep me"\n';
+    writeFileSync(configPath, source);
+
+    expect(() =>
+      saveGlobalViewPreferences(
+        [
+          { configKey: "mode", previousValue: '"auto"', nextValue: '"split"' },
+          { configKey: "theme", previousValue: '"nord"', nextValue: '"dracula"' },
+        ],
+        { configPath },
+      ),
+    ).toThrow("Could not set theme");
+    expect(readFileSync(configPath, "utf8")).toBe(source);
+  });
+
+  test("keeps multi-line values intact when saving a changed preference", () => {
+    const home = createTempDir("hunk-save-config-home-");
+    const configPath = join(home, "config.toml");
+    writeFileSync(
+      configPath,
+      ['"theme" = "nord"', 'keybindings."hunk.app.quit" = [', '  "q",', "  [],", "]", ""].join(
+        "\n",
+      ),
+    );
+
+    saveGlobalViewPreferences(
+      [
+        { configKey: "theme", previousValue: '"nord"', nextValue: '"dracula"' },
+        { configKey: "wrap_lines", previousValue: "false", nextValue: "true" },
+      ],
+      { configPath },
+    );
+
+    expect(Bun.TOML.parse(readFileSync(configPath, "utf8"))).toEqual({
+      theme: "dracula",
+      keybindings: { "hunk.app.quit": ["q", []] },
+      wrap_lines: true,
+    });
+  });
+
   test("diffs view preference snapshots as the TOML assignments a save would rewrite", () => {
     const initial = {
       mode: "auto",

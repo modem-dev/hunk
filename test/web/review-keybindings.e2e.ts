@@ -6,7 +6,8 @@
  * The test chooses its own keys and reads each command's default from the shared catalog, so
  * it names no key it did not pick. Every step passes without a CSP violation or console error.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./webTest";
 import { APP_COMMAND_CATALOG } from "../../packages/hunk/src/core/run/commandCatalog";
 import { formatKeyChord } from "../../packages/hunk/src/core/run/keyChordLabels";
 import { WEB_LOCAL_COMMANDS } from "../../packages/hunk/src/web/commands/webLocalCommands";

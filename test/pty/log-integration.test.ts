@@ -68,6 +68,15 @@ function createHistoryRepo() {
   return cwd;
 }
 
+/** Clone the ordinary history fixture into a repository with no working tree. */
+function createBareHistoryRepo() {
+  const source = createHistoryRepo();
+  const cwd = mkdtempSync(join(tmpdir(), "hunk-log-bare-pty-"));
+  tempDirs.push(cwd);
+  git(cwd, ["clone", "-q", "--bare", source, "."]);
+  return cwd;
+}
+
 /** Create a merge whose second-parent comparison exposes only the main-side file. */
 function createMergeHistoryRepo() {
   const cwd = mkdtempSync(join(tmpdir(), "hunk-log-merge-pty-"));
@@ -97,6 +106,26 @@ function createMergeHistoryRepo() {
 afterEach(() => {
   harness.cleanup();
   for (const path of tempDirs.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+describe("bare repositories", () => {
+  test("opens a commit from the log", async () => {
+    const session = await harness.launchHunk({
+      args: ["log", "--no-extensions"],
+      cwd: createBareHistoryRepo(),
+      cols: 100,
+      rows: 20,
+    });
+
+    try {
+      await session.waitForText(/Second history commit/, { timeout: 15_000 });
+      await session.press("enter");
+      await session.waitForText(/historyValue = 'second'/, { timeout: 15_000 });
+      expect(await returnToHistory(session)).toContain("First history commit");
+    } finally {
+      session.close();
+    }
+  });
 });
 
 describe("direct revision reviews", () => {

@@ -33,6 +33,7 @@ import {
   type TestSidecarFileContext,
 } from "./fixtures/rich-review";
 import { writePreviewReviewRepo } from "./fixtures/preview-review";
+import { writeHistoryReviewRepo } from "./fixtures/history-review";
 import { writeHiddenTextReviewRepo } from "./fixtures/hidden-text-review";
 import {
   TEST_PROCESS_GROUPS,
@@ -117,7 +118,8 @@ export interface TestWebReviewOptions {
 
 /**
  * Start a daemon and one headless session serving `input`: a patch path, `--rich`, `--previews`
- * (images and Markdown), `--hidden-text` (bidi and invisible characters), `--many=N`,
+ * (images and Markdown), `--history=show` and `--history=compare` (a commit, and a branch's
+ * commits), `--hidden-text` (bidi and invisible characters), `--many=N`,
  * `--open=<path>` (one complete file of this repository), or
  * `--github` (pull request #1350 of modem-dev/hunk through `hunk gh pr`, whose diff is
  * `PATCH_FIXTURE`).
@@ -173,35 +175,41 @@ export async function startTestWebReview(
     // A git-backed scenario reviews the staged changes of a repository the fixtures write, in the
     // order their sidecar states; a patch scenario reviews the patch file.
     const many = /^--many=(\d+)$/.exec(input);
+    const history = /^--history=(show|compare)$/.exec(input)?.[1];
     const repo =
-      input === "--rich" || input === "--previews" || input === "--hidden-text" || many
+      input === "--rich" || input === "--previews" || input === "--hidden-text" || history || many
         ? join(directories[0]!, "review-repo")
         : undefined;
     if (repo && many) writeManyReviewRepo(repo, Number(many[1]));
     else if (repo && input === "--previews") writePreviewReviewRepo(repo);
     else if (repo && input === "--hidden-text") writeHiddenTextReviewRepo(repo);
+    else if (repo && history) writeHistoryReviewRepo(repo);
     else if (repo) writeRichReviewRepo(repo, options.context);
     if (options.config) {
       mkdirSync(join(directories[1]!, "hunk"), { recursive: true });
       writeFileSync(join(directories[1]!, "hunk", "config.toml"), options.config);
     }
-    const reviewArgs = repo
-      ? ["diff", "--staged", "--agent-context", reviewOrderSidecarPath(repo)]
-      : input === "--github"
-        ? [
-            "--disable-extension",
-            "hunk.gh",
-            "--extension",
-            GITHUB_FIXTURE_EXTENSION,
-            "gh",
-            "pr",
-            "1350",
-            "--repo",
-            "modem-dev/hunk",
-          ]
-        : input.startsWith("--open=")
-          ? ["open", input.slice("--open=".length)]
-          : ["patch", input];
+    const reviewArgs = history
+      ? history === "show"
+        ? ["show", "HEAD"]
+        : ["diff", "main...feature"]
+      : repo
+        ? ["diff", "--staged", "--agent-context", reviewOrderSidecarPath(repo)]
+        : input === "--github"
+          ? [
+              "--disable-extension",
+              "hunk.gh",
+              "--extension",
+              GITHUB_FIXTURE_EXTENSION,
+              "gh",
+              "pr",
+              "1350",
+              "--repo",
+              "modem-dev/hunk",
+            ]
+          : input.startsWith("--open=")
+            ? ["open", input.slice("--open=".length)]
+            : ["patch", input];
     const hunkCommand = (args: readonly string[]) =>
       COMPILED_EXECUTABLE ? [COMPILED_EXECUTABLE, ...args] : [BUN, SOURCE_ENTRYPOINT, ...args];
     // `--web` opens a browser and watches the input by default; a test drives its own browser

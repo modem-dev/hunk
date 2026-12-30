@@ -148,6 +148,25 @@ export function clampSidebarWidth(width: number) {
   return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)));
 }
 
+/** How far one arrow key moves the sidebar's edge, in CSS pixels. */
+const SIDEBAR_RESIZE_STEP_PX = 16;
+
+/** The sidebar width one key on its edge asks for, or nothing for a key that does not resize. */
+export function sidebarWidthForKey(key: string, width: number) {
+  switch (key) {
+    case "ArrowRight":
+      return clampSidebarWidth(width + SIDEBAR_RESIZE_STEP_PX);
+    case "ArrowLeft":
+      return clampSidebarWidth(width - SIDEBAR_RESIZE_STEP_PX);
+    case "Home":
+      return SIDEBAR_MIN_WIDTH;
+    case "End":
+      return SIDEBAR_MAX_WIDTH;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Resolve `auto` the way the terminal does: split when the diff area has room for
  * `DEFAULT_AUTO_SPLIT_MIN_WIDTH` monospace columns, unified otherwise.

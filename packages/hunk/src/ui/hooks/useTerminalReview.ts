@@ -103,6 +103,7 @@ import {
   type ReviewVerticalStop,
   type ReviewVerticalStops,
 } from "../lib/reviewVerticalStops";
+import { useDistinctState } from "./useDistinctState";
 import { agentNoteMarkupWidth } from "../lib/agentNoteGeometry";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
 import {
@@ -202,6 +203,8 @@ export interface TerminalReview {
   filter: string;
   draftNote: DraftReviewNote | null;
   liveCommentCount: number;
+  /** Every note this session holds, including those on files a reload took out of the review. */
+  storedNoteCount: number;
   liveCommentSummaries: SessionLiveCommentSummary[];
   liveCommentsByFileId: Record<string, LiveComment[]>;
   reviewNoteCount: number;
@@ -397,7 +400,7 @@ export function useTerminalReview({
   const state = useReviewStoreSnapshot(store);
   const filter = state.filter;
   const scrollToNote = state.reveal.scrollToNote;
-  const [lineCursor, setLineCursor] = useState<LineCursor | null>(null);
+  const [lineCursor, setLineCursor] = useDistinctState<LineCursor | null>(null);
   // A held key drains as one stdin chunk, so every press in the burst would otherwise read the
   // same pre-batch state and the cursor would advance a single row.
   const lineCursorRef = useRef<LineCursor | null>(null);
@@ -1314,6 +1317,7 @@ export function useTerminalReview({
     // from its list. A note on a file a reload retired stays in the store and returns to both
     // when a later reload brings the file back.
     liveCommentCount: liveCommentSummaries.length,
+    storedNoteCount: state.liveNotes.length + state.userNotes.length,
     liveCommentSummaries,
     liveCommentsByFileId,
     lineCursor,

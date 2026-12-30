@@ -6,7 +6,7 @@
  * and does all of it under the page's content security policy without a violation or a
  * console error.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./webTest";
 import {
   PATCH_FIXTURE,
   startTestWebReview,

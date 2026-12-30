@@ -3,12 +3,7 @@ import { planHistoryPage } from "../../core/history/lanePlanner";
 import type { HistoryCommit } from "../../core/history/types";
 import { measureTextWidth } from "../lib/text";
 import type { LogPresentation } from "./controller";
-import {
-  formatHistoryDay,
-  formatHistoryRelativeTime,
-  historyDayKey,
-  resolveHistoryAuthorLabel,
-} from "./formatting";
+import { formatHistoryDay, historyDayKey, resolveHistoryAuthorLabel } from "./formatting";
 import { projectResponsiveLogRow, resolveLogResponsiveLayout } from "./responsiveLayout";
 
 const commitDate = new Date(2026, 8, 5, 12).toISOString();
@@ -44,7 +39,7 @@ describe("responsive log layout", () => {
     expect(resolveLogResponsiveLayout(42, 18)).toMatchObject({ density: "narrow", rowHeight: 3 });
   });
 
-  test("uses offline account handles and relative dates", () => {
+  test("uses offline account handles", () => {
     expect(resolveHistoryAuthorLabel(commit)).toBe("adalovelace");
     expect(
       resolveHistoryAuthorLabel({
@@ -53,12 +48,6 @@ describe("responsive log layout", () => {
       }),
     ).toBe("grace");
     expect(resolveHistoryAuthorLabel({ ...commit, authorEmail: undefined })).toBe("Ada Lovelace");
-    expect(formatHistoryRelativeTime(new Date(2026, 8, 6, 12).toISOString(), now)).toBe(
-      "5 minutes ago",
-    );
-    expect(formatHistoryRelativeTime(new Date(2026, 8, 4, 12, 5).toISOString(), now)).toBe(
-      "2 days ago",
-    );
   });
 
   test("formats local-calendar day groups", () => {
