@@ -382,6 +382,40 @@ describe("hunk daemon restart", () => {
     expect(journal).toEqual(["lock", "unlock"]);
   });
 
+  test("never signals a process when pre-admin launch metadata carries an invalid pid", async () => {
+    for (const invalidPid of [
+      -1,
+      0,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      const { deps, journal } = createFakeDaemon({
+        probes: [{ kind: "unsupported" }],
+        launch: {
+          pid: invalidPid,
+          host: "127.0.0.1",
+          port: 4321,
+          command: "/usr/local/bin/hunk",
+          args: ["daemon", "serve"],
+          launchedAt: "2026-09-08T09:42:00.000Z",
+          launchedByPid: 100,
+          launchCwd: "/repo",
+        },
+      });
+
+      await expect(
+        runDaemonRestartCommand(
+          { kind: "daemon-restart", output: "text", yes: true },
+          createIo().io,
+          deps,
+        ),
+      ).rejects.toThrow("invalid pid");
+      expect(journal).toEqual(["lock", "unlock"]);
+    }
+  });
+
   test("starts a daemon without prompting when none is running", async () => {
     const { deps, journal } = createFakeDaemon({
       probes: [{ kind: "unavailable" }, adminStatus(15, "0.22.0", 0)],
