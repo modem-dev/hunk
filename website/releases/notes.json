@@ -1,6 +1,6 @@
 {
   "0.27": {
-    "summary": "Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.",
+    "summary": "Hunk 0.27 opens large reviews faster, lets you comment on any line of a file in the browser, and keeps drafts safe when a review reloads.",
     "tagline": "Open any file in your browser",
     "links": [
       { "label": "Files and patches", "href": "/docs/workflows/files-and-patches/" },

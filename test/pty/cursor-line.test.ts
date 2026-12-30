@@ -23,6 +23,32 @@ afterEach(() => {
   harness.cleanup();
 });
 
+/** Wait for both lens content rows: its heading can render before the content mounts. */
+function waitForLensRows(
+  session: Parameters<typeof harness.waitForSnapshot>[0],
+  oldText: string,
+  newText: string,
+  timeoutMs: number,
+) {
+  return harness.waitForSnapshot(
+    session,
+    (text) => {
+      const lines = text.split("\n");
+      const heading = lines.findIndex((line) =>
+        line.includes("Current line · old above, new below"),
+      );
+      if (heading < 0) return false;
+
+      // Readiness doesn't depend on the order: the test asserts old above new.
+      const rows = lines.slice(heading + 1, heading + 3);
+      return (
+        rows.some((line) => line.includes(oldText)) && rows.some((line) => line.includes(newText))
+      );
+    },
+    timeoutMs,
+  );
+}
+
 describe("PTY current line", () => {
   test("stepping moves the current line before it moves the viewport", async () => {
     const fixture = harness.createPinnedHeaderRepoFixture();
@@ -112,9 +138,7 @@ describe("PTY current line", () => {
     });
 
     try {
-      await session.waitForText(/Current line · old above, new below/, { timeout: 15_000 });
-      await session.waitIdle({ timeout: 400 });
-      const beforeClick = await session.text({ immediate: true });
+      const beforeClick = await waitForLensRows(session, "line01 = 1;", "line01 = 101;", 15_000);
       const clickedRow = lineIndexOf(beforeClick, "export const line05 = 5;") - 1;
       expect(clickedRow).toBeGreaterThan(0);
 
@@ -211,9 +235,12 @@ describe("PTY current line", () => {
     });
 
     try {
-      const split = await session.waitForText(/Current line · old above, new below/, {
-        timeout: 15_000,
-      });
+      const split = await waitForLensRows(
+        session,
+        "export const message = 'short';",
+        "this is a very long wrapped line",
+        15_000,
+      );
       const splitLines = split.split("\n");
       const lensIndex = lineIndexOf(split, "Current line");
       expect(splitLines[lensIndex + 1]).toContain("export const message = 'short';");
@@ -226,9 +253,13 @@ describe("PTY current line", () => {
         5_000,
       );
 
-      await harness.pressAndWaitForText(session, "2", /Current line · old above, new below/, {
-        timeout: 5_000,
-      });
+      await session.press("2");
+      await waitForLensRows(
+        session,
+        "export const message = 'short';",
+        "this is a very long wrapped line",
+        5_000,
+      );
     } finally {
       session.close();
     }
@@ -252,16 +283,14 @@ describe("PTY current line", () => {
     });
 
     try {
-      const initial = await session.waitForText(/Current line · old above, new below/, {
-        timeout: 15_000,
-      });
+      const initial = await waitForLensRows(session, "日本語", "한국어", 15_000);
       const lensRow = lineIndexOf(initial, "Current line");
       expect(initial.split("\n")[lensRow + 1]).toContain("日本語");
       expect(initial.split("\n")[lensRow + 2]).toContain("한국어");
 
       await harness.ensureKeyboardIsLive(session);
       for (let step = 0; step < 4; step += 1) await session.press("j");
-      const moved = await session.waitForText(/plain = 'after'/, { timeout: 5_000 });
+      const moved = await waitForLensRows(session, "plain = 'before'", "plain = 'after'", 5_000);
       expect(lineIndexOf(moved, "Current line")).toBe(lensRow);
       expect(moved.split("\n")[lensRow + 1]).toContain("plain = 'before'");
       expect(moved.split("\n")[lensRow + 2]).toContain("plain = 'after'");
@@ -354,8 +383,7 @@ describe("PTY current line", () => {
     });
 
     try {
-      await session.waitForText(/Current line · old above, new below/, { timeout: 15_000 });
-      const initial = await session.text({ immediate: true });
+      const initial = await waitForLensRows(session, "line01 = 1;", "line01 = 101;", 15_000);
       const clickedRow = lineIndexOf(initial, "export const line05 = 5;") - 1;
       expect(clickedRow).toBeGreaterThan(0);
       await dragMouse(session, 30, clickedRow, 30, clickedRow);

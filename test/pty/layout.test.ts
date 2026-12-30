@@ -259,6 +259,51 @@ describe("PTY layout", () => {
     }
   });
 
+  test.each([
+    ["counts graphemes", {}],
+    // OpenTUI counts code points in Terminal.app, so each sound mark takes a cell of its own.
+    ["counts code points", { TERM_PROGRAM: "Apple_Terminal" }],
+  ])("halfwidth sound marks keep the split separator aligned when OpenTUI %s", async (_, env) => {
+    const fixture = harness.createHalfwidthSoundMarkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+      cols: 100,
+      rows: 16,
+      env,
+    });
+
+    /** List the emulator columns of both diff rails on the row that contains `text`. */
+    const railColumns = (text: string) => {
+      const line = session.getTerminalData().lines.find(({ spans }) =>
+        spans
+          .map((span) => span.text)
+          .join("")
+          .includes(text),
+      );
+      const columns: number[] = [];
+      let column = 0;
+      for (const span of line?.spans ?? []) {
+        if (span.text.startsWith("▌")) columns.push(column);
+        column += span.width;
+      }
+      return columns;
+    };
+
+    try {
+      const snapshot = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("plain after"),
+        15_000,
+      );
+
+      expect(snapshot).toContain("marks ｶﾞｷﾞﾊﾟ before");
+      expect(railColumns("plain")).toHaveLength(2);
+      expect(railColumns("marks")).toEqual(railColumns("plain"));
+    } finally {
+      session.close();
+    }
+  });
+
   test("renamed CJK and emoji paths render as Unicode in the sidebar and file header", async () => {
     const fixture = harness.createUnicodePathRepoFixture();
     const session = await harness.launchHunk({

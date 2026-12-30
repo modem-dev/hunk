@@ -175,6 +175,18 @@ test("points the note keys at the note just saved", async ({ page }) => {
   await expect(older).toHaveCount(1);
 });
 
+test("scrolling a focused note out of view returns selection to the viewport", async ({ page }) => {
+  await saveTestNote(page, "Note before scrolling.");
+  const card = page.locator("article.note-card", { hasText: "Note before scrolling." });
+  await expect(card).toBeFocused();
+  await expect(card).toHaveAttribute("data-active", "");
+
+  await stream(page).hover();
+  await page.mouse.wheel(0, 2_400);
+  await expect(page.locator("section[data-selected] .file-path")).toContainText("src/gen/");
+  await expect(page.locator("article.note-card[data-active]")).toHaveCount(0);
+});
+
 test("keeps focus in the composer when the session refuses a save", async ({ page }) => {
   await stream(page).focus();
   await page.keyboard.press("c");

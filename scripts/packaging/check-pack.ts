@@ -453,6 +453,7 @@ if (!pack) {
 const publishedPaths = new Set(pack.files.map((file) => file.path));
 const requiredPaths = [
   "bin/hunk.cjs",
+  "bin/bunfig.toml",
   "dist/npm/main.js",
   "dist/npm/extension/index.d.ts",
   "dist/npm/extension/index.js",

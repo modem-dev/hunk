@@ -158,7 +158,7 @@ async function pressTestQuitAgain(proc: HunkSessionProcess) {
   }
 }
 
-/** Ask a live test session to quit, discarding changed view preferences when prompted. */
+/** Ask a live test session to quit, discarding review work and view preferences when prompted. */
 async function requestHunkSessionQuit(
   proc: HunkSessionProcess,
   fixture: ReturnType<typeof createFixtureFiles>,
@@ -168,6 +168,7 @@ async function requestHunkSessionQuit(
   await proc.stdin.flush();
   let quitAttempts = 1;
   let lastQuitAttemptAt = Date.now();
+  let reviewQuitConfirmed = false;
 
   const outcome = await waitUntil(
     "Hunk session exit or save-preferences prompt",
@@ -181,6 +182,21 @@ async function requestHunkSessionQuit(
         if (output.includes("Save view preferences?")) {
           return "prompt" as const;
         }
+        // A repaint skips cells that already hold the right letter, so no one phrase is sure to
+        // reach the transcript whole.
+        if (
+          !reviewQuitConfirmed &&
+          /Quit review\?|keep reviewing|Quitting now will discard them\./.test(output)
+        ) {
+          reviewQuitConfirmed = true;
+          proc.stdin.write("y");
+          await proc.stdin.flush();
+          return null;
+        }
+      }
+
+      if (reviewQuitConfirmed) {
+        return null;
       }
 
       // A command-triggered repaint can consume input sent during its handoff. Retry only while the
