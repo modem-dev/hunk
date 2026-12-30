@@ -38,6 +38,10 @@ export function useExtensionPresentationScope({
   const activeRegistryRef = useRef(registry);
   activeRegistryRef.current = registry;
   const generation = getGeneration();
+  const controlsRef = useRef<{
+    owner: typeof registry;
+    byExtension: Map<string, ExtensionReviewPresentationControls>;
+  }>({ owner: registry, byExtension: new Map() });
 
   // A load result can be recreated without retiring its registry. A replacement registry,
   // even with identical extension metadata, owns a new lifecycle and no previous scopes.
@@ -49,10 +53,22 @@ export function useExtensionPresentationScope({
     (extensionId: string) => store.clear(extensionId),
     [store],
   );
+  /**
+   * Return the controls one extension holds for as long as its registry lives.
+   *
+   * The object stays the same until then, so a mounted pane that receives it can tell that nothing
+   * it was given has changed. Controls from a replaced registry stop working and are let go here.
+   */
   const createControls = useCallback(
     (extensionId: string): ExtensionReviewPresentationControls => {
       const owner = activeRegistryRef.current;
-      return {
+      if (controlsRef.current.owner !== owner) {
+        controlsRef.current = { owner, byExtension: new Map() };
+      }
+      const existing = controlsRef.current.byExtension.get(extensionId);
+      if (existing) return existing;
+
+      const controls: ExtensionReviewPresentationControls = {
         setPresentationScope(scope: ExtensionReviewPresentationScope) {
           return (
             owner !== undefined &&
@@ -64,6 +80,8 @@ export function useExtensionPresentationScope({
           if (owner === activeRegistryRef.current) store.clear(extensionId);
         },
       };
+      controlsRef.current.byExtension.set(extensionId, controls);
+      return controls;
     },
     [store],
   );

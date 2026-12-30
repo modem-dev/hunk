@@ -133,7 +133,7 @@ export interface ReviewStreamController {
    * Adopt a viewport move that has not settled yet as the selection now, so a command that
    * reads the selection starts from where the last scroll left the reader.
    */
-  settle(): void;
+  settle(target?: "selection" | "viewport"): void;
 }
 
 export interface ReviewStreamProps {
@@ -154,6 +154,8 @@ export interface ReviewStreamProps {
   generation?: string;
   /** The reader's scroll settled with this hunk nearest the middle of the viewport. */
   onViewportAnchor: (fileKey: string, hunkIndex: number) => void;
+  /** A visible focused note keeps its shortcuts until a command needs the viewport. */
+  focusedNoteId: () => string | undefined;
   /** Filled in with the stream's scroll commands. */
   controller: MutableRefObject<ReviewStreamController | null>;
   /** The shared snapshot's sidecar annotations. */
@@ -611,12 +613,22 @@ export function ReviewStream(props: ReviewStreamProps) {
   // Anchor once scrolling pauses, or at once when a command needs the selection first. Wheel,
   // touch, pointer, and key input also end a reveal's corrections: the reader has taken over.
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const settle = useCallback(() => {
-    if (settleTimer.current === undefined) return;
-    clearTimeout(settleTimer.current);
-    settleTimer.current = undefined;
-    anchorToViewport();
-  }, [anchorToViewport]);
+  // Recompute a deferred anchor when starting a new comment, rather than caching a hunk
+  // that could move during later layout or a reload.
+  const deferredNote = useRef<string | undefined>(undefined);
+  const settle = useCallback(
+    (target: "selection" | "viewport" = "selection") => {
+      const { review, focusedNoteId } = latest.current.props;
+      const deferred =
+        deferredNote.current !== undefined && deferredNote.current === review.activeNoteId;
+      if (settleTimer.current === undefined && !(target === "viewport" && deferred)) return;
+      clearTimeout(settleTimer.current);
+      settleTimer.current = undefined;
+      deferredNote.current = target === "selection" ? focusedNoteId() : undefined;
+      if (deferredNote.current === undefined) anchorToViewport();
+    },
+    [anchorToViewport],
+  );
   const onScroll = useCallback(() => {
     // Read the scroll before the files it brings near mount and move things: a viewport the
     // reader moved ends the reveal's following here.

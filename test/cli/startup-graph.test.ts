@@ -22,7 +22,7 @@ const ENTRYPOINT = join(REPO_ROOT, "packages/hunk/src/main.tsx");
  * These are the heavy graphs named in the startup-deferral contract: the Pierre diff engine and
  * its renderer, and OpenTUI's embedded native library.
  */
-const DEFERRED_PACKAGE_PREFIXES = ["@pierre/", "@opentui/"];
+const DEFERRED_PACKAGE_PREFIXES = ["@pierre/", "#pierre/", "@opentui/"];
 
 /** Modules a Git review evaluates before its provider starts a subprocess. */
 const REVIEW_LOADING_ENTRYPOINTS = [
@@ -128,6 +128,26 @@ describe("CLI startup graph", () => {
         findEagerImports(entrypoint, REVIEW_DEFERRED_PACKAGE_PREFIXES),
       ),
     ).toEqual([]);
+  });
+
+  test("patch parsing does not initialize Pierre's renderer or highlighter", () => {
+    for (const entry of ["changeset/fromPatch.ts", "vcs/untracked.ts"]) {
+      const path = join(REPO_ROOT, "packages/hunk/src/core", entry);
+      expect(findEagerImports(path, ["@pierre/", "shiki", "@shikijs/"])).toEqual([]);
+    }
+  });
+
+  test("the pinned Pierre leaves are the public API's own functions", async () => {
+    // Pierre does not export parser subpaths. Keep the three build-time aliases in tsconfig
+    // tied to the pinned package, including its shared extension registry, across upgrades.
+    const pierre = await import("@pierre/diffs");
+    expect((await import("#pierre/parsePatchFiles")).parsePatchFiles).toBe(pierre.parsePatchFiles);
+    expect((await import("#pierre/setLanguageOverride")).setLanguageOverride).toBe(
+      pierre.setLanguageOverride,
+    );
+    expect((await import("#pierre/getFiletypeFromFileName")).getFiletypeFromFileName).toBe(
+      pierre.getFiletypeFromFileName,
+    );
   });
 
   test("worker disposal stays with the shared interactive session runner", () => {

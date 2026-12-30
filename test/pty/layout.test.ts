@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import stringWidth from "string-width";
-import { createPtyHarness, dragMouse, rightmostColumnOf, sleep } from "./harness";
+import { createPtyHarness, dragMouse, lineIndexOf, rightmostColumnOf, sleep } from "./harness";
 
 const harness = createPtyHarness();
 
@@ -259,6 +260,51 @@ describe("PTY layout", () => {
     }
   });
 
+  test.each([
+    ["counts graphemes", {}],
+    // OpenTUI counts code points in Terminal.app, so each sound mark takes a cell of its own.
+    ["counts code points", { TERM_PROGRAM: "Apple_Terminal" }],
+  ])("halfwidth sound marks keep the split separator aligned when OpenTUI %s", async (_, env) => {
+    const fixture = harness.createHalfwidthSoundMarkFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+      cols: 100,
+      rows: 16,
+      env,
+    });
+
+    /** List the emulator columns of both diff rails on the row that contains `text`. */
+    const railColumns = (text: string) => {
+      const line = session.getTerminalData().lines.find(({ spans }) =>
+        spans
+          .map((span) => span.text)
+          .join("")
+          .includes(text),
+      );
+      const columns: number[] = [];
+      let column = 0;
+      for (const span of line?.spans ?? []) {
+        if (span.text.startsWith("▌")) columns.push(column);
+        column += span.width;
+      }
+      return columns;
+    };
+
+    try {
+      const snapshot = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("plain after"),
+        15_000,
+      );
+
+      expect(snapshot).toContain("marks ｶﾞｷﾞﾊﾟ before");
+      expect(railColumns("plain")).toHaveLength(2);
+      expect(railColumns("marks")).toEqual(railColumns("plain"));
+    } finally {
+      session.close();
+    }
+  });
+
   test("renamed CJK and emoji paths render as Unicode in the sidebar and file header", async () => {
     const fixture = harness.createUnicodePathRepoFixture();
     const session = await harness.launchHunk({
@@ -281,6 +327,67 @@ describe("PTY layout", () => {
       session.close();
     }
   });
+
+  test.each([
+    ["an emoji modifier changes", ["old 👍🏻|", "new 👍🏽|"], 0, ["old 👍🏻|", "new 👍🏽|"]],
+    ["a joined emoji changes", ["old 👩‍💻|", "new 👩‍🔬|"], 0, ["old 👩‍💻|", "new 👩‍🔬|"]],
+    [
+      "a wide glyph crosses the right edge",
+      [`old ${"漢".repeat(60)}|a`, `new ${"漢".repeat(60)}|b`],
+      0,
+      [`old ${"漢".repeat(14)}`, `new ${"漢".repeat(15)}`],
+    ],
+    [
+      "wide glyphs cross both edges",
+      [`old ${"漢".repeat(60)}|a`, `new ${"漢".repeat(60)}|b`],
+      5,
+      ["漢".repeat(16), "漢".repeat(16)],
+    ],
+  ] as const)(
+    "nowrap split panes keep their columns when %s",
+    async (_name, [before, after], scrolls, visible) => {
+      const fixture = harness.createTextFilePair(`same\n${before}\n`, `same\n${after}\n`);
+      const session = await harness.launchHunk({
+        args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+        cols: 81,
+        rows: 12,
+      });
+      const panes = (text: string, prefix: string) => {
+        const line = text.split("\n").find((candidate) => candidate.includes(prefix)) ?? "";
+        const rail = line.lastIndexOf("▌");
+        return {
+          railColumn: stringWidth(line.slice(0, rail)),
+          code: [line.slice(0, rail), line.slice(rail)].map((pane) => pane.slice(5).trim()),
+        };
+      };
+
+      try {
+        // Word diff paints after the first frame; it has arrived once the changed word is a span.
+        await harness.waitForSnapshot(
+          session,
+          () =>
+            session
+              .getTerminalData()
+              .lines.some(({ spans }) => spans.some(({ text }) => text === "old")),
+          15_000,
+        );
+        for (let offset = 1; offset <= scrolls; offset += 1) {
+          const leftmost = before[offset - 1];
+          await harness.pressAndWaitForSnapshot(
+            session,
+            "right",
+            (text) => !text.includes(`▌2 - ${leftmost}`),
+          );
+        }
+
+        const frame = await session.text({ immediate: true });
+        expect(panes(frame, "▌2 -").code).toEqual([...visible]);
+        expect(panes(frame, "▌2 -").railColumn).toBe(panes(frame, "▌1  ").railColumn);
+      } finally {
+        session.close();
+      }
+    },
+  );
 
   test("the CLI tab width reaches interactive app rendering", async () => {
     const fixture = harness.createTabbedFilePair();
@@ -380,6 +487,108 @@ describe("PTY layout", () => {
       );
 
       expect(collapsed).not.toContain("hiddenLine01");
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: a Git diff does not say where the file ends (#1154), so the row after the last hunk
+  // names no count, holds its place in the stream, and is measured once its source is read.
+  test("the rest of a Git file expands after its last hunk without a guessed count", async () => {
+    const before = Array.from({ length: 30 }, (_, i) => `export const line${i + 1} = ${i + 1};\n`);
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: before.join(""),
+        after: before.toSpliced(9, 0, "export const inserted = true;\n").join(""),
+      },
+      {
+        path: "beta.ts",
+        before: "export const beta = 0;\nexport const beta1 = 1;\nexport const beta2 = 2;\n",
+        after: "export const beta = 0;\nexport const beta1 = 1;\nexport const beta2 = 3;\n",
+      },
+    ]);
+
+    for (const mode of ["split", "unified"] as const) {
+      const session = await harness.launchHunk({
+        args: ["diff", "--mode", mode],
+        cwd: fixture.dir,
+        cols: 140,
+        rows: 40,
+      });
+
+      try {
+        await harness.ensureKeyboardIsLive(session);
+        const initial = await session.waitForText(/▸ rest of file/, { timeout: 15_000 });
+        expect(initial).toContain("▸ 6 unchanged lines");
+        expect(initial).not.toContain("line13 =");
+        // beta.ts ends at its change, which the missing context shows, so it offers nothing more.
+        expect(harness.countMatches(initial, /rest of file/g)).toBe(1);
+
+        const expanded = await harness.clickAndWaitForSnapshot(
+          session,
+          /rest of file/,
+          (text) => text.includes("▾ Hide 18 unchanged lines"),
+          { timeout: 10_000 },
+        );
+        // Old line 13 is new line 14: the inserted line is above both.
+        expect(expanded).toMatch(/13 .*line13 = 13;/);
+        expect(expanded).toMatch(/30 .*31 .*line30 = 30;/);
+        // The row took the unmeasured one's place, so nothing above it moved.
+        const toggleRow = lineIndexOf(expanded, "Hide 18 unchanged lines");
+        expect(toggleRow).toBe(lineIndexOf(initial, "rest of file"));
+
+        const collapsed = await harness.clickAndWaitForSnapshot(
+          session,
+          /Hide 18 unchanged lines/,
+          (text) => text.includes("▸ 18 unchanged lines"),
+          { timeout: 10_000 },
+        );
+        expect(collapsed).not.toContain("line13 =");
+      } finally {
+        session.close();
+      }
+    }
+  });
+
+  // Intent: with no context configured, a first-line edit gives no hint of the file's length. The
+  // rest stays reachable, and the row goes away for a file that turns out to end there.
+  test("a first-line Git edit without context still offers the rest of the file", async () => {
+    const rest = Array.from({ length: 12 }, (_, i) => `export const rest${i + 2} = ${i + 2};\n`);
+    const fixture = harness.createGitRepoFixture([
+      {
+        path: "alpha.ts",
+        before: `export const first = 1;\n${rest.join("")}`,
+        after: `export const first = 2;\n${rest.join("")}`,
+      },
+      { path: "beta.ts", before: "export const beta = 1;\n", after: "export const beta = 2;\n" },
+    ]);
+    execFileSync("git", ["config", "diff.context", "0"], { cwd: fixture.dir });
+    const session = await harness.launchHunk({
+      args: ["diff", "--mode", "split"],
+      cwd: fixture.dir,
+      cols: 140,
+      rows: 40,
+    });
+
+    try {
+      await harness.ensureKeyboardIsLive(session);
+      const initial = await session.waitForText(/▸ rest of file/, { timeout: 15_000 });
+      expect(harness.countMatches(initial, /rest of file/g)).toBe(2);
+
+      const first = await harness.clickAndWaitForSnapshot(
+        session,
+        /rest of file/,
+        (text) => text.includes("▾ Hide 12 unchanged lines"),
+        { first: true, timeout: 10_000 },
+      );
+      expect(first).toContain("rest13 = 13;");
+      await harness.clickAndWaitForSnapshot(
+        session,
+        /rest of file/,
+        (text) => text.includes("beta = 2") && !text.includes("rest of file"),
+        { timeout: 10_000 },
+      );
     } finally {
       session.close();
     }

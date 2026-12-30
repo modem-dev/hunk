@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act, StrictMode, useLayoutEffect, useState } from "react";
+import { holdTestFrameClock, TEST_FRAME_MS } from "../../../../../test/helpers/frame-clock";
 import type {
   ExtensionPaneAvailabilityContext,
   ExtensionPanePlacement,
@@ -9,10 +10,12 @@ import type {
 } from "../../extension-api/types";
 import { HUNK_FILES_PANE_KEY } from "../../extensions/extensionIds";
 import { createEmptyExtensionLoadResult, type RegisteredPane } from "../../extensions/types";
+import { PANE_SLIDE_DURATION_MS } from "../lib/paneSlide";
 import {
   useExtensionPaneController,
   type ExtensionPaneController,
 } from "./useExtensionPaneController";
+import { usePaneSlideAnimation } from "./usePaneSlideAnimation";
 
 interface TestPaneOptions {
   placement?: ExtensionPanePlacement;
@@ -22,6 +25,7 @@ interface TestPaneOptions {
   replaces?: string;
   currentLine?: boolean;
   available?: (context: ExtensionPaneAvailabilityContext) => boolean;
+  preferredSize?: (context: ExtensionPaneAvailabilityContext) => number;
 }
 
 /** Build one test registration with observable pane policy and inert rendering. */
@@ -93,12 +97,15 @@ async function renderController({
   let setSelectedFileId!: (value: string | null) => void;
   let setSize!: (value: { width: number; height: number }) => void;
   const committedFreshOpen: boolean[] = [];
+  const presented: Array<{ animating: boolean; reviewWidth: number }> = [];
+  let renders = 0;
   const warnings: string[] = [];
   const notifyWarning = (message: string) => warnings.push(message);
   const createReviewCapabilityLease = () => ({ isLive: () => live });
   const emptyFiles: ExtensionPaneAvailabilityContext["files"] = [];
 
   function Harness() {
+    renders += 1;
     const [currentExtensions, updateExtensions] = useState(extensions);
     const [responsiveShowsSidebar, updateResponsiveShowsSidebar] = useState(
       initialResponsiveShowsSidebar,
@@ -136,6 +143,18 @@ async function renderController({
       pagerMode: false,
       responsiveShowsSidebar,
     });
+    const { animating, layout: presentedLayout } = usePaneSlideAnimation({
+      bodyHeight: size.height,
+      bodyWidth: size.width,
+      enabled: true,
+      paneAvailabilityRound: controller.paneAvailabilityRound,
+      paneLayout: controller.paneLayout,
+      paneLayoutSettled: controller.paneLayoutSettled,
+      resizing: false,
+    });
+    useLayoutEffect(() => {
+      presented.push({ animating, reviewWidth: presentedLayout.reviewBounds.width });
+    });
     useLayoutEffect(() => {
       committedFreshOpen.push(controller.createPaneControls("meta").isOpen("fresh"));
     }, [currentExtensions]);
@@ -166,6 +185,8 @@ async function renderController({
   return {
     committedFreshOpen,
     current: () => controller,
+    presented,
+    renderCount: () => renders,
     retire: () => {
       live = false;
     },
@@ -373,6 +394,196 @@ describe("useExtensionPaneController", () => {
       expect(
         harness.current().paneLayout.panes.some(({ pane }) => pane.key === "meta:detail"),
       ).toBeTrue();
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
+  test("a selection that every pane answers the same way renders the review once", async () => {
+    const asked: Array<string | null> = [];
+    const pane = registeredPane("meta", "detail", {
+      placement: "bottom",
+      height: { preferred: 3, min: 3, max: 3 },
+      defaultOpen: true,
+      available: ({ selectedFileId }) => {
+        asked.push(selectedFileId);
+        return selectedFileId !== "without-detail";
+      },
+    });
+    const harness = await renderController({ extensions: loadResultWith([pane]) });
+    /** Select one file and return how many renders it took to settle. */
+    const rendersToSelect = async (fileId: string) => {
+      const before = harness.renderCount();
+      await act(async () => harness.setSelectedFileId(fileId));
+      await harness.settle();
+      return harness.renderCount() - before;
+    };
+    try {
+      expect(await rendersToSelect("first")).toBe(1);
+      expect(await rendersToSelect("second")).toBe(1);
+      expect(harness.current().createPaneControls("meta").isVisible("detail")).toBeTrue();
+
+      expect(await rendersToSelect("without-detail")).toBe(2);
+      expect(harness.current().createPaneControls("meta").isVisible("detail")).toBeFalse();
+      expect(asked.slice(1)).toEqual(["first", "second", "without-detail"]);
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
+  /** Build an open right pane that answers whether it applies. */
+  const guidePane = (available: () => boolean) =>
+    registeredPane("meta", "guide", {
+      placement: "right",
+      defaultOpen: true,
+      width: { preferred: 20, min: 20, max: 20 },
+      available,
+    });
+
+  test("reloading the extensions lays the review out once at its old width", async () => {
+    const harness = await renderController({ extensions: loadResultWith([guidePane(() => true)]) });
+    try {
+      const { width } = harness.current().paneLayout.reviewBounds;
+      harness.presented.length = 0;
+      await act(async () => harness.setExtensions(loadResultWith([guidePane(() => true)])));
+      await harness.settle();
+      expect(new Set(harness.presented.map(({ reviewWidth }) => reviewWidth))).toEqual(
+        new Set([width]),
+      );
+    } finally {
+      await destroy(harness.setup);
+    }
+  });
+
+  describe("with pane motion", () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    // Hunk skips the motion wherever NODE_ENV is "test".
+    beforeEach(() => {
+      process.env.NODE_ENV = "development";
+    });
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    /** Apply one change, wait out any slide, and return each review width it presented. */
+    const widthsPresentedBy = async (
+      harness: Awaited<ReturnType<typeof renderController>>,
+      change: () => void,
+    ) => {
+      harness.presented.length = 0;
+      const clock = holdTestFrameClock();
+      try {
+        await act(async () => change());
+        for (let slid = 0; slid < PANE_SLIDE_DURATION_MS + 60; slid += TEST_FRAME_MS) {
+          clock.advance();
+          await act(async () => harness.setup.renderOnce());
+        }
+      } finally {
+        clock.release();
+      }
+      return [...new Set(harness.presented.map(({ reviewWidth }) => reviewWidth))];
+    };
+
+    test.each([
+      ["was never asked", true],
+      ["declined before it was hidden", false],
+    ])("widening the terminal shows a pane at once that %s", async (_case, neverAsked) => {
+      let available = neverAsked;
+      const harness = await renderController({
+        extensions: loadResultWith([guidePane(() => available)]),
+        initialResponsiveShowsSidebar: !neverAsked,
+        initialSidebar: false,
+      });
+      try {
+        await act(async () => harness.setResponsiveShowsSidebar(false));
+        await harness.settle();
+        const narrowReview = harness.current().paneLayout.reviewBounds.width;
+        available = true;
+
+        const widths = await widthsPresentedBy(harness, () => {
+          harness.setSize({ width: 160, height: 30 });
+          harness.setResponsiveShowsSidebar(true);
+        });
+        expect(harness.current().createPaneControls("meta").isVisible("guide")).toBeTrue();
+        expect(widths).toEqual([narrowReview, harness.current().paneLayout.reviewBounds.width]);
+      } finally {
+        await destroy(harness.setup);
+      }
+    });
+
+    test("reloading the extensions does not slide an available pane", async () => {
+      const harness = await renderController({
+        extensions: loadResultWith([guidePane(() => true)]),
+      });
+      try {
+        const reviewWidth = harness.current().paneLayout.reviewBounds.width;
+        const widths = await widthsPresentedBy(harness, () =>
+          harness.setExtensions(loadResultWith([guidePane(() => true)])),
+        );
+        expect(widths).toEqual([reviewWidth]);
+        expect(harness.presented.some(({ animating }) => animating)).toBeFalse();
+      } finally {
+        await destroy(harness.setup);
+      }
+    });
+
+    // Each kind settles at a different moment, and an answer that changes nothing must not end the
+    // slide it arrives in.
+    test.each<[string, Pick<TestPaneOptions, "available" | "preferredSize">]>([
+      ["is never asked anything", {}],
+      ["has to be asked", { available: () => true }],
+      ["only reports a size", { preferredSize: () => 34 }],
+      ["has to be asked and reports a size", { available: () => true, preferredSize: () => 34 }],
+    ])("closing and opening a pane that %s slides it", async (_case, answers) => {
+      const guide = registeredPane("meta", "guide", {
+        placement: "right",
+        defaultOpen: true,
+        width: { preferred: 20, min: 20, max: 40 },
+        ...answers,
+      });
+      const harness = await renderController({ extensions: loadResultWith([guide]) });
+      try {
+        const controls = harness.current().createPaneControls("meta");
+        const openWidth = harness.current().paneLayout.reviewBounds.width;
+
+        const closing = await widthsPresentedBy(harness, () => controls.close("guide"));
+        const closedWidth = harness.current().paneLayout.reviewBounds.width;
+        expect(closing.length).toBeGreaterThan(2);
+        expect(closing.at(-1)).toBe(closedWidth);
+        expect(closing).toEqual([...closing].sort((left, right) => left - right));
+
+        const opening = await widthsPresentedBy(harness, () => controls.open("guide"));
+        expect(opening.length).toBeGreaterThan(2);
+        expect(opening.at(-1)).toBe(openWidth);
+        expect(opening).toEqual([...opening].sort((left, right) => right - left));
+      } finally {
+        await destroy(harness.setup);
+      }
+    });
+  });
+
+  test("a pane that only changes its preferred size is laid out again", async () => {
+    const guide = registeredPane("meta", "guide", {
+      placement: "right",
+      defaultOpen: true,
+      width: { preferred: 20, min: 10, max: 30 },
+      available: () => true,
+      preferredSize: ({ selectedFileId }) => (selectedFileId === "wide" ? 30 : 12),
+    });
+    const harness = await renderController({
+      extensions: loadResultWith([guide]),
+      initialWidth: 160,
+    });
+    const guideWidth = () =>
+      harness.current().paneLayout.panes.find(({ pane }) => pane.key === "meta:guide")?.bounds
+        .width;
+    try {
+      expect(guideWidth()).toBe(12);
+      await act(async () => harness.setSelectedFileId("wide"));
+      await harness.settle();
+      expect(guideWidth()).toBe(30);
     } finally {
       await destroy(harness.setup);
     }
