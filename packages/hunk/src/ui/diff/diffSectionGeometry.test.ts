@@ -375,6 +375,31 @@ describe("measureDiffSectionGeometry", () => {
     expect(changedSummary.bodyHeight).toBeGreaterThan(first.bodyHeight);
   });
 
+  test("rebuilds note-aware geometry when only a note's markup changes", () => {
+    const file = createTestDiffFile();
+    const measure = (markup: string | undefined) =>
+      measureDiffSectionGeometry(
+        file,
+        "split",
+        true,
+        theme,
+        [
+          createVisibleAgentNote(file.metadata.hunks, {
+            id: "live-note",
+            annotation: { newRange: [1, 1], summary: "Same summary", markup },
+          }),
+        ],
+        120,
+      );
+
+    const short = measure("<p>One line</p>");
+    const tall = measure("<p>One line</p><p>Another line</p><p>A third line</p>");
+    const cleared = measure(undefined);
+
+    expect(tall.bodyHeight).toBeGreaterThan(short.bodyHeight);
+    expect(cleared.bodyHeight).toBeLessThan(tall.bodyHeight);
+  });
+
   test("wraps long rows into taller section geometry when wrapping is enabled", () => {
     const file = createTestDiffFile({
       before: lines("const alpha = 1;", "const beta = 2;"),

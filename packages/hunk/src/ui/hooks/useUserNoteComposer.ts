@@ -157,19 +157,20 @@ export function useUserNoteComposer({
     pendingInputRef.current = "";
   }, []);
 
-  /** Start a draft at an explicit target, hovered affordance, selected note, or line cursor. */
+  /** Start a draft at an explicit target, selected note, line cursor, or hovered affordance. */
   const startUserNote = useCallback(
     (fileId?: string, hunkIndex?: number, target?: ReviewNoteTarget) => {
-      // Hover, the selected note, and the current line are fallbacks only for a fully implicit
-      // start. Any explicit location fact must not inherit whichever row happened to remain
-      // hovered. Selecting a note card clears the line cursor, so the two never compete.
+      // The selected note, the current line, and the hovered row are fallbacks only for a fully
+      // implicit start. Any explicit location fact must not inherit whichever row happened to
+      // remain hovered. Selecting a note card clears the line cursor, so the two never compete.
+      // The hovered row comes last, so a resting pointer can't pull a note off the highlighted line.
       const hasExplicitTarget =
         fileId !== undefined || hunkIndex !== undefined || target !== undefined;
       const implicitTarget = hasExplicitTarget
         ? null
-        : (activeAddNoteTarget ??
-          getActiveNoteTarget() ??
-          (keyboardCursorEnabled ? getLineCursor() : null));
+        : (getActiveNoteTarget() ??
+          (keyboardCursorEnabled ? getLineCursor() : null) ??
+          activeAddNoteTarget);
       const draft = startDraft(
         fileId ?? implicitTarget?.fileId,
         hunkIndex ?? implicitTarget?.hunkIndex,

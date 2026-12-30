@@ -77,10 +77,12 @@ test.skipIf(process.platform === "win32")(
 
     try {
       await waitForRow(firstLine(0));
-      // Let the rows around the first screen mount, so a jump starts from a settled review.
-      await Bun.sleep(500);
+      // Send the first jump as soon as the code appears, without waiting for the measured
+      // viewport to expand the initial row window. Later jumps exercise a settled review.
 
       for (const [key, destination] of [
+        [".", firstLine(1)],
+        ["g", firstLine(0)],
         [".", firstLine(1)],
         [".", firstLine(2)],
         ["G", `line150 = ${(7 + 8) * 1_000 + 150};`],

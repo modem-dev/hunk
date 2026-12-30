@@ -108,7 +108,7 @@
     "@types/react": "^19.2.14",
     "@types/ws": "^8.18.1",
     "bun": "^1.4.4",
-    "dependency-cruiser": "18.2.0",
+    "dependency-cruiser": "18.7.2",
     "diff": "^8.0.3",
     "ghostty-opentui": "^1.5.0",
     "knip": "^6.32.0",
@@ -124,7 +124,9 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "shell-quote": "1.12.0"
+    "shell-quote": "1.12.0",
+    "tinypool": "2.1.2",
+    "zod": "4.6.7"
   },
   "simple-git-hooks": {
     "pre-commit": "bunx lint-staged"

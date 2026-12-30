@@ -103,6 +103,14 @@ export type AgentCommandConstraint =
       readonly flags: readonly string[];
     }
   | {
+      readonly kind: "at-least-one";
+      /** Names the choice in the error message, e.g. "comment change". */
+      readonly label: string;
+      /** Optional context shown in generated docs when this rule applies to one command mode. */
+      readonly documentationScope?: string;
+      readonly flags: readonly string[];
+    }
+  | {
       readonly kind: "at-most-one";
       /** Optional context shown in generated docs when this rule applies to one command mode. */
       readonly documentationScope?: string;
@@ -163,6 +171,13 @@ export const COMMENT_TARGET_CONSTRAINT = {
   kind: "exactly-one",
   label: "comment target",
   flags: ["--old-line <n>", "--new-line <n>"],
+} as const satisfies AgentCommandConstraint;
+
+/** Comment fields an edit can replace: callers must pass at least one. */
+export const COMMENT_CHANGE_CONSTRAINT = {
+  kind: "at-least-one",
+  label: "comment change",
+  flags: ["--summary <text>", "--rationale <text>", "--markup <stml>", "--author <name>"],
 } as const satisfies AgentCommandConstraint;
 
 /** Highlight anchoring targets: callers must pass exactly one. */
@@ -402,6 +417,32 @@ export const SESSION_AGENT_COMMANDS = {
     synopsis: [
       `hunk session comment list ${SESSION_SELECTOR_SYNOPSIS} [--file <path>] [--type <live|all|ai|agent|user>] [--json]`,
     ],
+  },
+  "comment-edit": {
+    name: "session comment edit",
+    summary: "change the text of one live inline review note in place",
+    positionals: [
+      {
+        token: "[targets...]",
+        description: "<session-id> <comment-id>, or <comment-id> with --repo",
+      },
+    ],
+    options: [
+      { flag: "--summary <text>", description: "replace the short review note" },
+      { flag: "--rationale <text>", description: 'replace the longer explanation ("" clears it)' },
+      {
+        flag: "--markup <stml>",
+        description: 'replace the experimental STML body ("" clears it)',
+      },
+      { flag: "--author <name>", description: 'replace the author label ("" clears it)' },
+      repoOption,
+      jsonOption,
+    ],
+    constraints: [COMMENT_CHANGE_CONSTRAINT],
+    synopsis: [
+      `hunk session comment edit ${SESSION_SELECTOR_SYNOPSIS} <comment-id> [--summary <text>] [--rationale <text>] [--author <name>] [--markup <stml>] [--json]`,
+    ],
+    examples: ['hunk session comment edit --repo . comment-1 --summary "Tighten this sentence"'],
   },
   "comment-rm": {
     name: "session comment rm",

@@ -539,10 +539,19 @@ export interface StaticDiffPagerDeps {
   diffLineMetadata?: boolean;
 }
 
+// Piped hosts such as LazyGit can advertise the panel width without a TTY.
+// Bound padding to the range of a terminal's unsigned 16-bit column count.
+function staticWidthFromEnv() {
+  const columns = process.env.COLUMNS;
+  if (!columns || !/^\d+$/.test(columns)) return DEFAULT_STATIC_WIDTH;
+  const width = Number(columns);
+  return width > 0 && width <= 65_535 ? width : DEFAULT_STATIC_WIDTH;
+}
+
 function resolveStaticWidth(deps: StaticDiffPagerDeps) {
   return Math.max(
     MIN_STATIC_WIDTH,
-    Math.floor(deps.terminalColumns ?? process.stdout.columns ?? DEFAULT_STATIC_WIDTH),
+    Math.floor(deps.terminalColumns ?? process.stdout.columns ?? staticWidthFromEnv()),
   );
 }
 

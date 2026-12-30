@@ -43,6 +43,7 @@ import {
   type AgentCommandSpec,
   AUXILIARY_AGENT_OPTIONS,
   type SessionCommandOptions,
+  COMMENT_CHANGE_CONSTRAINT,
   COMMENT_DIRECTION_CONSTRAINT,
   COMMENT_TARGET_CONSTRAINT,
   HIGHLIGHT_TARGET_CONSTRAINT,
@@ -1583,7 +1584,12 @@ function enforceConstraint(constraint: AgentCommandConstraint, options: Record<s
   const provided = constraint.flags.filter(
     (flag) => options[optionKeyFromFlag(flag)] !== undefined,
   ).length;
-  const violated = constraint.kind === "exactly-one" ? provided !== 1 : provided > 1;
+  const violated =
+    constraint.kind === "exactly-one"
+      ? provided !== 1
+      : constraint.kind === "at-least-one"
+        ? provided === 0
+        : provided > 1;
   if (violated) {
     throw new Error(constraintViolationMessage(constraint));
   }
@@ -1951,6 +1957,59 @@ async function parseSessionCommentListCommand(tokens: string[]): Promise<ParsedC
   };
 }
 
+/** Split `<session-id> <comment-id>`, or `<comment-id>` with `--repo`, into selector and id. */
+function resolveSessionCommentTarget(targets: readonly string[], repo: string | undefined) {
+  if (targets.length !== (repo ? 1 : 2)) {
+    throw new Error(
+      repo
+        ? "Specify exactly one comment id with --repo <path>."
+        : "Specify a session id and comment id, or pass --repo <path> with one comment id.",
+    );
+  }
+
+  return {
+    selector: resolveExplicitSessionSelector(repo ? undefined : targets[0], repo),
+    commentId: targets[targets.length - 1] ?? "",
+  };
+}
+
+/** Parse `hunk session comment edit`, forwarding only the fields the caller passed. */
+async function parseSessionCommentEditCommand(tokens: string[]): Promise<ParsedCliInput> {
+  const spec = SESSION_AGENT_COMMANDS["comment-edit"];
+  const command = buildSessionCommand(spec);
+  let parsedTargets: string[] = [];
+  let parsedOptions: SessionCommandOptions<"comment-edit"> = {};
+
+  command.action((targets: string[], options: SessionCommandOptions<"comment-edit">) => {
+    parsedTargets = targets;
+    parsedOptions = options;
+  });
+
+  if (hasSessionHelpFlag(tokens)) {
+    return sessionCommandHelpText(command, spec);
+  }
+
+  await parseStandaloneCommand(command, tokens);
+  const target = resolveSessionCommentTarget(parsedTargets, parsedOptions.repo);
+  enforceConstraint(COMMENT_CHANGE_CONSTRAINT, parsedOptions);
+  if (parsedOptions.summary?.trim() === "") {
+    throw new Error(
+      "--summary cannot be blank. Use `hunk session comment rm` to remove a comment.",
+    );
+  }
+
+  return {
+    kind: "session",
+    action: "comment-edit",
+    output: resolveJsonOutput(parsedOptions),
+    ...target,
+    summary: parsedOptions.summary,
+    rationale: parsedOptions.rationale,
+    markup: parsedOptions.markup,
+    author: parsedOptions.author,
+  };
+}
+
 /** Parse `hunk session comment rm`. */
 async function parseSessionCommentRmCommand(tokens: string[]): Promise<ParsedCliInput> {
   const spec = SESSION_AGENT_COMMANDS["comment-rm"];
@@ -1968,23 +2027,11 @@ async function parseSessionCommentRmCommand(tokens: string[]): Promise<ParsedCli
   }
 
   await parseStandaloneCommand(command, tokens);
-  const expectedTargetCount = parsedOptions.repo ? 1 : 2;
-  if (parsedTargets.length !== expectedTargetCount) {
-    throw new Error(
-      parsedOptions.repo
-        ? "Specify exactly one comment id with --repo <path>."
-        : "Specify a session id and comment id, or pass --repo <path> with one comment id.",
-    );
-  }
-
-  const parsedSessionId = parsedOptions.repo ? undefined : parsedTargets[0];
-  const parsedCommentId = parsedOptions.repo ? parsedTargets[0] : parsedTargets[1];
   return {
     kind: "session",
     action: "comment-rm",
     output: resolveJsonOutput(parsedOptions),
-    selector: resolveExplicitSessionSelector(parsedSessionId, parsedOptions.repo),
-    commentId: parsedCommentId ?? "",
+    ...resolveSessionCommentTarget(parsedTargets, parsedOptions.repo),
   };
 }
 
@@ -2039,12 +2086,14 @@ function parseSessionCommentCommand(tokens: string[]): Promise<ParsedCliInput> |
       return parseSessionCommentApplyCommand(rest);
     case "list":
       return parseSessionCommentListCommand(rest);
+    case "edit":
+      return parseSessionCommentEditCommand(rest);
     case "rm":
       return parseSessionCommentRmCommand(rest);
     case "clear":
       return parseSessionCommentClearCommand(rest);
     default:
-      throw new Error("Supported comment subcommands are add, apply, list, rm, and clear.");
+      throw new Error("Supported comment subcommands are add, apply, list, edit, rm, and clear.");
   }
 }
 

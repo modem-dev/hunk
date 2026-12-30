@@ -280,9 +280,8 @@ export function renderCliReference() {
               const scope = constraint.documentationScope
                 ? `${constraint.documentationScope}, `
                 : "";
-              return constraint.kind === "exactly-one"
-                ? `${scope}exactly one of ${constraint.flags.map((flag) => `\`${flag}\``).join(", ")}`
-                : `${scope}at most one of ${constraint.flags.map((flag) => `\`${flag}\``).join(", ")}`;
+              // Constraint kinds read as prose once the hyphens go: "exactly one", "at least one".
+              return `${scope}${constraint.kind.replaceAll("-", " ")} of ${constraint.flags.map((flag) => `\`${flag}\``).join(", ")}`;
             })
             .join("; ") +
           ".",

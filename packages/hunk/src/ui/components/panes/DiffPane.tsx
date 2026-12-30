@@ -957,14 +957,11 @@ export function DiffPane({
   const previousDiffContentWidthRef = useRef(diffContentWidth);
   const previousAnchoredWidthRef = useRef(diffContentWidth);
   const mountedDraftCardIdRef = useRef<string | null>(null);
-  const [draftResizeSettling, setDraftResizeSettling] = useState(false);
+  const [draftSettling, setDraftSettling] = useState(false);
+  const draftRevealTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const draftResizing =
     previousLayoutRef.current !== layout ||
     previousDiffContentWidthRef.current !== diffContentWidth;
-  const heldDraftCardId =
-    (draftResizing || draftResizeSettling) && mountedDraftCardIdRef.current === draftCardId
-      ? draftCardId
-      : null;
   const previousSelectedFileTopAlignRequestIdRef = useRef(selectedFileTopAlignRequestId);
   const previousLayoutToggleRequestIdRef = useRef(layoutToggleRequestId);
   const previousSelectedHunkRevealRequestIdRef = useRef(selectedHunkRevealRequestId);
@@ -1298,6 +1295,15 @@ export function DiffPane({
       wrapLines,
     ],
   );
+  // A live comment landing above the draft moves its row the same way.
+  const draftRowsChanged =
+    previousSectionGeometryRef.current !== null &&
+    previousSectionGeometryRef.current !== sectionGeometry;
+  const heldDraftCardId =
+    (draftResizing || draftRowsChanged || draftSettling) &&
+    mountedDraftCardIdRef.current === draftCardId
+      ? draftCardId
+      : null;
   const estimatedBodyHeights = useMemo(
     () => sectionGeometry.map((metrics) => metrics.bodyHeight),
     [sectionGeometry],
@@ -1923,7 +1929,10 @@ export function DiffPane({
 
   // Mount the overscan once the frame showing this viewport has been drawn. During a burst it is
   // mounted already, and settles around the place where scrolling pauses.
-  const awaitsOverscan = !overscanSettled && (!scrollContinues || isFirstPaint);
+  // The provisional height fills the screen before Yoga reports the viewport. Expanding
+  // that estimate mounts offscreen rows only to plan them again at the measured height.
+  const awaitsOverscan =
+    scrollViewport.height > 0 && !overscanSettled && (!scrollContinues || isFirstPaint);
   useLayoutEffect(() => {
     plannedScrollTopRef.current = renderScrollTop;
     if (!awaitsOverscan) return;
@@ -2155,16 +2164,26 @@ export function DiffPane({
         : null;
   }, [draftNoteFileId, draftCardId, files, sectionGeometry, visibleBodyBoundsByFile]);
 
+  // Drop pending reveals once their draft closes or the pane unmounts.
+  useEffect(
+    () => () => {
+      draftRevealTimeoutsRef.current.forEach((timeout) => clearTimeout(timeout));
+      draftRevealTimeoutsRef.current = [];
+      setDraftSettling(false);
+    },
+    [draftCardId],
+  );
+
   // Hold the draft past the resize render, until the retried scroll restoration below is over.
   useLayoutEffect(() => {
     const resized = previousDiffContentWidthRef.current !== diffContentWidth;
     previousDiffContentWidthRef.current = diffContentWidth;
     if (!resized || !draftCardId) return;
-    setDraftResizeSettling(true);
-    const timeout = setTimeout(() => setDraftResizeSettling(false), DRAFT_RESIZE_SETTLE_MS);
+    setDraftSettling(true);
+    const timeout = setTimeout(() => setDraftSettling(false), DRAFT_RESIZE_SETTLE_MS);
     return () => {
       clearTimeout(timeout);
-      setDraftResizeSettling(false);
+      setDraftSettling(false);
     };
   }, [diffContentWidth, draftCardId]);
 
@@ -2391,6 +2410,84 @@ export function DiffPane({
       }
     }
 
+    // A live comment can land above an open draft and push it out of view while it still owns the
+    // keyboard. Follow a draft that was on screen; leave one the reviewer scrolled away from alone.
+    if (
+      !draftChanged &&
+      !layoutChanged &&
+      !wrapChanged &&
+      !draftRewrapped &&
+      draftCardId &&
+      draftNoteFileId &&
+      previousSectionMetrics &&
+      previousSectionMetrics !== sectionGeometry
+    ) {
+      const draftStableKey = inlineNoteStableKey(draftCardId);
+      const previousBounds = streamRowBoundsAt(
+        buildFileSectionLayouts(
+          previousFiles,
+          previousSectionMetrics.map((metrics) => metrics?.bodyHeight ?? 0),
+          buildInStreamFileHeaderHeights(previousFiles),
+          fileGap,
+        ),
+        previousSectionMetrics,
+        previousFiles.findIndex((file) => file.id === draftNoteFileId),
+        draftStableKey,
+      );
+      const currentBounds = rowBoundsInStream(draftNoteFileId, draftStableKey);
+      const scrollTop = scrollRef.current?.scrollTop ?? scrollViewport.top;
+      const viewportHeight = scrollRef.current?.viewport.height || scrollViewport.height;
+      const wasVisible =
+        previousBounds !== undefined &&
+        previousBounds.top < scrollTop + viewportHeight &&
+        previousBounds.top + previousBounds.height > scrollTop;
+
+      if (wasVisible && currentBounds && currentBounds.top !== previousBounds.top) {
+        const nextTop = computeLineRevealScrollTop({
+          lineTop: currentBounds.top,
+          lineHeight: currentBounds.height,
+          scrollTop,
+          viewportHeight,
+          scrollOff,
+        });
+
+        if (nextTop !== scrollTop) {
+          const scrollBox = scrollRef.current;
+          const viewportWidth = scrollBox?.viewport.width;
+          let lastRevealTop = scrollTop;
+          let revealSuperseded = false;
+          const revealDraft = () => {
+            if (
+              revealSuperseded ||
+              !scrollBox ||
+              scrollRef.current !== scrollBox ||
+              scrollBox.scrollTop !== lastRevealTop ||
+              scrollBox.viewport.width !== viewportWidth ||
+              scrollBox.viewport.height !== viewportHeight
+            ) {
+              revealSuperseded = true;
+              return;
+            }
+            if (lastRevealTop !== nextTop) {
+              scrollBox.scrollTo(nextTop);
+              lastRevealTop = scrollBox.scrollTop;
+            }
+          };
+
+          suppressViewportSelectionSync();
+          setDraftSettling(true);
+          revealDraft();
+          // Retry only while layout is still clamping our requested position. A user scroll,
+          // resize, or newer reveal supersedes these retries rather than snapping back.
+          draftRevealTimeoutsRef.current.forEach((timeout) => clearTimeout(timeout));
+          draftRevealTimeoutsRef.current = [
+            ...[0, 16, 48].map((delay) => setTimeout(revealDraft, delay)),
+            setTimeout(() => setDraftSettling(false), DRAFT_RESIZE_SETTLE_MS),
+          ];
+        }
+      }
+    }
+
     if (
       (layoutChanged || wrapChanged || draftRewrapped) &&
       previousSectionMetrics &&
@@ -2454,6 +2551,7 @@ export function DiffPane({
     previousFilesRef.current = files;
   }, [
     diffContentWidth,
+    draftCardId,
     draftNoteFileId,
     draftNoteId,
     fileGap,
@@ -2993,6 +3091,7 @@ export function DiffPane({
                           visibleAgentNotes={
                             visibleAgentNotesByFile.get(file.id) ?? EMPTY_VISIBLE_AGENT_NOTES
                           }
+                          revealedNoteId={file.id === selectedFileId ? revealNoteId : null}
                           visibleBodyBounds={visibleBodyBoundsByFile.get(file.id)}
                           redrawBodyBounds={
                             overscanKeepsTheme

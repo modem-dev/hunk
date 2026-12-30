@@ -226,6 +226,10 @@ test("selects, edits, replies to, and deletes a note with the keyboard alone", a
   await writeAndSave(page, "Keyboard root, edited.");
   await expect(noteCard(page, "Keyboard root, edited.")).toBeVisible();
 
+  // Force deferred viewport settlement to run with the next key, as it can after edit redraw.
+  await expect(noteCard(page, "Keyboard root, edited.")).toBeFocused();
+  await page.getByTestId("review-stream").dispatchEvent("scroll");
+
   // Reply acts on the same note.
   await page.keyboard.press("Shift+R");
   await writeAndSave(page, "Keyboard reply.");
@@ -528,4 +532,21 @@ test("has no serious accessibility violations with a composer open", async ({ pa
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
     .map((violation) => violation.id);
   expect(serious).toEqual([]);
+});
+
+test("a new comment follows the centered hunk while a note still has focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 660 });
+  await openTestReview(page);
+  await page.keyboard.press("c");
+  await writeAndSave(page, "First hunk note.");
+
+  const card = noteCard(page, "First hunk note.");
+  await expect(card).toBeFocused();
+  const target = mainSection(page).locator('[data-line="45"]').last();
+  await target.evaluate((line) => line.scrollIntoView({ block: "center" }));
+  await expect(card).toBeInViewport();
+  await expect(card).toBeFocused();
+
+  await page.keyboard.press("c");
+  await expect(page.locator(".note-composer .note-range")).toHaveText(/^line 4[2-8]$/);
 });

@@ -178,6 +178,7 @@ export function useLineHighlights({
   useEffect(() => {
     if (highlighters.length === 0) {
       cache.current.clear();
+      mergedByFile.current.clear();
       setResolved((current) => (current.size > 0 ? new Map() : current));
       return;
     }
@@ -215,6 +216,11 @@ export function useLineHighlights({
       flushScheduled = false;
       if (!active || pending.size === 0) return;
       const updates = [...pending];
+      // Retire the merge only when its removal is submitted. If a reload cancels this
+      // microtask the replacement generation must still be able to remove the old marks.
+      for (const [fileId, entry] of updates) {
+        if (entry === null) mergedByFile.current.delete(fileId);
+      }
       pending.clear();
       setResolved((current) => {
         let next: Map<string, ResolvedEntry> | undefined;
@@ -244,6 +250,9 @@ export function useLineHighlights({
 
     /** Queue one file's marks, or `null` to retire what it published before. */
     const publish = (fileId: string, entry: ResolvedEntry | null) => {
+      // An idle search returns no marks for every file. Avoid scheduling a React update
+      // per batch when there was never anything to clear.
+      if (entry === null && !mergedByFile.current.has(fileId)) return;
       pending.set(fileId, entry);
       if (flushScheduled) return;
       flushScheduled = true;
@@ -348,7 +357,6 @@ export function useLineHighlights({
       }
 
       if (!parts.some((part) => part !== null && part.length > 0)) {
-        mergedByFile.current.delete(file.id);
         publish(file.id, null);
         return;
       }
