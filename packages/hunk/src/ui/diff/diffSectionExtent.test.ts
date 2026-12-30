@@ -1,5 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { createTestDiffFile, lines } from "../../../../../test/helpers/diff-helpers";
+import {
+  createTestDiffFile,
+  createTestPartialDiffFile,
+  lines,
+} from "../../../../../test/helpers/diff-helpers";
 import type { DiffFile } from "../../core/changeset/model";
 import { createVisibleAgentNote, type VisibleAgentNote } from "../lib/agentAnnotations";
 import { resolveTheme } from "../themes";
@@ -50,7 +54,7 @@ function createTestLine(random: TestRandom) {
 }
 
 /** Build a changed file with several hunks, uneven change blocks, and collapsed gaps. */
-function createRandomTestDiffFile(random: TestRandom, seed: number): DiffFile {
+function createRandomTestDiffFile(random: TestRandom, seed: number) {
   const before = Array.from({ length: 1 + random.below(130) }, () => createTestLine(random));
   const after: string[] = [];
 
@@ -72,12 +76,18 @@ function createRandomTestDiffFile(random: TestRandom, seed: number): DiffFile {
   const contents = (values: string[]) =>
     random.below(4) === 0 ? values.join("\n") : lines(...values);
 
-  return createTestDiffFile({
+  const input = {
     after: contents(after),
     before: contents(before),
     context: random.below(4),
     id: `random-${seed}`,
-  });
+  };
+  // Half arrive as VCS patches, whose trailing gap depends on whether their source was read.
+  const partial = random.below(2) === 0;
+  return {
+    file: partial ? createTestPartialDiffFile(input) : createTestDiffFile(input),
+    sourceStatus: random.pick([undefined, { kind: "loaded" as const, text: input.after }]),
+  };
 }
 
 /** Attach notes to arbitrary lines, including lines a collapsed gap hides. */
@@ -101,7 +111,7 @@ describe("measureDiffSectionExtent", () => {
 
     for (let seed = 1; seed <= 400; seed += 1) {
       const random = createTestRandom(seed);
-      const file = createRandomTestDiffFile(random, seed);
+      const { file, sourceStatus } = createRandomTestDiffFile(random, seed);
       if (file.metadata.hunks.length === 0) continue;
 
       const notes = random.below(2) === 0 ? [] : createRandomTestNotes(random, file);
@@ -116,6 +126,7 @@ describe("measureDiffSectionExtent", () => {
         reserveAddNoteColumn: random.below(2) === 0,
         showHunkHeaders: random.below(2) === 0,
         showLineNumbers: random.below(2) === 0,
+        sourceStatus,
         tabWidth: random.pick([1, 2, 4, 8]),
         visibleAgentNotes: notes,
         visibleHunkIndexes: scope,
@@ -139,7 +150,7 @@ describe("measureDiffSectionExtent", () => {
         options.showLineNumbers,
         options.wrapLines,
         undefined,
-        undefined,
+        sourceStatus,
         options.reserveAddNoteColumn,
         options.tabWidth,
         options.hunkGap,
@@ -156,6 +167,32 @@ describe("measureDiffSectionExtent", () => {
     }
 
     expect(countedSections).toBeGreaterThan(200);
+  });
+
+  // Intent: loading source re-measures a section whose gaps are all collapsed, because the
+  // source is what decides whether the row after a VCS patch's last hunk exists.
+  test("drops the trailing gap row once loaded source shows the file has ended", () => {
+    const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 17\n", "changed\n");
+    const file = createTestPartialDiffFile({ before, after });
+    /** Measure the section with a given source text loaded, or none. */
+    const heightWith = (text?: string) =>
+      measureDiffSectionGeometry(
+        file,
+        "split",
+        true,
+        theme,
+        [],
+        80,
+        true,
+        false,
+        undefined,
+        text === undefined ? undefined : { kind: "loaded", text },
+      ).bodyHeight;
+
+    const unread = heightWith();
+    expect(heightWith(after)).toBe(unread - 1);
+    expect(heightWith()).toBe(unread);
   });
 
   test("sizes the gutter for line numbers that only a collapsed gap reaches", () => {
