@@ -2,6 +2,8 @@
  * Executes one validated worker request through Pierre and returns compact transferable ranges.
  *
  * Complete documents render in one call so TextMate state crosses multiline strings and comments.
+ * Every request tokenizes through one `ScopedHighlighter`, so a line highlighted once, on either
+ * side, in any theme, does not run its grammar again.
  * Theme registration and terminal projection remain main-thread concerns.
  */
 import {
@@ -30,6 +32,7 @@ import {
   highlightWorkerCacheKey,
   type HighlightWorkerCacheIdentity,
 } from "./highlightWorkerIdentity";
+import { ScopedHighlighter } from "./scopedHighlighter";
 import {
   describeHighlightWorkerDocumentIssue,
   describeHighlightWorkerPreloadIssue,
@@ -204,12 +207,16 @@ async function resolveWorkerTheme(theme: string) {
   }
 }
 
+const scopedHighlighter = new ScopedHighlighter();
+
 /** Return the shared WASM highlighter with one language and theme attached. */
-function workerHighlighter(language: string, theme: string) {
-  return getSharedHighlighter({
-    ...getHighlighterOptions(language, { theme: theme as never }),
-    preferredHighlighter: "shiki-wasm",
-  });
+async function workerHighlighter(language: string, theme: string) {
+  return scopedHighlighter.attach(
+    await getSharedHighlighter({
+      ...getHighlighterOptions(language, { theme: theme as never }),
+      preferredHighlighter: "shiki-wasm",
+    }),
+  );
 }
 
 /** Load one theme and grammar, then tokenize a sample so the grammar's rules compile now. */

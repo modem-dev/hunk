@@ -1,4 +1,5 @@
-import { setLanguageOverride, type FileDiffMetadata } from "@pierre/diffs";
+import { setLanguageOverride } from "#pierre/setLanguageOverride";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { findSidecarFileContext } from "./sidecar";
 import { patchLooksBinary } from "./binary";
 import { fileLanguageForPath } from "../documents/fileLanguageLookup";

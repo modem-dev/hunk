@@ -86,7 +86,9 @@ function stageMetaPackage(
   const metaDir = path.join(releaseRoot, rootPackage.name);
   const appRoot = path.join(repoRoot, "packages", "hunk");
   ensureDirectory(path.join(metaDir, "bin"));
-  cpSync(path.join(appRoot, "bin", "hunk.cjs"), path.join(metaDir, "bin", "hunk.cjs"));
+  for (const file of ["hunk.cjs", "bunfig.toml"]) {
+    cpSync(path.join(appRoot, "bin", file), path.join(metaDir, "bin", file));
+  }
   cpSync(path.join(appRoot, "dist", "npm"), path.join(metaDir, "dist", "npm"), {
     recursive: true,
   });

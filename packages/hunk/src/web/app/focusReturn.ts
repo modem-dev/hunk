@@ -32,6 +32,15 @@ export function focusIsWithin(selector: string) {
   return document.activeElement?.closest(selector) != null;
 }
 
+/** Keep viewport anchoring from overriding a visible active note that owns keyboard focus. */
+export function activeNoteHasVisibleFocus(stream: HTMLElement, noteId: string) {
+  const card = document.activeElement?.closest<HTMLElement>("article.note-card");
+  if (!card || card.dataset.noteId !== noteId || !stream.contains(card)) return false;
+  const view = stream.getBoundingClientRect();
+  const bounds = card.getBoundingClientRect();
+  return bounds.height > 0 && bounds.top < view.bottom && bounds.bottom > view.top;
+}
+
 /**
  * Focus one note's card once it is drawn, holding the stream's focus until then.
  *
@@ -68,7 +77,8 @@ export function focusNoteCard(noteId: () => string | undefined, onNote: (noteId:
     }
     requestAnimationFrame(follow);
   };
-  requestAnimationFrame(follow);
+  // Select the note now when its identity is known; only drawing it has to wait.
+  follow();
 }
 
 /**

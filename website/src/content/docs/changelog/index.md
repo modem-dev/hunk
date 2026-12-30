@@ -24,13 +24,13 @@ head:
 
 ## [Hunk 0.27](/changelog/0.27/)
 
-Prerelease · December 23, 2026 · 1 release · 17 changes
+Latest · December 23, 2026 – December 28, 2026 · 2 releases · 124 changes
 
-Hunk 0.27 opens complete files in the browser with notes on any line, lets local tools embed the browser review, and keeps note drafts and the review page usable at any window size.
+Hunk 0.27 opens large reviews faster, lets you comment on any line of a file in the browser, and keeps drafts safe when a review reloads.
 
 ## [Hunk 0.26](/changelog/0.26/)
 
-Latest · December 7, 2026 – December 14, 2026 · 3 releases · 64 changes
+December 7, 2026 – December 14, 2026 · 3 releases · 64 changes
 
 Hunk 0.26 opens local and GitHub diffs in your browser, keeps Hunk's rendering visible while you stage in LazyGit, and brings reviews back after a restart in terminals that support resume.
 

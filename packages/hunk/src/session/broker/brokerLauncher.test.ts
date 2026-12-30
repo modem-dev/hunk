@@ -302,7 +302,7 @@ describe("session daemon launcher", () => {
   test("reuses the current script entrypoint when Hunk is running from source or a JS wrapper", () => {
     expect(resolveDaemonLaunchCommand(["bun", "src/main.tsx", "diff"], "/usr/bin/bun")).toEqual({
       command: "/usr/bin/bun",
-      args: ["src/main.tsx", "daemon", "serve"],
+      args: ["--no-env-file", "src/main.tsx", "daemon", "serve"],
     });
 
     expect(
@@ -310,6 +310,25 @@ describe("session daemon launcher", () => {
     ).toEqual({
       command: "/usr/bin/node",
       args: ["/app/bin/hunk.cjs", "daemon", "serve"],
+    });
+  });
+
+  test("keeps the Bun config file chosen for the current process", () => {
+    expect(
+      resolveDaemonLaunchCommand(
+        ["bun", "/app/dist/npm/main.js", "diff"],
+        "/app/node_modules/bun/bin/bun.exe",
+        ["--no-env-file", "--config=/app/bin/bunfig.toml"],
+      ),
+    ).toEqual({
+      command: "/app/node_modules/bun/bin/bun.exe",
+      args: [
+        "--no-env-file",
+        "--config=/app/bin/bunfig.toml",
+        "/app/dist/npm/main.js",
+        "daemon",
+        "serve",
+      ],
     });
   });
 
@@ -365,11 +384,13 @@ describe("session daemon launcher", () => {
       const deleted = mkdtempSync(join(tmpdir(), "hunk-launch-cwd-"));
       rmSync(deleted, { recursive: true, force: true });
 
-      // `/bin/true` ignores the `daemon serve` arguments and exits 0 once it has started.
+      // macOS places `true` in /usr/bin. Resolve it before testing the missing working directory.
+      const executable = Bun.which("true");
+      if (!executable) throw new Error("This test requires the true utility");
       const child = launchSessionBrokerDaemon({
         cwd: deleted,
         argv: ["bun"],
-        execPath: "/bin/true",
+        execPath: executable,
       });
       const outcome = await new Promise<string>((resolve) => {
         child.once("error", (error) => resolve(`error ${(error as NodeJS.ErrnoException).code}`));
@@ -439,7 +460,7 @@ describe("session daemon launcher", () => {
       host: "127.0.0.1",
       port: 47657,
       command: "/usr/bin/bun",
-      args: ["src/main.tsx", "daemon", "serve"],
+      args: ["--no-env-file", "src/main.tsx", "daemon", "serve"],
     });
   });
 
@@ -735,7 +756,7 @@ describe("session daemon launcher", () => {
           host: testConfig.host,
           port: testConfig.port,
           command: "/usr/bin/bun",
-          args: ["src/main.tsx", "daemon", "serve"],
+          args: ["--no-env-file", "src/main.tsx", "daemon", "serve"],
           launchedAt: new Date(0).toISOString(),
           launchedByPid: 999999,
           launchCwd: "/stale",

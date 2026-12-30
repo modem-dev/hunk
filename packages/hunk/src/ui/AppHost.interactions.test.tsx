@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { SESSION_BROKER_REGISTRATION_VERSION } from "@hunk/session-broker-core";
@@ -170,6 +170,43 @@ function createBootstrap(initialMode: LayoutMode = "split", pager = false): AppB
     ],
     initialMode,
     pager,
+  });
+}
+
+function createNoReviewBootstrap(initialMode: LayoutMode = "split", pager = false): AppBootstrap {
+  return createTestVcsAppBootstrap({
+    changesetId: "changeset:app-no-review-work",
+    files: [
+      createTestDiffFile(
+        "alpha",
+        "alpha.ts",
+        "export const alpha = 1;\n",
+        "export const alpha = 2;\nexport const add = true;\n",
+      ),
+      createTestDiffFile(
+        "beta",
+        "beta.ts",
+        "export const beta = 1;\n",
+        "export const betaValue = 1;\n",
+      ),
+    ],
+    initialMode,
+    pager,
+  });
+}
+
+function createAgentSidecarOnlyBootstrap(): AppBootstrap {
+  return createTestVcsAppBootstrap({
+    changesetId: "changeset:app-agent-sidecar-only",
+    files: [
+      createTestDiffFile(
+        "alpha",
+        "alpha.ts",
+        "export const alpha = 1;\n",
+        "export const alpha = 2;\nexport const add = true;\n",
+        true,
+      ),
+    ],
   });
 }
 
@@ -1916,6 +1953,125 @@ describe("App interactions", () => {
       rmSync(dir, { force: true, recursive: true });
     }
   });
+
+  // Issue #1367: the reply pushed the draft below the viewport while it kept the keyboard, so the
+  // review looked frozen. The longer reply also outruns the rows mounted around the viewport.
+  for (const words of [600, 6000]) {
+    test(`a ${words}-word live reply above an open draft keeps the draft on screen`, async () => {
+      const dir = mkdtempSync(join(process.cwd(), ".hunk-session-long-reply-"));
+      const left = join(dir, "before.ts");
+      const right = join(dir, "after.ts");
+      writeFileSync(left, "export const answer = 41;\n");
+      writeFileSync(right, "export const answer = 42;\n");
+
+      const bootstrap = await loadAppBootstrap({
+        kind: "diff",
+        left,
+        right,
+        options: { mode: "unified", agentNotes: true },
+      });
+      const { dispatchCommand, getLatestSnapshot, hostClient } = createMockHostClient();
+      const setup = await testRender(<AppHost bootstrap={bootstrap} hostClient={hostClient} />, {
+        width: 160,
+        height: 30,
+      });
+
+      /** Type into whichever surface owns the keyboard and let the frame settle. */
+      const typeText = async (text: string) => {
+        await act(async () => {
+          await setup.mockInput.typeText(text);
+        });
+        await flush(setup);
+      };
+
+      let timer: ReturnType<typeof spyOn<typeof globalThis, "setTimeout">> | undefined;
+      let heldRetry: (() => void) | undefined;
+      try {
+        await flush(setup);
+
+        await typeText("c");
+        await typeText("FIRST1367");
+        await act(async () => {
+          setup.mockInput.pressKey("s", { ctrl: true });
+        });
+        await flush(setup);
+        const firstNote = getLatestSnapshot()?.reviewNotes?.find(
+          (note) => note.body === "FIRST1367",
+        );
+        expect(firstNote).toBeDefined();
+
+        // A second, separate note on the same line.
+        await typeText("c");
+        await typeText("DRAFT");
+        expect(await waitForFrame(setup, (frame) => frame.includes("DRAFT"))).toContain("DRAFT");
+
+        if (words === 600) {
+          // Hold the final retry so it cannot run until after the wheel moves the viewport.
+          const setTimer = globalThis.setTimeout;
+          timer = spyOn(globalThis, "setTimeout").mockImplementation(
+            new Proxy(setTimer, {
+              apply(target, receiver, args) {
+                const [callback, delay] = args;
+                if (
+                  typeof callback === "function" &&
+                  callback.name === "revealDraft" &&
+                  delay === 48
+                ) {
+                  heldRetry = () => callback();
+                  return setTimer(() => {}, delay);
+                }
+                return Reflect.apply(target, receiver, args);
+              },
+            }),
+          );
+        }
+
+        await act(async () => {
+          await dispatchCommand({
+            type: "command",
+            requestId: "comment-long-reply",
+            command: "comment",
+            input: {
+              sessionId: "session-1",
+              replyTo: firstNote!.noteId,
+              summary: "word ".repeat(words).trim(),
+              reveal: false,
+            },
+          });
+        });
+        await flush(setup);
+
+        await typeText("AFTER");
+        const frame = await waitForFrame(setup, (current) => current.includes("DRAFTAFTER"));
+        expect(frame).toContain("DRAFTAFTER");
+        expect(frame).toContain("Esc cancel");
+        if (words === 600) {
+          expect(heldRetry).toBeDefined();
+          for (let i = 0; i < 40 && !setup.captureCharFrame().includes("FIRST1367"); i++) {
+            await act(async () => {
+              await setup.mockMouse.scroll(100, 8, "up");
+            });
+            await flush(setup);
+          }
+          expect(setup.captureCharFrame()).toContain("FIRST1367");
+          expect(setup.captureCharFrame()).not.toContain("DRAFTAFTER");
+          await act(async () => {
+            heldRetry?.();
+          });
+          await flush(setup);
+          const afterRetry = await waitForFrame(setup, (frame) => frame.includes("DRAFTAFTER"), 4);
+          expect(afterRetry).toContain("FIRST1367");
+          expect(afterRetry).not.toContain("DRAFTAFTER");
+        }
+      } finally {
+        timer?.mockRestore();
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+        rmSync(dir, { force: true, recursive: true });
+      }
+    });
+  }
 
   // PR #1292 review: a terminal save into a full review threw `too-many-notes` out of the key
   // handler. The composer now keeps the draft open with its text and explains the refusal in
@@ -4799,4 +4955,205 @@ describe("App interactions", () => {
       }
     },
   );
+
+  test("quit shortcut ignores persisted agent sidecar annotations", async () => {
+    const qQuit = mock(() => undefined);
+    const qSetup = await testRender(
+      <AppHost bootstrap={createAgentSidecarOnlyBootstrap()} onQuit={qQuit} />,
+      { width: 220, height: 24 },
+    );
+
+    try {
+      await flush(qSetup);
+
+      await act(async () => {
+        await qSetup.mockInput.typeText("q");
+      });
+      await flush(qSetup);
+
+      expect(qQuit).toHaveBeenCalledTimes(1);
+      expect(qSetup.captureCharFrame()).not.toContain("Quit review?");
+    } finally {
+      await act(async () => {
+        qSetup.renderer.destroy();
+      });
+    }
+  });
+
+  test("quit confirmation protects saved user notes until confirmed", async () => {
+    const onQuit = mock(() => undefined);
+    const setup = await testRender(
+      <AppHost bootstrap={createNoReviewBootstrap()} onQuit={onQuit} />,
+      { width: 220, height: 24, useKittyKeyboard: null },
+    );
+
+    try {
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("c");
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("Keep this note.");
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.pressKeys(["\u001b[115;5u"]);
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      let frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Quit review?"));
+
+      expect(onQuit).toHaveBeenCalledTimes(0);
+      expect(frame).toContain("comments or notes");
+
+      await act(async () => {
+        await setup.mockInput.typeText("t");
+      });
+      await flush(setup);
+
+      frame = setup.captureCharFrame();
+      expect(frame).toContain("Quit review?");
+      expect(frame).not.toContain("Theme selector");
+
+      await act(async () => {
+        await setup.mockInput.typeText("n");
+      });
+      frame = await waitForFrame(setup, (nextFrame) => !nextFrame.includes("Quit review?"));
+
+      expect(frame).not.toContain("Quit review?");
+      expect(onQuit).toHaveBeenCalledTimes(0);
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      await waitForFrame(setup, (nextFrame) => nextFrame.includes("Quit review?"));
+
+      await act(async () => {
+        await setup.mockInput.typeText("y");
+      });
+      await flush(setup);
+
+      expect(onQuit).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("quit confirmation protects live comments until confirmed", async () => {
+    const onQuit = mock(() => undefined);
+    const { dispatchCommand, hostClient } = createMockHostClient();
+    const setup = await testRender(
+      <AppHost bootstrap={createNoReviewBootstrap()} hostClient={hostClient} onQuit={onQuit} />,
+      { width: 220, height: 24 },
+    );
+
+    try {
+      await flush(setup);
+
+      await act(async () => {
+        await dispatchCommand({
+          type: "command",
+          requestId: "quit-comment-1",
+          command: "comment",
+          input: {
+            sessionId: "session-1",
+            filePath: "alpha.ts",
+            side: "new",
+            line: 1,
+            summary: "Do not lose this live comment.",
+            reveal: true,
+          },
+        });
+      });
+
+      await waitForFrame(setup, (frame) => frame.includes("Do not lose this live comment."));
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      const frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Quit review?"));
+
+      expect(frame).toContain("Quit review?");
+      expect(onQuit).toHaveBeenCalledTimes(0);
+
+      await act(async () => {
+        await setup.mockInput.pressEnter();
+      });
+      // Revealing the live comment turned agent notes on, so the quit continues
+      // into the existing save-view-preferences prompt.
+      await waitForFrame(setup, (nextFrame) => nextFrame.includes("Save view preferences?"));
+      expect(onQuit).toHaveBeenCalledTimes(0);
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      await flush(setup);
+
+      expect(onQuit).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("quit confirmation protects draft notes and keeps the draft open on Escape", async () => {
+    const onQuit = mock(() => undefined);
+    const setup = await testRender(
+      <AppHost bootstrap={createNoReviewBootstrap()} onQuit={onQuit} />,
+      { width: 220, height: 24 },
+    );
+
+    try {
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("c");
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockMouse.click(6, 4);
+      });
+      await flush(setup);
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      let frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Quit review?"));
+
+      expect(frame).toContain("Quit review?");
+      expect(onQuit).toHaveBeenCalledTimes(0);
+
+      await act(async () => {
+        await setup.mockInput.pressEscape();
+      });
+      frame = await waitForFrame(setup, (nextFrame) => !nextFrame.includes("Quit review?"));
+
+      expect(frame).not.toContain("Quit review?");
+      expect(frame).toContain("Draft note");
+      expect(onQuit).toHaveBeenCalledTimes(0);
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      frame = await waitForFrame(setup, (nextFrame) => nextFrame.includes("Quit review?"));
+
+      expect(frame).toContain("Quit review?");
+      expect(onQuit).toHaveBeenCalledTimes(0);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
 });

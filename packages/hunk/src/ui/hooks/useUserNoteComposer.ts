@@ -2,7 +2,7 @@
  * Coordinates terminal user-note targeting, draft focus, and public note events.
  * Semantic draft and saved-note transitions remain owned by the terminal review controller.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import {
   ReviewIntentPlanningError,
   type ReviewIntentPlanningErrorCode,
@@ -12,6 +12,7 @@ import type { ExtensionEventPayloads, ExtensionReviewNote } from "../../extensio
 import type { ActiveAddNoteAffordance } from "../diff/DiffSectionBody";
 import type { LineCursor } from "../lib/lineCursors";
 import type { ActiveNoteTarget } from "./useTerminalReview";
+import { useDistinctState } from "./useDistinctState";
 import type { DraftReviewNote, UserReviewNote } from "../lib/reviewNoteMapping";
 
 type ActiveAddNoteTarget = ActiveAddNoteAffordance & { fileId: string };
@@ -109,7 +110,8 @@ export function useUserNoteComposer({
   focus,
   publishEvent,
 }: UseUserNoteComposerOptions) {
-  const [activeAddNoteTarget, setActiveAddNoteTarget] = useState<ActiveAddNoteTarget | null>(null);
+  const [activeAddNoteTarget, setActiveAddNoteTarget] =
+    useDistinctState<ActiveAddNoteTarget | null>(null);
   const { draft: focusDraft, review: focusReview, blurDraft: blurDraftFocus } = focus;
 
   /**
@@ -155,19 +157,20 @@ export function useUserNoteComposer({
     pendingInputRef.current = "";
   }, []);
 
-  /** Start a draft at an explicit target, hovered affordance, selected note, or line cursor. */
+  /** Start a draft at an explicit target, selected note, line cursor, or hovered affordance. */
   const startUserNote = useCallback(
     (fileId?: string, hunkIndex?: number, target?: ReviewNoteTarget) => {
-      // Hover, the selected note, and the current line are fallbacks only for a fully implicit
-      // start. Any explicit location fact must not inherit whichever row happened to remain
-      // hovered. Selecting a note card clears the line cursor, so the two never compete.
+      // The selected note, the current line, and the hovered row are fallbacks only for a fully
+      // implicit start. Any explicit location fact must not inherit whichever row happened to
+      // remain hovered. Selecting a note card clears the line cursor, so the two never compete.
+      // The hovered row comes last, so a resting pointer can't pull a note off the highlighted line.
       const hasExplicitTarget =
         fileId !== undefined || hunkIndex !== undefined || target !== undefined;
       const implicitTarget = hasExplicitTarget
         ? null
-        : (activeAddNoteTarget ??
-          getActiveNoteTarget() ??
-          (keyboardCursorEnabled ? getLineCursor() : null));
+        : (getActiveNoteTarget() ??
+          (keyboardCursorEnabled ? getLineCursor() : null) ??
+          activeAddNoteTarget);
       const draft = startDraft(
         fileId ?? implicitTarget?.fileId,
         hunkIndex ?? implicitTarget?.hunkIndex,
