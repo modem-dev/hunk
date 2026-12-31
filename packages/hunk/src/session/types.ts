@@ -4,7 +4,7 @@ import type {
   ExtensionReviewDescriptor,
   SessionReloadReason,
 } from "../extension-api/types";
-import type { CommentTargetInput, DiffSide } from "../core/liveComments";
+import type { CommentBodyInput, CommentTargetInput, DiffSide } from "../core/liveComments";
 import type { ReviewPublicationAddress } from "../core/review/generationOrder";
 import type { CliInput, ReviewNoteSource } from "../core/run/commandInputs";
 import type {
@@ -147,6 +147,11 @@ export interface ReloadSessionToolInput extends SessionTargetInput {
   sourcePath?: string;
 }
 
+/** Replace the named text fields of one live comment; an empty optional field clears it. */
+export interface EditCommentToolInput extends SessionTargetInput, Partial<CommentBodyInput> {
+  commentId: string;
+}
+
 export interface RemoveCommentToolInput extends SessionTargetInput {
   commentId: string;
 }
@@ -278,6 +283,14 @@ export interface OpenedReviewResult {
   failure?: string;
 }
 
+/** What one comment edit applied, with render feedback when it replaced the markup. */
+export interface EditedCommentResult extends Pick<
+  AppliedCommentResult,
+  "commentId" | "markupWidth" | "markupNotes"
+> {
+  updatedAt: string;
+}
+
 export interface RemovedCommentResult {
   commentId: string;
   removed: boolean;
@@ -378,6 +391,7 @@ export type HunkSessionCommandResult =
   | AppliedCommentResult
   | AppliedCommentBatchResult
   | NavigatedSelectionResult
+  | EditedCommentResult
   | RemovedCommentResult
   | ClearedCommentsResult
   | ReloadedSessionResult
@@ -391,6 +405,7 @@ export type HunkSessionServerMessage =
   | SessionServerMessage<"comment_batch", CommentBatchToolInput>
   | SessionServerMessage<"navigate_to_hunk", NavigateToHunkToolInput>
   | SessionServerMessage<"reload_session", ReloadSessionToolInput>
+  | SessionServerMessage<"edit_comment", EditCommentToolInput>
   | SessionServerMessage<"remove_comment", RemoveCommentToolInput>
   | SessionServerMessage<"clear_comments", ClearCommentsToolInput>
   | SessionServerMessage<"read_review_resource", ReadReviewResourceToolInput>

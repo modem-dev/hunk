@@ -618,6 +618,15 @@ export function isReviewGapExpanded(
   );
 }
 
+/** Read one file's full source, when an expansion has loaded it. */
+export function selectLoadedReviewSource(
+  state: Pick<ReviewState, "sourceStatusByFileKey">,
+  fileKey: string,
+) {
+  const status = state.sourceStatusByFileKey[fileKey];
+  return status?.kind === "loaded" ? status : undefined;
+}
+
 /** One collapsed gap, addressed the way an expansion intent names it. */
 export interface ReviewGapTarget {
   fileKey: string;
@@ -635,7 +644,7 @@ export interface ReviewGapTarget {
  * knowledge of its fetcher.
  */
 export function selectReviewGapForSelection(
-  state: Pick<ReviewState, "document" | "filter" | "selection">,
+  state: Pick<ReviewState, "document" | "filter" | "selection" | "sourceStatusByFileKey">,
 ): ReviewGapTarget | undefined {
   const { fileKey, hunkIndex } = selectNormalizedSelection(state);
   const file = selectReviewFileByKey(state, fileKey);
@@ -643,7 +652,7 @@ export function selectReviewGapForSelection(
     return undefined;
   }
 
-  const gapSource = reviewGapSourceForFile(file);
+  const gapSource = reviewGapSourceForFile(file, selectLoadedReviewSource(state, file.key));
   for (let index = hunkIndex; index < file.hunks.length; index += 1) {
     if (reviewLeadingGap(gapSource, index)) {
       return { fileKey: file.key, gapId: reviewGapId("before", index) };

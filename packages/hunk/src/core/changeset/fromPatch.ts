@@ -9,7 +9,8 @@
  * Moved-line capture has to run before sanitizing: Git marks moved lines only through SGR
  * color, which `sanitizePatch` strips on its way to parser-safe text.
  */
-import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
+import { parsePatchFiles } from "#pierre/parsePatchFiles";
+import type { FileDiffMetadata } from "@pierre/diffs";
 import { buildDiffFile, type BuildDiffFileOptions } from "./diffFile";
 import { splitPatchIntoFileChunks, findPatchChunk } from "../patch/chunks";
 import { sanitizePatch, stripTerminalControl } from "../patch/sanitize";
@@ -110,13 +111,15 @@ function collectLineMoveKinds(patchText: string): DiffLineMoveKinds[] {
       continue;
     }
 
-    if (plainLine.startsWith("+") && !plainLine.startsWith("+++")) {
+    // File headers never appear inside a hunk, so `+++` and `---` here are changed lines whose own
+    // text starts with `++` or `--`.
+    if (plainLine.startsWith("+")) {
       activeMoveKinds.additionLines[additionLineIndex] = movedLineKindFromAnsi(rawLine, "addition");
       additionLineIndex += 1;
       continue;
     }
 
-    if (plainLine.startsWith("-") && !plainLine.startsWith("---")) {
+    if (plainLine.startsWith("-")) {
       activeMoveKinds.deletionLines[deletionLineIndex] = movedLineKindFromAnsi(rawLine, "deletion");
       deletionLineIndex += 1;
       continue;

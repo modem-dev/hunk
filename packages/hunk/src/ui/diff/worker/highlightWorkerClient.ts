@@ -1,9 +1,9 @@
 /**
  * Brokers terminal syntax-highlighting jobs through Bun's compiled-entrypoint worker support.
  *
- * Diff, document, and preload requests share one serialized queue; render requests queue ahead
- * of waiting preloads. The client validates every matching response before handing compact
- * token ranges to UI callers.
+ * Diff, document, and preload requests share one serialized queue. The worker takes the waiting
+ * render nearest the viewport next, and preloads only when no render waits. The client validates
+ * every matching response before handing compact token ranges to UI callers.
  */
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { createHighlightWorker } from "../../../highlightWorkerClient";
@@ -59,6 +59,8 @@ interface PendingHighlightRequest {
   request: HighlightWorkerRequest;
   resolve: (result: WorkerRequestResult) => void;
   reject: (error: Error) => void;
+  /** Rows between the content and the viewport; absent means the content is on screen. */
+  viewportDistance?: () => number;
   signal?: AbortSignal;
   abortHandler?: () => void;
   aborted: boolean;
@@ -273,13 +275,33 @@ function handleWorkerError(sourceWorker: Worker, event: ErrorEvent) {
   );
 }
 
+/**
+ * Remove and return the waiting render nearest the viewport, or the first preload when none waits.
+ *
+ * Distances are read now rather than when a job queued, because scrolling moves the viewport while
+ * jobs wait. Equal distances keep arrival order.
+ */
+function takeNextRequest() {
+  let nearestIndex = 0;
+  let nearestDistance: number | undefined;
+  for (const [index, { request, viewportDistance }] of queuedRequests.entries()) {
+    if (request.kind === "preload") break;
+    const distance = viewportDistance?.() ?? 0;
+    if (nearestDistance === undefined || distance < nearestDistance) {
+      nearestIndex = index;
+      nearestDistance = distance;
+    }
+  }
+  return queuedRequests.splice(nearestIndex, 1)[0];
+}
+
 /** Post the next job only after the previous reply has been processed. */
 function runNextRequest() {
   if (activeRequest || queuedRequests.length === 0) {
     return;
   }
 
-  const request = queuedRequests.shift();
+  const request = takeNextRequest();
   if (!request) {
     return;
   }
@@ -298,6 +320,7 @@ function runNextRequest() {
 function enqueueHighlightRequest<T extends WorkerRequestResult>(
   request: HighlightWorkerRequest,
   signal?: AbortSignal,
+  viewportDistance?: () => number,
 ) {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
@@ -309,6 +332,7 @@ function enqueueHighlightRequest<T extends WorkerRequestResult>(
       request,
       resolve: resolve as (result: WorkerRequestResult) => void,
       reject,
+      viewportDistance,
       signal,
       aborted: false,
     };
@@ -357,7 +381,7 @@ export function preloadHighlightWorker({ language, theme }: { language: string; 
   return enqueueHighlightRequest<undefined>(request).then(() => undefined);
 }
 
-/** Highlight one diff in the Bun worker after earlier requests finish. */
+/** Highlight one diff in the Bun worker once no waiting render is nearer the viewport. */
 export function highlightDiffInWorker({
   aliasContext,
   appearance,
@@ -365,6 +389,7 @@ export function highlightDiffInWorker({
   metadata,
   signal,
   theme,
+  viewportDistance,
 }: {
   aliasContext: boolean;
   appearance: "dark" | "light";
@@ -372,6 +397,8 @@ export function highlightDiffInWorker({
   metadata: FileDiffMetadata;
   signal?: AbortSignal;
   theme: string;
+  /** Rows between the file and the viewport, read whenever the worker picks its next job. */
+  viewportDistance?: () => number;
 }) {
   const request: HighlightWorkerDiffRequest = {
     version: HIGHLIGHT_WORKER_PROTOCOL_VERSION,
@@ -383,7 +410,7 @@ export function highlightDiffInWorker({
     metadata,
     theme,
   };
-  return enqueueHighlightRequest<WorkerHighlightedDiffCode>(request, signal);
+  return enqueueHighlightRequest<WorkerHighlightedDiffCode>(request, signal, viewportDistance);
 }
 
 /** Highlight one complete document in the Bun worker after earlier requests finish. */

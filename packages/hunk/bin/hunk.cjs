@@ -233,7 +233,9 @@ async function main() {
   rejectUnsupportedWindowsArm64Runtime();
 
   if (bunBinary) {
-    await runOrFail(bunBinary, [bunEntrypoint, ...forwardedArgs]);
+    // Bun would otherwise load `.env` and `bunfig.toml` from the repository under review.
+    const bunFlags = ["--no-env-file", `--config=${path.join(__dirname, "bunfig.toml")}`];
+    await runOrFail(bunBinary, [...bunFlags, bunEntrypoint, ...forwardedArgs]);
   }
 
   const printablePackages = hostCandidates()

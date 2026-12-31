@@ -51,6 +51,8 @@ export type DiffRow =
       // uses these to slice the file contents that fill the gap.
       oldRange: [number, number];
       newRange: [number, number];
+      /** The gap runs to the end of the file, but no loaded source says how far that is. */
+      unmeasured?: true;
       expanded?: boolean;
     }
   | {
