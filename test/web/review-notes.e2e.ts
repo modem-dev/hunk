@@ -273,6 +273,56 @@ test("follows hunk session navigate and highlights", async ({ page }) => {
   await expect(mark).toBeInViewport();
 });
 
+// Intent: a mark sits on its characters in a page opened after it was added. The renderer settles
+// the line-number column a moment after drawing, without changing the file's size, so a box
+// measured before that must be measured again.
+test("draws a highlight over its characters when the page opens with it", async ({ page }) => {
+  await openTestReview(page);
+  await review!.hunk([
+    "session",
+    "highlight",
+    "add",
+    review!.sessionId,
+    "--file",
+    "src/app/main.ts",
+    "--new-line",
+    "13",
+    "--start",
+    "13",
+    "--end",
+    "22",
+  ]);
+  const mark = page.locator(".agent-highlight");
+  await expect(mark).toHaveCount(1);
+
+  /** How far the mark's left edge is from the characters it marks. */
+  const distance = () =>
+    page
+      .locator("section.file-section")
+      .first()
+      .evaluate((section) => {
+        const root = section.querySelector("diffs-container")!.shadowRoot!;
+        const line = root.querySelector('[data-line="13"]:not([data-line-type*="deletion"])')!;
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text) {
+          const start = node.data.indexOf("threshold");
+          if (start < 0) continue;
+          range.setStart(node, start);
+          range.setEnd(node, start + "threshold".length);
+          break;
+        }
+        const box = section.querySelector(".agent-highlight")!.getBoundingClientRect();
+        return Math.round(Math.abs(box.left - range.getBoundingClientRect().left));
+      });
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+
+  // The page draws the file with its mark already known.
+  await page.reload();
+  await expect(mark).toHaveCount(1);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+});
+
 // Intent: an agent's jump keeps its file on screen and selected however long the files around it
 // take to draw, rather than for a fixed time after the jump.
 test("keeps a navigated file in place while slow files above it draw", async ({ page }) => {
