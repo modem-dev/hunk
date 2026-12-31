@@ -6,7 +6,7 @@
  * unified-diff semantics. The adversarial cases come straight from the audit's findings:
  * they are the inputs the deleted copies got wrong.
  */
-import { createTestDiffFile, lines } from "../helpers/diff-helpers";
+import { createTestDiffFile, createTestPartialDiffFile, lines } from "../helpers/diff-helpers";
 import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
 import type { ReviewGeometryFixture } from "./types";
 
@@ -61,11 +61,14 @@ export const REVIEW_GEOMETRY_FIXTURES: readonly ReviewGeometryFixture[] = [
         {
           path: "insertion.ts",
           // Old lines 1-6 and new lines 1-6 all precede the insertion point.
-          gaps: [{ gapId: "before:0", oldRange: [1, 6], newRange: [1, 6], lineCount: 6 }],
+          // Old lines 7-12 are new lines 8-13: the two tails agree although the old side of the
+          // hunk has no rows of its own (audit A2).
+          gaps: [
+            { gapId: "before:0", oldRange: [1, 6], newRange: [1, 6], lineCount: 6 },
+            { gapId: "trailing:0", oldRange: [7, 12], newRange: [8, 13], lineCount: 6 },
+          ],
           hunkRanges: [{ oldRange: [6, 6], newRange: [7, 7] }],
           defaultNoteTargets: [{ side: "new", line: 7 }],
-          // No trailing gap: the zero-count old side leaves the two line arrays with
-          // tails of different lengths, and a gap renders as paired rows (audit A2).
           expandedRows: [
             { oldLine: 1, newLine: 1, text: "line 1" },
             { oldLine: 2, newLine: 2, text: "line 2" },
@@ -91,7 +94,10 @@ export const REVIEW_GEOMETRY_FIXTURES: readonly ReviewGeometryFixture[] = [
         {
           path: "deletion.ts",
           // Pierre reports the full omitted region even though the new side has no rows.
-          gaps: [{ gapId: "before:0", oldRange: [1, 5], newRange: [1, 5], lineCount: 5 }],
+          gaps: [
+            { gapId: "before:0", oldRange: [1, 5], newRange: [1, 5], lineCount: 5 },
+            { gapId: "trailing:0", oldRange: [7, 12], newRange: [6, 11], lineCount: 6 },
+          ],
           hunkRanges: [{ oldRange: [6, 6], newRange: [5, 5] }],
           defaultNoteTargets: [{ side: "old", line: 6 }],
           expandedRows: [
@@ -128,6 +134,69 @@ export const REVIEW_GEOMETRY_FIXTURES: readonly ReviewGeometryFixture[] = [
           // Seven rows from line 3: three context, one change, three context.
           hunkRanges: [{ oldRange: [3, 9], newRange: [3, 9] }],
           defaultNoteTargets: [{ side: "new", line: 6 }],
+        },
+      ],
+    },
+  },
+  {
+    id: "partial-patch-before-its-source",
+    findings: ["A2"],
+    description:
+      "A VCS patch with a readable source: nothing says where the file ends yet, so the trailing gap is offered with empty ranges rather than a guessed length.",
+    build: () => [
+      createTestPartialDiffFile({
+        id: "partial",
+        before: lines(...BASE_LINES),
+        after: PURE_INSERTION_AFTER,
+        context: 1,
+      }),
+    ],
+    expected: {
+      files: [
+        {
+          path: "partial.ts",
+          gaps: [
+            { gapId: "before:0", oldRange: [1, 5], newRange: [1, 5], lineCount: 5 },
+            { gapId: "trailing:0", oldRange: [8, 7], newRange: [9, 8], lineCount: 0 },
+          ],
+          hunkRanges: [{ oldRange: [6, 7], newRange: [6, 8] }],
+          defaultNoteTargets: [{ side: "new", line: 7 }],
+        },
+      ],
+    },
+  },
+  {
+    id: "partial-patch-with-loaded-source",
+    findings: ["A2"],
+    description:
+      "@@ -6,0 +7,1 @@ in a VCS patch once its source is loaded: the source says the file has six more lines, numbered from the line after the insertion point.",
+    build: () => [
+      createTestPartialDiffFile({
+        id: "loaded",
+        before: lines(...BASE_LINES),
+        after: PURE_INSERTION_AFTER,
+        context: 0,
+      }),
+    ],
+    expansion: { fileIndex: 0, gapId: "trailing:0", sourceText: PURE_INSERTION_AFTER },
+    expected: {
+      files: [
+        {
+          path: "loaded.ts",
+          gaps: [
+            { gapId: "before:0", oldRange: [1, 6], newRange: [1, 6], lineCount: 6 },
+            { gapId: "trailing:0", oldRange: [7, 12], newRange: [8, 13], lineCount: 6 },
+          ],
+          hunkRanges: [{ oldRange: [6, 6], newRange: [7, 7] }],
+          defaultNoteTargets: [{ side: "new", line: 7 }],
+          expandedRows: [
+            { oldLine: 7, newLine: 8, text: "line 7" },
+            { oldLine: 8, newLine: 9, text: "line 8" },
+            { oldLine: 9, newLine: 10, text: "line 9" },
+            { oldLine: 10, newLine: 11, text: "line 10" },
+            { oldLine: 11, newLine: 12, text: "line 11" },
+            { oldLine: 12, newLine: 13, text: "line 12" },
+          ],
         },
       ],
     },

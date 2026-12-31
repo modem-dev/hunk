@@ -28,6 +28,7 @@ export function useHunkSessionBridge({
   addLiveCommentBatch,
   clearAgentLineHighlights,
   clearLiveComments,
+  editLiveComment,
   hostClient,
   liveCommentCount,
   liveCommentSummaries,
@@ -54,6 +55,7 @@ export function useHunkSessionBridge({
   addLiveCommentBatch: TerminalReview["addLiveCommentBatch"];
   clearAgentLineHighlights: TerminalReview["clearAgentLineHighlights"];
   clearLiveComments: TerminalReview["clearLiveComments"];
+  editLiveComment: TerminalReview["editLiveComment"];
   hostClient?: HunkSessionBrokerClient;
   /** Receive the daemon link notice, or `null` once the link is connected again. */
   onConnectionNotice?: (notice: string | null) => void;
@@ -93,6 +95,7 @@ export function useHunkSessionBridge({
         addLiveCommentBatch,
         clearAgentLineHighlights,
         clearLiveComments,
+        editLiveComment,
         navigateToLocation,
         openAgentNotes,
         openReview,
@@ -107,6 +110,7 @@ export function useHunkSessionBridge({
       addLiveCommentBatch,
       clearAgentLineHighlights,
       clearLiveComments,
+      editLiveComment,
       navigateToLocation,
       openAgentNotes,
       openReview,

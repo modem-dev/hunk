@@ -124,7 +124,7 @@ describe("useUserNoteComposer", () => {
     });
   }
 
-  test("prefers explicit targets, then hover, then the enabled keyboard cursor", async () => {
+  test("prefers an explicit target or the enabled line cursor over a hovered row", async () => {
     const starts: Parameters<UseUserNoteComposerOptions["startDraft"]>[] = [];
     let cursorReads = 0;
     const cursor = lineCursor("cursor-file", 4, { side: "old", line: 18 });
@@ -153,12 +153,12 @@ describe("useUserNoteComposer", () => {
 
       await act(async () => harness.composer().startUserNote());
       expect(starts[0]).toEqual([
-        "hover-file",
-        3,
-        { side: "new", line: 31 },
+        "cursor-file",
+        4,
+        { side: "old", line: 18 },
         { preserveViewport: true },
       ]);
-      expect(cursorReads).toBe(0);
+      expect(cursorReads).toBe(1);
 
       await act(async () => {
         harness.composer().onActiveAddNoteAffordanceChange({
@@ -171,18 +171,6 @@ describe("useUserNoteComposer", () => {
       const explicitTarget = { side: "old", line: 7 } as const;
       await act(async () => harness.composer().startUserNote(undefined, undefined, explicitTarget));
       expect(starts[1]).toEqual([undefined, undefined, explicitTarget, { preserveViewport: true }]);
-      expect(cursorReads).toBe(0);
-
-      // The successful implicit start cleared the hover affordance, so the next
-      // implicit start falls through to the measured keyboard cursor.
-      await act(async () => setupRender(harness.setup));
-      await act(async () => harness.composer().startUserNote());
-      expect(starts[2]).toEqual([
-        "cursor-file",
-        4,
-        { side: "old", line: 18 },
-        { preserveViewport: true },
-      ]);
       expect(cursorReads).toBe(1);
     } finally {
       await act(async () => harness.setup.renderer.destroy());
@@ -228,6 +216,46 @@ describe("useUserNoteComposer", () => {
       await act(async () => harness.setup.renderer.destroy());
     }
   });
+
+  for (const [label, options] of [
+    ["cursor navigation is off", { keyboardCursorEnabled: false }],
+    ["there is no current line", { keyboardCursorEnabled: true, getLineCursor: () => null }],
+  ] as const) {
+    test(`falls back to the hovered row when ${label}`, async () => {
+      let startArgs: Parameters<UseUserNoteComposerOptions["startDraft"]> | undefined;
+      const harness = await renderComposer(
+        baseOptions({
+          getLineCursor: () => lineCursor("cursor-file", 0, { side: "new", line: 1 }),
+          ...options,
+          startDraft: (...args) => {
+            startArgs = args;
+            return draftNote;
+          },
+        }),
+      );
+
+      try {
+        await act(async () => {
+          harness.composer().onActiveAddNoteAffordanceChange({
+            fileId: "hover-file",
+            hunkIndex: 3,
+            target: { side: "new", line: 31 },
+          });
+        });
+        await act(async () => setupRender(harness.setup));
+
+        await act(async () => harness.composer().startUserNote());
+        expect(startArgs).toEqual([
+          "hover-file",
+          3,
+          { side: "new", line: 31 },
+          { preserveViewport: true },
+        ]);
+      } finally {
+        await act(async () => harness.setup.renderer.destroy());
+      }
+    });
+  }
 
   test("does not consult the current line when cursor navigation is off", async () => {
     let cursorReads = 0;

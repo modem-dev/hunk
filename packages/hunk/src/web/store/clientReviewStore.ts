@@ -25,6 +25,7 @@
  * in the store's source-status vocabulary.
  */
 import { buildReviewAnnotationIndexFromNotes } from "../../core/review/annotations";
+import { reviewLoadedSource, reviewTailNeedsSource } from "../../core/review/expansion";
 import { applyReviewIntent, type ReviewIntent } from "../../core/review/intents";
 import { selectNearestShownFileKey, selectNormalizedSelection } from "../../core/review/selectors";
 import {
@@ -242,6 +243,13 @@ export class ClientReviewStore {
       return;
     }
 
+    const oldSide = reviewTailNeedsSource(file)
+      ? this.catalog?.resources.find(
+          (resource) =>
+            resource.kind === "bytes" && resource.fileKey === fileKey && resource.side === "old",
+        )
+      : undefined;
+
     // A read still running for this file (its status was dropped by a reload of the same
     // generation) is superseded: aborted, and its answer ignored, so old text cannot land.
     this.sourceLoads.get(fileKey)?.abort();
@@ -253,12 +261,18 @@ export class ClientReviewStore {
       status: { kind: "loading" },
     });
     try {
-      const bytes = await this.options.client.readResource(descriptor, controller.signal);
+      const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+      const [text, oldText] = await Promise.all([
+        this.options.client.readResource(descriptor, controller.signal).then(decode),
+        // Only checks the source's length, so failing to read it must not fail the expansion.
+        oldSide &&
+          this.options.client.readResource(oldSide, controller.signal).then(decode, () => null),
+      ]);
       if (controller.signal.aborted) return;
       this.store.dispatch({
         type: "expansion/set-source-status",
         fileKey,
-        status: { kind: "loaded", text: new TextDecoder().decode(bytes) },
+        status: { kind: "loaded", ...reviewLoadedSource(text, oldText) },
       });
     } catch (error) {
       if (controller.signal.aborted) return;

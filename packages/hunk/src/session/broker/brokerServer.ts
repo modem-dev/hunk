@@ -36,6 +36,7 @@ import type {
   NavigateToHunkToolInput,
   NavigatedSelectionResult,
   ReloadedSessionResult,
+  EditedCommentResult,
   RemovedCommentResult,
 } from "../types";
 import {
@@ -80,6 +81,7 @@ const SUPPORTED_SESSION_ACTIONS: SessionDaemonAction[] = [
   "comment-add",
   "comment-apply",
   "comment-list",
+  "comment-edit",
   "comment-rm",
   "comment-clear",
   "highlight-add",
@@ -423,6 +425,9 @@ function sessionApiAuthorizationFacts(
     reload: "reload_session",
     "comment-add": "comment",
     "comment-apply": "comment_batch",
+    // Persisted caller grants predate `edit_comment` and are validated exactly, so an edit runs
+    // under the scope that already lets a caller write live comments.
+    "comment-edit": "comment",
     "comment-rm": "remove_comment",
     "comment-clear": "clear_comments",
     "highlight-add": "highlight",
@@ -538,18 +543,47 @@ export async function handleSessionApiRequest(
           }),
         };
         break;
-      case "comment-list":
+      case "comment-list": {
+        const matchesAuthor = <T extends { author?: string }>(items: T[]): T[] =>
+          input.author !== undefined
+            ? items.filter((comment) => comment.author === input.author)
+            : input.noAuthor
+              ? items.filter((comment) => !comment.author)
+              : items;
         response =
           input.type && input.type !== "live"
             ? {
-                comments: listHunkSessionNotes(state.getSession(input.selector), {
-                  filePath: input.filePath,
-                  source: input.type === "all" ? undefined : input.type,
-                }),
+                comments: matchesAuthor(
+                  listHunkSessionNotes(state.getSession(input.selector), {
+                    filePath: input.filePath,
+                    source: input.type === "all" ? undefined : input.type,
+                  }),
+                ),
               }
             : {
-                comments: state.listComments(input.selector, { filePath: input.filePath }),
+                comments: matchesAuthor(
+                  state.listComments(input.selector, { filePath: input.filePath }),
+                ),
               };
+        break;
+      }
+      case "comment-edit":
+        response = {
+          result: await state.dispatchCommand<EditedCommentResult, "edit_comment">({
+            selector: input.selector,
+            command: "edit_comment",
+            input: {
+              ...input.selector,
+              commentId: input.commentId,
+              summary: input.summary,
+              rationale: input.rationale,
+              markup: input.markup,
+              author: input.author,
+            },
+            timeoutMessage: "Timed out waiting for the session to edit the requested comment.",
+            timeoutMs: SESSION_ACTION_DISPATCH_TIMEOUT_MS[input.action],
+          }),
+        };
         break;
       case "comment-rm":
         response = {

@@ -2,13 +2,20 @@ import { createHash } from "node:crypto";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { DiffFile } from "../../core/changeset/model";
 import type { AppTheme } from "../themes";
-import { loadHighlightedDiff, type HighlightedDiffCode } from "./diffRows";
+import {
+  canSpeculateHighlight,
+  loadHighlightedDiff,
+  shouldOffloadHighlight,
+  type HighlightedDiffCode,
+} from "./diffRows";
 import { createHighlightedDiffCache } from "./highlightedDiffCache";
 import { createHighlightRetryBudget } from "./highlightRetryBudget";
 import { syntaxHighlightThemeName } from "./syntaxHighlightTheme";
 
 const SHARED_HIGHLIGHTED_DIFF_CACHE = createHighlightedDiffCache();
 const SHARED_HIGHLIGHT_PROMISES = new Map<string, Promise<HighlightedDiffCode>>();
+/** Rows between the viewport and each file the review last asked for, by cache key. */
+let viewportDistances: ReadonlyMap<string, number> = new Map();
 const highlightedContentFingerprints = new WeakMap<
   DiffFile,
   { fingerprint: string; metadata: DiffFile["metadata"]; patch: string }
@@ -176,7 +183,11 @@ function ensureHighlightedDiffLoaded(
   }
 
   let pending: Promise<HighlightedDiffCode>;
-  pending = loadHighlightedDiff(file, theme, { offload: true })
+  pending = loadHighlightedDiff(file, theme, {
+    offload: true,
+    // Work the review no longer asks for waits behind everything it does.
+    viewportDistance: () => viewportDistances.get(cacheKey) ?? Number.POSITIVE_INFINITY,
+  })
     .then((nextHighlighted) => {
       commitHighlightResult(cacheKey, pending, nextHighlighted);
       return nextHighlighted;
@@ -209,6 +220,59 @@ export function hasPendingHighlightedDiffs() {
 /** Queue syntax highlighting for one file without mounting its diff rows first. */
 export function prefetchHighlightedDiff({ file, theme }: { file: DiffFile; theme: AppTheme }) {
   return ensureHighlightedDiffLoaded(file, theme);
+}
+
+/** One file the review wants colored, and how many rows separate it from the viewport. */
+export interface HighlightDemand {
+  file: DiffFile;
+  distance: number;
+}
+
+/**
+ * Highlight every file around the viewport, nearest first, and resolve once all have settled.
+ *
+ * Mounted sections request their own files before this runs, in review order. Recording distances
+ * here is what lets the worker reach the ones on screen first.
+ */
+export function prefetchHighlightedDiffs({
+  demand,
+  theme,
+}: {
+  demand: readonly HighlightDemand[];
+  theme: AppTheme;
+}) {
+  viewportDistances = new Map(
+    demand.map(({ file, distance }) => [highlightedDiffCacheKey(theme, file), distance]),
+  );
+  const nearestFirst = [...demand].sort((left, right) => left.distance - right.distance);
+  return Promise.allSettled(
+    nearestFirst.map(({ file }) => prefetchHighlightedDiff({ file, theme })),
+  );
+}
+
+/**
+ * Highlight one file the review may show next, behind all work it already asked for.
+ *
+ * Skips large files, because a job the worker has started delays everything asked for after it, and
+ * does nothing where highlighting runs on the terminal's own event loop, because guessing there
+ * would delay input. `isCurrent` is asked again after the file's size is known.
+ */
+export async function speculateHighlightedDiff({
+  file,
+  theme,
+  isCurrent,
+}: {
+  file: DiffFile;
+  theme: AppTheme;
+  isCurrent: () => boolean;
+}) {
+  if (
+    shouldOffloadHighlight(file.metadata, theme, { offload: true }) &&
+    (await canSpeculateHighlight(file)) &&
+    isCurrent()
+  ) {
+    await prefetchHighlightedDiff({ file, theme });
+  }
 }
 
 /** Read the best already-available highlight result without starting async work during render. */

@@ -1309,6 +1309,89 @@ describe("parseCli", () => {
     ).rejects.toThrow("Comment type must be one of live, all, ai, agent, or user.");
   });
 
+  test("parses session comment list with an author filter", async () => {
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "comment",
+      "list",
+      "session-1",
+      "--author",
+      "pi",
+    ]);
+
+    expect(parsed).toEqual({
+      kind: "session",
+      action: "comment-list",
+      selector: { sessionId: "session-1" },
+      author: "pi",
+      output: "text",
+    });
+  });
+
+  test("parses session comment list with the no-author filter", async () => {
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "comment",
+      "list",
+      "session-1",
+      "--no-author",
+    ]);
+
+    expect(parsed).toEqual({
+      kind: "session",
+      action: "comment-list",
+      selector: { sessionId: "session-1" },
+      noAuthor: true,
+      output: "text",
+    });
+  });
+
+  test("parses session comment edit with only the fields it was given", async () => {
+    const parsed = await parseCli([
+      "bun",
+      "hunk",
+      "session",
+      "comment",
+      "edit",
+      "session-1",
+      "comment-1",
+      "--summary",
+      "Clearer",
+      "--rationale",
+      "",
+    ]);
+
+    expect(parsed).toEqual({
+      kind: "session",
+      action: "comment-edit",
+      selector: { sessionId: "session-1" },
+      commentId: "comment-1",
+      summary: "Clearer",
+      rationale: "",
+      markup: undefined,
+      author: undefined,
+      output: "text",
+    });
+  });
+
+  test("rejects a session comment edit that changes nothing or blanks the summary", async () => {
+    const edit = ["bun", "hunk", "session", "comment", "edit", "session-1"];
+
+    await expect(parseCli([...edit, "comment-1"])).rejects.toThrow(
+      "Specify at least one comment change: --summary <text>, --rationale <text>, --markup <stml>, or --author <name>.",
+    );
+    await expect(parseCli([...edit, "comment-1", "--summary", "  "])).rejects.toThrow(
+      "--summary cannot be blank.",
+    );
+    await expect(parseCli([...edit, "--summary", "Clearer"])).rejects.toThrow(
+      "Specify a session id and comment id, or pass --repo <path> with one comment id.",
+    );
+  });
+
   test("parses session comment rm", async () => {
     const parsed = await parseCli([
       "bun",
@@ -2238,7 +2321,7 @@ describe("parseCli argument validation", () => {
     );
     await expect(
       parseCli(["bun", "hunk", "session", "comment", "bogus", "session-1"]),
-    ).rejects.toThrow("Supported comment subcommands are add, apply, list, rm, and clear.");
+    ).rejects.toThrow("Supported comment subcommands are add, apply, list, edit, rm, and clear.");
   });
 
   test("rejects a comment-add target that is not exactly one of --old-line or --new-line", async () => {

@@ -41,9 +41,10 @@ import {
   type ReactNode,
 } from "react";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
-import { selectActiveRevealNoteId } from "../../core/review/selectors";
+import { selectActiveRevealNoteId, selectReviewFileByKey } from "../../core/review/selectors";
 import { activateFirstNoteOfSelection } from "../notes/noteActivation";
 import { reviewFileMatchesFilter } from "../../core/review/selectors";
+import { planReviewFileRender } from "../stream/fileProjection";
 import { REVIEW_FILTER_NO_MATCH_MESSAGE } from "../../core/review/emptyState";
 import { lowerAppCommandToReviewIntent } from "../../core/run/commandCatalog";
 import { formatKeyChord } from "../../core/run/keyChordLabels";
@@ -136,6 +137,7 @@ import { copySelectedHunk } from "../actions/copyHunk";
 import { ToastRegion } from "../actions/toasts";
 import { reviewLinkWithCapability, watchReviewCapability } from "../session/capability";
 import {
+  activeNoteHasVisibleFocus,
   focusReviewStream,
   ReturnFocusOnUnmount,
   REVIEW_MAIN_ID,
@@ -500,6 +502,15 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
     [session],
   );
 
+  // An edit can shift the viewport while keyboard focus returns to the saved note.
+  const focusedNoteId = useCallback(() => {
+    const { activeNoteId } = session.review.store.getSnapshot();
+    const stream = streamController.current?.element();
+    return stream && activeNoteId && activeNoteHasVisibleFocus(stream, activeNoteId)
+      ? activeNoteId
+      : undefined;
+  }, [session]);
+
   // The reader scrolled and the viewport settled here; adopt it without moving anything.
   const anchorToViewport = useCallback(
     (fileKey: string, hunkIndex: number) => {
@@ -701,8 +712,13 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   );
   const collapseGaps = useCallback(
     (fileKey: string) => {
-      for (const gap of session.review.store.getSnapshot().expandedGaps) {
-        if (gap.fileKey === fileKey && gap.expanded) {
+      const state = session.review.store.getSnapshot();
+      const file = selectReviewFileByKey(state, fileKey);
+      if (!file) return;
+      // Only gaps the file still shows: loaded source can prove that an expanded rest of file
+      // holds nothing, and a gap that is gone cannot be toggled.
+      for (const gap of planReviewFileRender(file, state).gaps) {
+        if (gap.state !== "collapsed") {
           session.review.apply({ type: "expansion/toggle", fileKey, gapId: gap.gapId });
         }
       }
@@ -869,7 +885,8 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
       (command): WebCommand => ({
         ...command,
         run: (invocation) => {
-          stream()?.settle();
+          // New comments target the viewport, not the note that still owns keyboard focus.
+          stream()?.settle(command.entry.id === "hunk.review.startNote" ? "viewport" : "selection");
           command.run(invocation);
         },
       }),
@@ -1322,6 +1339,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
                   onToggleGap={toggleGap}
                   onCollapseGaps={collapseGaps}
                   onSelectHunk={selectHunk}
+                  focusedNoteId={focusedNoteId}
                   onViewportAnchor={anchorToViewport}
                   controller={streamController}
                   columnWidth={columnWidth}

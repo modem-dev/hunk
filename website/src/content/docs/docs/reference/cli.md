@@ -860,17 +860,46 @@ Each item is either a reply with `replyTo`, or a root with `filePath` and one ta
 list live inline review notes
 
 ```bash
-hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--json]
+hunk session comment list (<session-id> | --repo <path>) [--file <path>] [--type <live|all|ai|agent|user>] [--author <name> | --no-author] [--json]
 ```
 
-| Option          | Description                                               |
-| --------------- | --------------------------------------------------------- |
-| `--repo <path>` | target the live session whose repo root matches this path |
-| `--file <path>` | filter comments to one diff file                          |
-| `--type <type>` | filter to live, all, ai, agent, or user comments          |
-| `--json`        | emit structured JSON                                      |
+| Option            | Description                                               |
+| ----------------- | --------------------------------------------------------- |
+| `--repo <path>`   | target the live session whose repo root matches this path |
+| `--file <path>`   | filter comments to one diff file                          |
+| `--type <type>`   | filter to live, all, ai, agent, or user comments          |
+| `--author <name>` | only listed comments with this author label               |
+| `--no-author`     | only listed comments with no author label                 |
+| `--json`          | emit structured JSON                                      |
 
 **Positionals:** `[sessionId]`.
+
+### `hunk session comment edit`
+
+change the text of one live inline review note in place
+
+```bash
+hunk session comment edit (<session-id> | --repo <path>) <comment-id> [--summary <text>] [--rationale <text>] [--author <name>] [--markup <stml>] [--json]
+```
+
+| Option               | Description                                               |
+| -------------------- | --------------------------------------------------------- |
+| `--summary <text>`   | replace the short review note                             |
+| `--rationale <text>` | replace the longer explanation ("" clears it)             |
+| `--markup <stml>`    | replace the experimental STML body ("" clears it)         |
+| `--author <name>`    | replace the author label ("" clears it)                   |
+| `--repo <path>`      | target the live session whose repo root matches this path |
+| `--json`             | emit structured JSON                                      |
+
+**Positionals:** `[targets...]` — &lt;session-id&gt; &lt;comment-id&gt;, or &lt;comment-id&gt; with --repo.
+
+**Constraints:** at least one of `--summary <text>`, `--rationale <text>`, `--markup <stml>`, `--author <name>`.
+
+**Examples:**
+
+```bash
+hunk session comment edit --repo . comment-1 --summary "Tighten this sentence"
+```
 
 ### `hunk session comment rm`
 
