@@ -22,7 +22,7 @@ function fileWithOpenedGaps(
   const source = state.sourceStatusByFileKey[file.key];
   if (source?.kind !== "loaded") return file;
   const gapIds = [...(selectExpandedGapIdsByFileKey(state)[file.key] ?? [])];
-  return reviewFileWithExpandedGaps(file, reviewExpandedGapContents(file, gapIds, source.text));
+  return reviewFileWithExpandedGaps(file, reviewExpandedGapContents(file, gapIds, source));
 }
 
 /** The lines one note covers, in diff order, each with its `+`, `-`, or space prefix. */

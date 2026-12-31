@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createTestPartialDiffFile } from "../../../../../test/helpers/diff-helpers";
 import { projectReviewDocument } from "./document";
 import { reviewNoteDiffExcerpt } from "./noteExcerpt";
 import { createInitialReviewState } from "./state";
@@ -76,6 +77,25 @@ describe("reviewNoteDiffExcerpt", () => {
       expandedGaps: [{ fileKey: file.key, gapId: "before:1", expanded: false }],
     };
     expect(excerptOf(closed, { newRange: [8, 8] })).toEqual([]);
+  });
+
+  test("quotes a line after the last hunk once the rest of the file is opened", () => {
+    const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
+    const after = before.replace("line 5\n", "changed\n");
+    const state = createInitialReviewState(
+      projectReviewDocument([createTestPartialDiffFile({ before, after })]),
+    );
+    const fileKey = state.document.files[0]!.key;
+    expect(excerptOf(state, { newRange: [19, 20] })).toEqual([]);
+
+    const opened = {
+      ...state,
+      expandedGaps: [{ fileKey, gapId: "trailing:0", expanded: true }],
+      sourceStatusByFileKey: {
+        [fileKey]: { kind: "loaded" as const, text: after, oldLineCount: 20 },
+      },
+    };
+    expect(excerptOf(opened, { newRange: [19, 20] })).toEqual([" line 19", " line 20"]);
   });
 
   test("quotes nothing for a note that names no lines", () => {
