@@ -521,12 +521,14 @@ export function PierreFileView({
     if (hostRef.current) markActiveNote(hostRef.current, activeNoteId);
   }, [activeNoteId]);
 
-  // Sideways code scrolling moves the characters under the agent marks.
+  // Two things move the characters under the marks without changing the file's size: scrolling
+  // code sideways, and Pierre settling the line-number column. After each drawing it sets the
+  // column's width as an inline style, and until then a gap's label can stretch that column.
   useEffect(() => {
     const root = hostRef.current?.querySelector("diffs-container")?.shadowRoot;
     if (!root) return;
     let frame = 0;
-    const onScroll = () => {
+    const remeasure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() =>
         setHighlightBoxes(
@@ -536,10 +538,15 @@ export function PierreFileView({
         ),
       );
     };
-    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    root.addEventListener("scroll", remeasure, { capture: true, passive: true });
+    const settled = new MutationObserver((records) => {
+      if (records.some(({ target }) => (target as Element).matches("[data-code]"))) remeasure();
+    });
+    settled.observe(root, { subtree: true, attributeFilter: ["style"] });
     return () => {
       cancelAnimationFrame(frame);
-      root.removeEventListener("scroll", onScroll, { capture: true });
+      root.removeEventListener("scroll", remeasure, { capture: true });
+      settled.disconnect();
     };
   }, [plan, layout]);
 

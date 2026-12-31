@@ -59,7 +59,7 @@ describe("resolveDaemonAvailability with no daemon listening", () => {
       action: "list",
       output: "json",
     } satisfies SessionCommandInput);
-    expect(JSON.parse(output)).toEqual({ sessions: [] });
+    expect(JSON.parse(output)).toEqual({ sessions: [], daemon: { available: false } });
   });
 
   probeTest(
@@ -126,7 +126,7 @@ describe("resolveDaemonAvailability with a foreign process on the port", () => {
         action: "list",
         output: "json",
       } satisfies SessionCommandInput);
-      expect(JSON.parse(output)).toEqual({ sessions: [] });
+      expect(JSON.parse(output)).toEqual({ sessions: [], daemon: { available: false } });
       expect(healthRequests).toBe(2);
     } finally {
       server.stop(true);
