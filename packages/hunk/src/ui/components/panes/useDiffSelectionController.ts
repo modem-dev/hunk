@@ -20,6 +20,7 @@ import { isNestedRowMouseAction } from "../../diff/rowMouseActions";
 import { contextLineStableKeySides } from "../../diff/reviewRenderPlan";
 import type { LineCursor, LineCursorBoundsLookup, LineCursorList } from "../../lib/lineCursors";
 import { setMouseCapture } from "../../lib/mouseCapture";
+import { writeSystemClipboard } from "../../lib/systemClipboard";
 import {
   buildCopySelectedRowKeys,
   clampCopyColumn,
@@ -181,9 +182,14 @@ export function useDiffSelectionController({
         onCopyFeedback?.(copied ? "Copied selection to clipboard" : "Clipboard copy failed");
         return;
       }
-      onCopyFeedback?.(
-        "Clipboard copy unsupported in this terminal (enable OSC 52 to capture selections)",
-      );
+      // Terminals such as VTE ignore OSC 52, so fall back to a system clipboard tool.
+      void writeSystemClipboard(text).then((copied) => {
+        onCopyFeedback?.(
+          copied
+            ? "Copied selection to clipboard"
+            : "Clipboard copy unavailable: this terminal lacks OSC 52 and no wl-copy, xclip, or xsel was found",
+        );
+      });
     },
     [onCopyFeedback, onCopySelectionText, renderer],
   );
