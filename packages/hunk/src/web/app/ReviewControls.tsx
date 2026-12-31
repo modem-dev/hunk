@@ -11,11 +11,12 @@
  */
 import { forwardRef, useState } from "react";
 import { Icon } from "../icons/Icon";
-import { focusReviewStream } from "./focusReturn";
 
 export interface FilterFieldProps {
   filterText: string;
   onFilterChange: (text: string) => void;
+  /** Escape in the field: go back to the review. */
+  onLeave: (field: HTMLInputElement) => void;
   /** The shortcut that focuses the filter, shown in the field and its tooltip. */
   filterKeyHint?: string;
   /** The session has ended: the filter needs it, so it is disabled. */
@@ -45,7 +46,7 @@ export const FilterField = forwardRef<HTMLInputElement, FilterFieldProps>(
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
-              focusReviewStream();
+              props.onLeave(event.currentTarget);
             }
           }}
         />

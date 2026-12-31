@@ -769,6 +769,16 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
   }, [closePanel, openPanel]);
   /** Uncover the stream a jump is about to move. */
   const uncoverStream = useCallback(() => viewRef.current.panes.close("stream"), []);
+  /** Hand focus from a control outside the panes to the review, closing a pane that covers it. */
+  const goToReview = useCallback(
+    (from: HTMLElement) => {
+      // A covered review takes no focus yet; closing the pane hands it what the control let go.
+      from.blur();
+      uncoverStream();
+      focusReviewStream();
+    },
+    [uncoverStream],
+  );
   // The session's process exited: the page keeps the review readable but stops writing to it.
   const sessionEnded = connection.kind === "ended";
   // A composer renders only in the diff: show it again for a Markdown file shown rendered, and
@@ -1183,10 +1193,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
         onClick={(event) => {
           // The address's fragment is the review link, so the jump must not replace it.
           event.preventDefault();
-          // A covered review takes no focus yet; closing the pane hands it what the link let go.
-          event.currentTarget.blur();
-          panes.close("stream");
-          focusReviewStream();
+          goToReview(event.currentTarget);
         }}
       >
         Skip to review
@@ -1220,6 +1227,7 @@ export function ReviewApp({ session }: { session: ReviewSession }) {
             ref={filterRef}
             filterText={interactive.filterText}
             onFilterChange={interactive.changeFilter}
+            onLeave={goToReview}
             {...(keyHint("hunk.review.focusFilter")
               ? { filterKeyHint: keyHint("hunk.review.focusFilter") }
               : {})}

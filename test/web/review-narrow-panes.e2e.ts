@@ -180,6 +180,15 @@ test("Escape, the scrim, and review keys close a pane with focus where it belong
   await page.keyboard.press("/");
   await expect(sidebar(page)).toHaveCount(0);
   await expect(page.getByTestId("filter-input")).toBeFocused();
+
+  // Escape in the field goes to the review, so a pane covering it closes.
+  await toggle.click();
+  await page.locator(".filter-field").click();
+  await expect(page.getByTestId("filter-input")).toBeFocused();
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(stream).toBeFocused();
 });
 
 test("go to file closes an open pane", async ({ page }) => {
