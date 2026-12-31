@@ -285,6 +285,28 @@ test("counts an unchanged line once in split view, and scrolls a long line sidew
   await expectCurrentOnScreen(page, "wide.ts");
 });
 
+test("scrolls down a wrapped line taller than the window to its match", async ({ page }) => {
+  const patch = writeTestPatch([
+    "diff --git a/bundle.js b/bundle.js",
+    "--- a/bundle.js",
+    "+++ b/bundle.js",
+    "@@ -1,1 +1,1 @@",
+    "-const near = 1;",
+    `+const start = "${"x ".repeat(6_000)} needle ${"x ".repeat(6_000)} needle";`,
+  ]);
+  await openTestReview(page, patch, "unified");
+  await page.keyboard.press("w");
+  await expect(page.locator(".pierre-host[data-wrap]")).toBeVisible();
+
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("needle");
+  await expect(page.getByTestId("find-count")).toHaveText("1 of 2");
+  await expectCurrentOnScreen(page, "bundle.js");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("find-count")).toHaveText("2 of 2");
+  await expectCurrentOnScreen(page, "bundle.js");
+});
+
 test("is accessible, and fits a phone without sideways overflow", async ({ page }) => {
   await openTestReview(page);
   await page.keyboard.press("Control+f");

@@ -61,6 +61,7 @@ import {
   type ReviewViewedControls,
 } from "./FileSection";
 import type { ReviewViewedStatus } from "../viewed/viewedFiles";
+import { drawnCharactersRect } from "./highlightGeometry";
 import { planReviewFileRender, reviewDrawnRows, type ReviewFileRenderPlan } from "./fileProjection";
 import { estimateReviewFileGeometry, type ReviewFileGeometry } from "./hunkGeometry";
 import { updateMountedFiles, type FileProximity } from "./mountedFiles";
@@ -196,7 +197,20 @@ export interface ReviewRevealPoint {
   fileKey: string;
   side?: "old" | "new";
   line?: number;
+  /** A character of `line` to bring into view when the line wraps over many rows. */
+  character?: number;
   noteId?: string;
+}
+
+/**
+ * How far below its line's top a reveal aims so one character shows. Zero while the character is
+ * within half a viewport of the top, so a line keeps its start on screen whenever it can.
+ */
+function wrappedCharacterOffset(root: HTMLElement, line: Element, character: number) {
+  const first = drawnCharactersRect(line, 0, 1);
+  const target = drawnCharactersRect(line, character, character + 1);
+  if (!first || !target) return 0;
+  return Math.max(0, target.top - first.top - root.clientHeight / 2);
 }
 
 /** Where one reveal point is drawn, in stream coordinates, when its file has drawn it. */
@@ -219,7 +233,12 @@ function revealPointTop(root: HTMLElement, section: HTMLElement, point: ReviewRe
     if (element) break;
   }
   if (!element) return undefined;
-  return element.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+  const offset =
+    point.noteId || point.character === undefined
+      ? 0
+      : wrappedCharacterOffset(root, element, point.character);
+  const top = element.getBoundingClientRect().top - root.getBoundingClientRect().top;
+  return top + root.scrollTop + offset;
 }
 
 /** What a reveal put on screen, and where, so later scrolling can tell if the reader moved. */

@@ -130,7 +130,14 @@ export function useFindInDiff(options: UseFindInDiffOptions) {
       if (!onScreen) {
         if (element) suspendAnchoring(element);
         setRevealPoint(
-          lineNumber === null ? undefined : { fileKey: match.fileKey, side, line: lineNumber },
+          lineNumber === null
+            ? undefined
+            : {
+                fileKey: match.fileKey,
+                side,
+                line: lineNumber,
+                character: match.target.line.matchRange[0],
+              },
         );
       }
       session.review.apply({
