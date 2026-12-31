@@ -167,7 +167,9 @@ the planner resolves it to an integer target before applying bounds and lets a
 session-local divider drag override that automatic size.
 
 `packages/hunk/src/ui/components/panes/ExtensionPane.tsx` mounts panes with guarded actions,
-immutable review metadata, and failure containment. The fixed three-row `hunk:review-info` top
+immutable review metadata, and failure containment. A presented pane can outlast its availability
+answer (during a re-probe, pending current-line paint, or its exit slide), so the host keeps it on
+the last review facts its registration accepted. The fixed three-row `hunk:review-info` top
 pane uses one border row above two metadata rows and is available for delegated change requests or
 commits selected from interactive history, so ordinary reviews spend no geometry on it. `DiffPane` exposes optional current-line paint — the row
 painter plus the public `{ side, line }` address — without publishing Pierre

@@ -17,6 +17,7 @@ import {
   buildSidebarRenderWindow,
   planSidebarRowReveal,
 } from "../../../../ui/lib/sidebarRenderWindow";
+import { useDistinctState } from "../../../../ui/hooks/useDistinctState";
 import {
   FileDirectoryRow,
   FileGroupHeader,
@@ -158,9 +159,9 @@ export function FlexFileSidebar({
   // viewport confirms the row is visible, so a reveal that ran before the first layout or
   // against a content height the next layout will grow retries once geometry settles.
   const pendingRevealFileIdRef = useRef<string | null>(null);
-  const [collapsedDirectoryPaths, setCollapsedDirectoryPaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [collapsedDirectoryPaths, setCollapsedDirectoryPaths] = useDistinctState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [scrollViewport, setScrollViewport] = useState({ top: 0, height: 0 });
   const terminal = useTerminalDimensions();
   // Mirrors the host layout: one column of row highlight plus row padding.

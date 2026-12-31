@@ -1,0 +1,2 @@
+# Intentionally empty. `hunk.cjs` passes this file to the bundled Bun runtime so Bun does not load
+# `bunfig.toml` from the directory Hunk is started in.

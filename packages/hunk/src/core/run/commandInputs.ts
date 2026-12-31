@@ -342,6 +342,16 @@ export interface SessionCommentListCommandInput {
   selector: SessionSelectorInput;
   filePath?: string;
   type?: SessionCommentListType;
+  author?: string;
+  noAuthor?: boolean;
+}
+
+export interface SessionCommentEditCommandInput extends Partial<SessionCommentBodyInput> {
+  kind: "session";
+  action: "comment-edit";
+  output: SessionCommandOutput;
+  selector: SessionSelectorInput;
+  commentId: string;
 }
 
 export interface SessionCommentRemoveCommandInput {
@@ -404,6 +414,7 @@ export type SessionCommandInput =
   | SessionCommentAddCommandInput
   | SessionCommentApplyCommandInput
   | SessionCommentListCommandInput
+  | SessionCommentEditCommandInput
   | SessionCommentRemoveCommandInput
   | SessionCommentClearCommandInput
   | SessionHighlightAddCommandInput

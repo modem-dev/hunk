@@ -2,7 +2,6 @@ import { pathToFileURL } from "node:url";
 import { findProjectRootCandidate } from "../core/process/projectRoot";
 import { EXTENSION_ID_RULE, HUNK_VENDOR_EXTENSION_ID, isValidExtensionId } from "./extensionIds";
 import { bindExtensionEventBus } from "./events";
-import { registerHostRuntimeModules } from "./hostRuntimeModules";
 import { createExtensionNotificationHub, type ExtensionNotificationHub } from "./notifications";
 import { describeError, readExtensionFactory, runExtensionFactory } from "./runExtension";
 import { resolveRepoTrust, type ExtensionTrustOptions, type ExtensionTrustState } from "./trust";
@@ -190,9 +189,6 @@ export async function loadExtensions(options: LoadExtensionsOptions): Promise<Ex
     collectCandidateClaims(previousCandidates, reservedIds),
   );
   const issues = [...(options.previousLoad?.issues ?? []), ...candidateIssues];
-  // Before any candidate is imported, so its `react` (and `hunkdiff/extension`)
-  // imports resolve to the host's own instances rather than the filesystem.
-  registerHostRuntimeModules(accepted.map((candidate) => candidate.path));
   const registry = options.previousLoad?.registry ?? createEmptyExtensionRegistry();
   if (!registryRetired(registry)) registry.eventBusPhase = "loading";
   const notifications =
@@ -213,6 +209,13 @@ export async function loadExtensions(options: LoadExtensionsOptions): Promise<Ex
   };
   options.onProvisionalLoad?.(result);
   if (registryRetired(registry)) return result;
+  // Before any candidate is imported, so its `react` (and `hunkdiff/extension`)
+  // imports resolve to the host's own instances rather than the filesystem. The rewriting it
+  // needs carries a parser and a package resolver, so a session without extensions skips both.
+  if (accepted.length > 0) {
+    const { registerHostRuntimeModules } = await import("./hostRuntimeModules");
+    registerHostRuntimeModules(accepted.map((candidate) => candidate.path));
+  }
   const importModule = options.importExtensionModuleImpl ?? importExtensionModule;
   const resolveTrust = options.resolveRepoTrustImpl ?? resolveRepoTrust;
   const trustOptions: ExtensionTrustOptions = { env: options.env };

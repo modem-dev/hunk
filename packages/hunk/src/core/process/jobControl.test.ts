@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { KeyEvent } from "@opentui/core";
-import { installJobControlInterruptSupport, installJobControlSuspendSupport } from "./jobControl";
+import {
+  claimJobControlInterrupt,
+  installJobControlInterruptSupport,
+  installJobControlSuspendSupport,
+} from "./jobControl";
 
 function createTestKey(overrides: Partial<KeyEvent> = {}) {
   let defaultPrevented = false;
@@ -106,6 +110,62 @@ describe("installJobControlInterruptSupport", () => {
     expect(ctrlC.defaultPrevented).toBe(false);
     expect(ctrlC.propagationStopped).toBe(false);
     expect(interruptCalls).toBe(0);
+  });
+
+  test("keeps the session when a mounted surface claims Ctrl-C", () => {
+    const renderer = createMockRenderer();
+    let interruptCalls = 0;
+    let holdsSelection = true;
+
+    installJobControlInterruptSupport(renderer, () => {
+      interruptCalls += 1;
+    });
+    const release = claimJobControlInterrupt(renderer, () => holdsSelection);
+
+    const claimed = createTestKey({ ctrl: true, name: "c" });
+    renderer.emitKeypress(claimed);
+    expect(claimed.defaultPrevented).toBe(true);
+    expect(claimed.propagationStopped).toBe(true);
+    expect(interruptCalls).toBe(0);
+
+    holdsSelection = false;
+    renderer.emitKeypress(createTestKey({ ctrl: true, name: "c" }));
+    expect(interruptCalls).toBe(1);
+
+    holdsSelection = true;
+    release();
+    renderer.emitKeypress(createTestKey({ ctrl: true, name: "c" }));
+    expect(interruptCalls).toBe(2);
+  });
+
+  test("still interrupts when a claim throws", () => {
+    const renderer = createMockRenderer();
+    let interruptCalls = 0;
+
+    installJobControlInterruptSupport(renderer, () => {
+      interruptCalls += 1;
+    });
+    const release = claimJobControlInterrupt(renderer, () => {
+      throw new Error("claim failed");
+    });
+
+    expect(() => renderer.emitKeypress(createTestKey({ ctrl: true, name: "c" }))).not.toThrow();
+    expect(interruptCalls).toBe(1);
+    release();
+  });
+
+  test("ignores claims made on another renderer", () => {
+    const renderer = createMockRenderer();
+    let interruptCalls = 0;
+
+    installJobControlInterruptSupport(renderer, () => {
+      interruptCalls += 1;
+    });
+    const release = claimJobControlInterrupt(createMockRenderer(), () => true);
+
+    renderer.emitKeypress(createTestKey({ ctrl: true, name: "c" }));
+    expect(interruptCalls).toBe(1);
+    release();
   });
 });
 

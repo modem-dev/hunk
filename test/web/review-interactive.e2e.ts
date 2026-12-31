@@ -226,6 +226,10 @@ test("selects, edits, replies to, and deletes a note with the keyboard alone", a
   await writeAndSave(page, "Keyboard root, edited.");
   await expect(noteCard(page, "Keyboard root, edited.")).toBeVisible();
 
+  // Force deferred viewport settlement to run with the next key, as it can after edit redraw.
+  await expect(noteCard(page, "Keyboard root, edited.")).toBeFocused();
+  await page.getByTestId("review-stream").dispatchEvent("scroll");
+
   // Reply acts on the same note.
   await page.keyboard.press("Shift+R");
   await writeAndSave(page, "Keyboard reply.");
@@ -278,6 +282,38 @@ test("writes a range note from the gutter and a line note inside an expanded gap
   await expect(noteCard(page, "Expanded context note.")).toBeVisible();
   await expect.poll(listTestNotes).toContain("Expanded context note.");
 });
+
+// Intent: the rest of a Git file is one row of its own below the diff, states no count before its
+// source is read, and its lines take notes the session accepts.
+for (const layout of ["split", "unified"] as const) {
+  test(`expands and annotates the rest of a file after its last hunk (${layout})`, async ({
+    page,
+  }) => {
+    await openTestReview(page);
+    await page.getByTestId(`layout-${layout}`).click();
+    const main = mainSection(page);
+    const rest = main.locator('.gap-separator[data-gap-id^="trailing:"]');
+    await expect(rest).toHaveText("rest of file");
+    const row = (await rest.boundingBox())!;
+    const diff = (await main.locator(".pierre-host").boundingBox())!;
+    expect(Math.abs(row.width - diff.width)).toBeLessThanOrEqual(2);
+    expect(Math.abs(row.y - (diff.y + diff.height))).toBeLessThanOrEqual(2);
+
+    await rest.click();
+    await expect(main.locator(".gap-collapse")).toHaveText(/^Hide \d+ unchanged lines$/);
+    await expect(rest).toHaveCount(0);
+    const lastLine = main.locator("[data-line]").last();
+    await lastLine.scrollIntoViewIfNeeded();
+    await lastLine.hover();
+    await main.locator("[data-utility-button]").click();
+    await writeAndSave(page, "About the last line.");
+    await expect(noteCard(page, "About the last line.")).toBeVisible();
+    await expect.poll(listTestNotes).toContain("About the last line.");
+
+    await main.locator(".gap-collapse").click();
+    await expect(rest).toHaveText(/^\d+ unchanged lines$/);
+  });
+}
 
 test("keeps unsent drafts across a tab reload", async ({ page }) => {
   await openTestReview(page);
@@ -496,4 +532,21 @@ test("has no serious accessibility violations with a composer open", async ({ pa
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
     .map((violation) => violation.id);
   expect(serious).toEqual([]);
+});
+
+test("a new comment follows the centered hunk while a note still has focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 660 });
+  await openTestReview(page);
+  await page.keyboard.press("c");
+  await writeAndSave(page, "First hunk note.");
+
+  const card = noteCard(page, "First hunk note.");
+  await expect(card).toBeFocused();
+  const target = mainSection(page).locator('[data-line="45"]').last();
+  await target.evaluate((line) => line.scrollIntoView({ block: "center" }));
+  await expect(card).toBeInViewport();
+  await expect(card).toBeFocused();
+
+  await page.keyboard.press("c");
+  await expect(page.locator(".note-composer .note-range")).toHaveText(/^line 4[2-8]$/);
 });

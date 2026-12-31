@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { loadAppBootstrap } from "../../core/changeset/loaders";
+import { createReviewStore } from "../../core/review/store";
 import type { CliInput } from "../../core/run/commandInputs";
 import { startInputWatch } from "../../core/watch/inputWatch";
 import { createTestDeferred } from "../../../../../test/helpers/diff-helpers";
@@ -102,6 +103,41 @@ describe("ReviewReloadCoordinator", () => {
     await second;
     expect(coordinator.producer.getPublication().generation).not.toBe(firstGeneration);
     expect(coordinator.getBootstrap()).toBe(adoptions[1]!.adoption.bootstrap);
+  });
+
+  test("a soft reload refuses to discard a draft and can retry after cancellation", async () => {
+    const adoptions: ReviewReloadAdoption[] = [];
+    const { coordinator, input, right } = await createTestCoordinator((adoption) => {
+      adoptions.push(adoption);
+    });
+    const { producer } = coordinator;
+    const publication = producer.getPublication();
+    const store = createReviewStore(publication.document);
+    producer.attachStore(store);
+    store.dispatch({
+      type: "draft/start",
+      draft: {
+        id: "draft-1",
+        fileKey: publication.document.files[0]!.key,
+        hunkIndex: 0,
+        side: "new",
+        line: 1,
+        body: "Check this answer",
+      },
+    });
+
+    writeFileSync(right, "export const answer = 43;\n");
+    await expect(coordinator.reload(input, { resetApp: false })).rejects.toThrow(
+      "Save or cancel the draft",
+    );
+    expect(adoptions).toHaveLength(0);
+    expect(producer.getPublication().generation).toBe(publication.generation);
+    expect(producer.getReviewState()?.draftNote?.body).toBe("Check this answer");
+
+    store.dispatch({ type: "draft/cancel" });
+    await coordinator.reload(input, { resetApp: false });
+    expect(adoptions).toHaveLength(1);
+    expect(producer.getPublication().generation).not.toBe(publication.generation);
   });
 
   test("a failed reload leaves the previous review mounted and published", async () => {
