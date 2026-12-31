@@ -26,6 +26,7 @@ import {
   reviewGapSourceForFile,
   reviewLeadingGap,
   reviewTrailingGap,
+  type ReviewLoadedSource,
 } from "../../core/review/expansion";
 import { reviewHunkRange } from "../../core/review/geometry";
 import { REVIEW_FILE_JUMP_HUNK_INDEX } from "../../core/review/navigation";
@@ -151,23 +152,26 @@ export type ReviewLinePlacement =
  * Return whether one line is drawn by a hunk, held by a collapsed gap, or not in the diff.
  *
  * A line inside a gap exists in the file but is drawn only once the gap is expanded; a line
- * neither a hunk nor a gap covers (past the end of the file, or beyond what a partial patch
- * knows) cannot be shown at all.
+ * neither a hunk nor a gap covers (past the end of the file) cannot be shown at all. While
+ * nothing has measured the rest of a partially patched file, a line after its last hunk is
+ * placed there: expanding that gap is what finds out whether the file has the line.
  */
 export function reviewLinePlacement(
   file: ReviewFile,
   side: ReviewSide,
   line: number,
+  loaded?: ReviewLoadedSource,
 ): ReviewLinePlacement {
   const within = (range: readonly [number, number]) => line >= range[0] && line <= range[1];
   if (file.hunks.some((hunk) => within(reviewHunkRange(hunk, side)))) return { kind: "drawn" };
-  const source = reviewGapSourceForFile(file);
+  const source = reviewGapSourceForFile(file, loaded);
   const gaps = [
     ...file.hunks.map((_hunk, index) => reviewLeadingGap(source, index)),
     reviewTrailingGap(source),
   ];
   for (const gap of gaps) {
-    if (gap && within(side === "new" ? gap.newRange : gap.oldRange)) {
+    const range = side === "new" ? gap?.newRange : gap?.oldRange;
+    if (gap && range && (gap.unmeasured ? line >= range[0] : within(range))) {
       return { kind: "gap", gapId: reviewGapId(gap.position, gap.hunkIndex) };
     }
   }

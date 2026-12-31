@@ -52,6 +52,7 @@ bun run bench:geometry-memory
 bun run bench:navigation-memory
 bun run bench:resize-memory
 bun run bench:competitors
+bun run bench:cjk-competitors
 ```
 
 ## Scripts
@@ -76,6 +77,7 @@ bun run bench:competitors
 - `navigation-memory.ts` — optional local retained-memory profiler for repeated hunk navigation through a mounted review stream.
 - `resize-memory.ts` — optional local retained-memory profiler for repeated terminal-width changes through a mounted review stream; this targets geometry-cache retention across resize variants.
 - `competitors.ts` — optional local informational comparisons against `git diff --no-ext-diff`, `delta`, `difftastic`, and `diff-so-fancy` when installed.
+- `cjk-competitors.ts` — optional local run of Git, `delta`, `difftastic`, Hunk, `lumen`, and `diffnav` over the corpus in `test/cjk-conformance/`, skipping tools that are not on PATH. Unlike `competitors.ts` it keeps raw output, tool versions, and commands, and reports correctness failures, rendering differences, and timings separately. It takes `--samples`, `--out`, and `--tool` itself and is not part of `run.ts`. See `test/cjk-conformance/README.md`.
 - `large-stream-fixture.ts` and `lib/fixtures.ts` — shared deterministic synthetic fixtures.
 
 ## Output format

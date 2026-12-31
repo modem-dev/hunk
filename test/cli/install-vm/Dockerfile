@@ -5,17 +5,17 @@ FROM ${CONTROLLER_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates=20260601~24.04.1 \
-      curl=8.5.0-2ubuntu10.13 \
+      ca-certificates=20261130ubuntu0.24.04.1 \
+      curl=8.5.0-2ubuntu10.18 \
       e2fsprogs=1.47.0-2.4~exp1ubuntu4.1 \
       iproute2=6.1.0-1ubuntu6.4 \
       iptables=1.8.10-3ubuntu2 \
-      jq=1.7.1-3ubuntu0.24.04.2 \
-      openssh-client=1:9.6p1-3ubuntu13.18 \
+      jq=1.7.1-3ubuntu0.24.04.4 \
+      openssh-client=1:9.6p1-3ubuntu13.20 \
       procps=2:4.0.4-4ubuntu3.3 \
       python3=3.12.3-0ubuntu2.1 \
       squashfs-tools=1:4.6.1-1build1 \
-      xz-utils=5.6.1+really5.4.5-1ubuntu0.3 \
+      xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
  && rm -rf /var/lib/apt/lists/*
 
 ARG NODE_VERSION

@@ -186,6 +186,11 @@ export function createReloadedSessionSnapshot(
 ): HunkSessionSnapshot {
   const files = bootstrap.changeset.files;
   const state = previewDocumentReplacement(retained, publication.document);
+  // Refuse before publication so the editor stays attached to the original draft.
+  if (retained.draftNote && !state.draftNote) {
+    throw new Error("Save or cancel the draft before reloading this review.");
+  }
+
   const fileIndex = indexReviewFiles(publication.document, files);
   const selection = selectNormalizedSelection(state);
   const selectedFile = selection.fileKey ? fileIndex.fileByKey.get(selection.fileKey) : undefined;

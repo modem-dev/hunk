@@ -110,14 +110,27 @@ Each `comment apply` item requires `summary` and either:
 
 If you want the UI to jump to the new note, add `--focus` to `comment add` or `comment apply`.
 
+To reword a comment an agent already left, use `comment edit`. It changes only the fields you pass and keeps the comment's id, creation time, position, and replies:
+
+```bash
+hunk session comment edit --repo . <comment-id> --summary "Tighten this sentence"
+hunk session comment edit --repo . <comment-id> --rationale ""   # clears the rationale
+```
+
+It cannot move a comment to another line. Add a new comment there, then remove the old one if it has no replies; a comment with replies cannot be removed.
+
 For comment cleanup and inspection, use:
 
 ```bash
 hunk session comment list --repo .
+hunk session comment list --repo . --author pi --json # only comments authored by "pi"
+hunk session comment list --repo . --no-author --json # only comments with no author tag
 hunk session comment rm --repo . <comment-id>
 hunk session comment clear --repo . --file README.md --yes
 hunk session comment clear --repo . --all --yes # also clears human `c` notes
 ```
+
+`--type` filters by writer category; `--author <name>` filters by the optional author tag within it. Human `c` notes are tagged `user`, so `--author user` matches them; `--no-author` returns only comments with no author tag.
 
 Agents can remove or bulk-clear human notes for cleanup, but cannot create or edit them through the session CLI.
 

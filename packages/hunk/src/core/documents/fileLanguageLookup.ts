@@ -1,4 +1,5 @@
-import { getFiletypeFromFileName, type SupportedLanguages } from "@pierre/diffs";
+import { getFiletypeFromFileName } from "#pierre/getFiletypeFromFileName";
+import type { SupportedLanguages } from "@pierre/diffs";
 import { fileLanguageRegistrationSnapshot, type FileLanguageRegistration } from "./fileLanguage";
 
 /**

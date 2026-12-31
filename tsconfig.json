@@ -14,6 +14,11 @@
     "types": ["bun", "react"],
     "baseUrl": ".",
     "paths": {
+      "#pierre/parsePatchFiles": ["node_modules/@pierre/diffs/dist/utils/parsePatchFiles"],
+      "#pierre/getFiletypeFromFileName": [
+        "node_modules/@pierre/diffs/dist/utils/getFiletypeFromFileName"
+      ],
+      "#pierre/setLanguageOverride": ["node_modules/@pierre/diffs/dist/utils/setLanguageOverride"],
       "shiki/wasm": ["packages/hunk/src/lib/shikiWasm.ts"],
       "@hunk/gh": ["packages/hunk-gh/src/index.ts"],
       "@hunk/git": ["packages/hunk-git/src/index.ts"],

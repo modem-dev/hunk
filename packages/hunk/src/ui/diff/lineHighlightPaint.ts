@@ -31,6 +31,7 @@ import {
   textClusters,
 } from "../lib/text";
 import { expandDiffTabs } from "./codeColumns";
+import { diffFileFullSource } from "./diffRowBlocks";
 import type { RenderSpan } from "./diffRows";
 
 /** One mark resolved to terminal columns of the rendered (expanded) line. */
@@ -191,13 +192,16 @@ function resolvePatchLines(file: DiffFile, addressedKeys: ReadonlySet<string>) {
 }
 
 /** Every collapsed gap of one file, in the addressing shared with expansion rows. */
-function fileGapAddresses(file: DiffFile): ReviewGapAddress[] {
+function fileGapAddresses(file: DiffFile, sourceText: string): ReviewGapAddress[] {
   const gaps: ReviewGapAddress[] = [];
   for (let hunkIndex = 0; hunkIndex < file.metadata.hunks.length; hunkIndex += 1) {
     const leading = reviewLeadingGap(file.metadata, hunkIndex);
     if (leading) gaps.push(leading);
   }
-  const trailing = reviewTrailingGap(file.metadata);
+  const trailing = reviewTrailingGap({
+    ...file.metadata,
+    fullSource: diffFileFullSource(file, { kind: "loaded", text: sourceText }),
+  });
   if (trailing) gaps.push(trailing);
   return gaps;
 }
@@ -221,7 +225,7 @@ function resolveGapLines(
 
   const expansionSide = reviewExpansionSide(file.metadata.type);
   const sourceLines = normalizedReviewSourceLines(sourceText);
-  const gaps = fileGapAddresses(file);
+  const gaps = fileGapAddresses(file, sourceText);
 
   for (const key of pending) {
     const [side, lineText] = key.split(":") as ["old" | "new", string];

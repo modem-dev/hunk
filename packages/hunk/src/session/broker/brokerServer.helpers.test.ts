@@ -446,7 +446,7 @@ describe("handleSessionApiRequest", () => {
     });
   });
 
-  test("dispatches reload, comment-add, comment-rm, and comment-clear commands", async () => {
+  test("dispatches reload, comment-add, comment-edit, comment-rm, and comment-clear commands", async () => {
     const { state, calls } = createFakeState();
     const requests: SessionDaemonRequest[] = [
       {
@@ -464,6 +464,12 @@ describe("handleSessionApiRequest", () => {
         reveal: false,
       } as SessionDaemonRequest,
       {
+        action: "comment-edit",
+        selector: { sessionId: "s-1" },
+        commentId: "c-1",
+        rationale: "",
+      } as SessionDaemonRequest,
+      {
         action: "comment-rm",
         selector: { sessionId: "s-1" },
         commentId: "c-1",
@@ -474,7 +480,7 @@ describe("handleSessionApiRequest", () => {
       const response = await handleSessionApiRequest(state, apiRequest(body));
       expect(response.status).toBe(200);
     }
-    expect(calls.filter((c) => c.method === "dispatchCommand")).toHaveLength(4);
+    expect(calls.filter((c) => c.method === "dispatchCommand")).toHaveLength(5);
   });
 
   test("forwards reply targets through single and batched comment dispatch", async () => {
@@ -540,6 +546,56 @@ describe("handleSessionApiRequest", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toHaveProperty("comments");
+  });
+
+  test("filters the comment-list to one author with --author", async () => {
+    const comments = [
+      { commentId: "c1", author: "pi" },
+      { commentId: "c2", author: "claude" },
+      { commentId: "c3" },
+    ];
+    const { state } = createFakeState({ listComments: () => comments });
+    const response = await handleSessionApiRequest(
+      state,
+      apiRequest({
+        action: "comment-list",
+        selector: { sessionId: "s-1" },
+        author: "pi",
+      } as SessionDaemonRequest),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ comments: [{ commentId: "c1", author: "pi" }] });
+  });
+
+  test("filters the comment-list to author-less comments with --no-author", async () => {
+    const comments = [{ commentId: "c1", author: "pi" }, { commentId: "c2" }, { commentId: "c3" }];
+    const { state } = createFakeState({ listComments: () => comments });
+    const response = await handleSessionApiRequest(
+      state,
+      apiRequest({
+        action: "comment-list",
+        selector: { sessionId: "s-1" },
+        noAuthor: true,
+      } as SessionDaemonRequest),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      comments: [{ commentId: "c2" }, { commentId: "c3" }],
+    });
+  });
+
+  test("returns every comment when no author filter is set", async () => {
+    const comments = [{ commentId: "c1", author: "pi" }, { commentId: "c2" }];
+    const { state } = createFakeState({ listComments: () => comments });
+    const response = await handleSessionApiRequest(
+      state,
+      apiRequest({
+        action: "comment-list",
+        selector: { sessionId: "s-1" },
+      } as SessionDaemonRequest),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ comments });
   });
 
   test("returns 400 when a dispatched command rejects", async () => {

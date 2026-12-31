@@ -537,6 +537,71 @@ describe("reload stale highlight cache", () => {
     }
   });
 
+  test("quitting still asks about a note whose file a reload took out of the review", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hunk-reload-quit-note-"));
+    execSync("git init && git config user.email test@test && git config user.name test", {
+      cwd: dir,
+      stdio: "ignore",
+    });
+    for (const name of ["alpha.txt", "beta.txt"]) writeFileSync(join(dir, name), "original\n");
+    execSync("git add . && git commit -m init", { cwd: dir, stdio: "ignore" });
+    for (const name of ["alpha.txt", "beta.txt"]) {
+      writeFileSync(join(dir, name), `original\n${name} change\n`);
+    }
+
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { mode: "unified", excludeUntracked: true } },
+      { cwd: dir, vcsCatalog: getBundledVcsCatalog() },
+    );
+    let quits = 0;
+    const setup = await testRender(<AppHost bootstrap={bootstrap} onQuit={() => (quits += 1)} />, {
+      width: 120,
+      height: 40,
+    });
+
+    try {
+      await flush(setup);
+      for (const keys of ["c", "about alpha"]) {
+        await act(async () => {
+          await setup.mockInput.typeText(keys);
+        });
+        await flush(setup);
+      }
+      await act(async () => {
+        setup.mockInput.pressKey("s", { ctrl: true });
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).toMatch(/Your note.*alpha\.txt/);
+
+      // Staging or reverting the file removes it from the review, but the session keeps the note.
+      writeFileSync(join(dir, "alpha.txt"), "original\n");
+      await act(async () => {
+        await setup.mockInput.typeText("r");
+      });
+      for (
+        let attempt = 0;
+        attempt < 30 && setup.captureCharFrame().includes("alpha.txt");
+        attempt++
+      ) {
+        await flush(setup);
+        await Bun.sleep(50);
+      }
+      expect(setup.captureCharFrame()).not.toContain("alpha.txt");
+
+      await act(async () => {
+        await setup.mockInput.typeText("q");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).toContain("Quit review?");
+      expect(quits).toBe(0);
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+      await removeTestDirectory(dir);
+    }
+  });
+
   test("r key picks up new file content for git working tree diffs", async () => {
     const dir = mkdtempSync(join(tmpdir(), "hunk-reload-git-"));
     const file = join(dir, "test.txt");
