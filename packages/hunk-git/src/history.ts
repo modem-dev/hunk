@@ -162,22 +162,23 @@ function readDecorations(options: GitHistoryOptions) {
     byCommit.set(revisionId, entries);
   };
 
-  const raw = runGit(
-    [
-      "for-each-ref",
-      `--count=${MAX_DECORATION_REFS + 1}`,
-      "--format=%(objectname)%00%(objecttype)%00%(refname)%00%(*objectname)%00",
-      "refs/heads",
-      "refs/remotes",
-      "refs/tags",
-    ],
-    options,
-  );
-  const records = raw.split("\n").filter(Boolean);
-  if (records.length > MAX_DECORATION_REFS) {
-    throw new HunkExtensionUserError(
-      `Git history has more than ${MAX_DECORATION_REFS.toLocaleString("en-US")} decorated refs.`,
-      { suggestions: ["Reduce repository refs before running `hunk log`."] },
+  const readRefs = (count: number, ...args: string[]) =>
+    runGit(
+      [
+        "for-each-ref",
+        `--count=${count}`,
+        "--format=%(objectname)%00%(objecttype)%00%(refname)%00%(*objectname)%00",
+        ...args,
+      ],
+      options,
+    )
+      .split("\n")
+      .filter(Boolean);
+  // Past the limit the oldest tags go without a label; branches come first.
+  const records = readRefs(MAX_DECORATION_REFS, "refs/heads", "refs/remotes");
+  if (records.length < MAX_DECORATION_REFS) {
+    records.push(
+      ...readRefs(MAX_DECORATION_REFS - records.length, "--sort=-creatordate", "refs/tags"),
     );
   }
   for (const record of records) {
