@@ -208,6 +208,71 @@ describe("changesetFromPatch", () => {
     );
   });
 
+  test("removes a/ and b/ from patches without diff --git lines", () => {
+    const changeset = changesetFromPatch(
+      [
+        "diff -r 1234567890ab -r abcdef123456 src/app.py",
+        "--- a/src/app.py\tThu Jan 01 00:00:00 2026 +0000",
+        "+++ b/src/app.py\tFri Jan 02 00:00:00 2026 +0000",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        '--- "a/two words.py"\t2026-01-01 00:00:00.000000000 +0000',
+        '+++ "b/two words.py"\t2026-01-02 00:00:00.000000000 +0000',
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "--- /dev/null",
+        "+++ b/added.py",
+        "@@ -0,0 +1 @@",
+        "+new",
+        "--- a/removed.py",
+        "+++ /dev/null",
+        "@@ -1 +0,0 @@",
+        "-old",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(
+      changeset.files.map((file) => [file.path, file.previousPath, file.metadata.type]),
+    ).toEqual([
+      ["src/app.py", undefined, "change"],
+      ["two words.py", undefined, "change"],
+      ["added.py", undefined, "new"],
+      ["removed.py", undefined, "deleted"],
+    ]);
+  });
+
+  test("keeps plain patch paths that differ in more than the a/ and b/ prefix", () => {
+    const changeset = changesetFromPatch(
+      [
+        "--- a/old.txt",
+        "+++ b/new.txt",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "--- notes.txt.orig",
+        "+++ notes.txt",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "Patch",
+      "stdin patch",
+      null,
+    );
+
+    expect(changeset.files.map((file) => [file.path, file.previousPath])).toEqual([
+      ["b/new.txt", "a/old.txt"],
+      ["notes.txt", "notes.txt.orig"],
+    ]);
+  });
+
   test("does not rename a file from the next commit message in a format-patch series", () => {
     const changeset = changesetFromPatch(
       [
