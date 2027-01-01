@@ -66,12 +66,14 @@ describe("extension current-line paint", () => {
     expect(oldPaint.props.row.cell).toEqual({
       kind: fixture.splitRow.left.kind,
       sign: fixture.splitRow.left.sign,
+      modified: true,
       oldLineNumber: fixture.splitRow.left.lineNumber,
       spans: fixture.splitRow.left.spans,
     });
     expect(newPaint.props.row.cell).toEqual({
       kind: fixture.splitRow.right.kind,
       sign: fixture.splitRow.right.sign,
+      modified: true,
       newLineNumber: fixture.splitRow.right.lineNumber,
       spans: fixture.splitRow.right.spans,
     });
