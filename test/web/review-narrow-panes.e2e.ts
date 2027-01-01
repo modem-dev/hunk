@@ -201,6 +201,34 @@ test("go to file closes an open pane", async ({ page }) => {
   await expect(page.locator(".review-stream")).toBeFocused();
 });
 
+test("find uncovers the review it searches, by key and from the palette", async ({ page }) => {
+  await openTestReview(page);
+  const field = page.getByTestId("find-input");
+
+  await page.getByTestId("toggle-sidebar").click();
+  await page.keyboard.press("Control+f");
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+
+  // A pane opened over the bar that is already up gives it back too.
+  await page.getByTestId("toggle-sidebar").click();
+  await expect(sidebar(page)).toBeFocused();
+  await page.keyboard.press("Control+f");
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await page.keyboard.type("threshold");
+  await expect(page.locator('.agent-highlight[data-tone="current"]')).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+
+  await page.getByTestId("toggle-sidebar").click();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("find in");
+  await page.keyboard.press("Enter");
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
 test("crossing the breakpoint restores the docked panes and strands no focus", async ({ page }) => {
   await openTestReview(page);
   const panel = page.getByTestId("side-panel");

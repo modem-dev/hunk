@@ -239,6 +239,7 @@ function unexpectedProviderImports() {
 // duplication came back. Entries are repo-relative with forward slashes.
 const EXTRACTED_DUPLICATE_TOMBSTONES: readonly string[] = [
   "packages/hunk/src/ui/lib/hunks.ts", // B1: replaced by core/review selection/move planning
+  "packages/hunk/src/extensions/default/ui/search/search.ts", // G6
 ];
 
 // Function-level deletions the file tombstones cannot see: each entry bans one named

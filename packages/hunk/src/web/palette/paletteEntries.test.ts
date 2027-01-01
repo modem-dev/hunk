@@ -57,6 +57,19 @@ describe("command palette parity", () => {
     expect(apple.find((entry) => entry.id === "hunk.web.goToFile")?.keys).toBe("⌘P");
   });
 
+  test("claims Ctrl/Cmd+F for find and lists it in help with the other dialog chords", () => {
+    const press = { key: "f", altKey: false, shiftKey: false };
+    expect(matchWebLocalChord({ ...press, ctrlKey: true, metaKey: false })).toBe(
+      "hunk.web.findInDiff",
+    );
+    expect(matchWebLocalChord({ ...press, ctrlKey: false, metaKey: false })).toBeUndefined();
+    expect(webLocalHelpRows(defaultWebKeymap(), false).slice(0, 3)).toEqual([
+      { keys: "Ctrl+K", description: "command palette" },
+      { keys: "Ctrl+P", description: "go to file" },
+      { keys: "Ctrl+F", description: "find in the diff" },
+    ]);
+  });
+
   // Intent: a page default the user's binding took over is not named in the palette or help,
   // so no hint promises a key that does something else.
   test("names a page chord only while the user has not bound it elsewhere", () => {

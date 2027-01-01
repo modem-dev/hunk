@@ -3,7 +3,8 @@
  *
  * The rule: a command that means the same thing in the terminal belongs in the shared catalog
  * (`./commandCatalog.ts`); only a command with no terminal meaning — the palette and go-to-file
- * dialogs, copying a link, the per-browser theme override, the files panel's mode, the viewed
+ * dialogs, the find bar (the terminal's content search belongs to a bundled extension, not the
+ * catalog), copying a link, the per-browser theme override, the files panel's mode, the viewed
  * marks — is declared here. These ids never enter that catalog or lower to a review action.
  *
  * The declaration lives in `core/run` rather than beside the page because the host reads it too:
@@ -18,7 +19,7 @@
  *   remap, an unbind, and the exclusivity rule apply to them, and a command declared without
  *   `keys` ships unbound and takes a chord from `[keybindings]` like any other.
  * - `modKey` — a Ctrl (Cmd on macOS) chord the page claims from the browser. The shared
- *   grammar leaves every modified chord to the browser on a page, so these two are matched by
+ *   grammar leaves every modified chord to the browser on a page, so these are matched by
  *   the page itself and are not remappable.
  *
  * This module stays import-free so the browser bundle can read it
@@ -52,6 +53,7 @@ export interface WebLocalCommand {
 export const WEB_LOCAL_COMMANDS = [
   { id: "hunk.web.commandPalette", title: "Command palette", category: "app", modKey: "k" },
   { id: "hunk.web.goToFile", title: "Go to file", category: "review", modKey: "p" },
+  { id: "hunk.web.findInDiff", title: "Find in the diff", category: "review", modKey: "f" },
   // Both links carry this tab's capability, so their titles say they include the access key,
   // matching the toolbar's "Copy link" tooltip.
   {

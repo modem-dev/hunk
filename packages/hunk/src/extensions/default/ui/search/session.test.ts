@@ -6,7 +6,7 @@ import {
   searchTestBlock as block,
   searchTestRepeated as repeated,
 } from "../../../../../../../test/helpers/search-fixtures";
-import type { SearchLayout } from "./search";
+import type { ReviewRowLayout } from "../../../../core/review/geometry";
 import {
   createSearchSession,
   formatOutcomeSpans,
@@ -34,7 +34,7 @@ function walkBlock(
   session: SearchSession,
   direction: "forward" | "backward",
   count: number,
-  layout: SearchLayout = "unified",
+  layout: ReviewRowLayout = "unified",
 ) {
   const landings: string[] = [];
   for (let step = 0; step < count; step += 1) {
@@ -173,13 +173,13 @@ describe("search session", () => {
       currentLine: { side: "old", line: 2 },
     };
 
-    const repeatFromCursor = (direction: "forward" | "backward", layout: SearchLayout) => {
+    const repeatFromCursor = (direction: "forward" | "backward", layout: ReviewRowLayout) => {
       const session = createSearchSession({ mode: "literal" });
       session.search("foo", blockFiles, nowhere, layout);
       return landing(session.repeat(direction, blockFiles, cursor, layout));
     };
-    const forward = (layout: SearchLayout) => repeatFromCursor("forward", layout);
-    const backward = (layout: SearchLayout) => repeatFromCursor("backward", layout);
+    const forward = (layout: ReviewRowLayout) => repeatFromCursor("forward", layout);
+    const backward = (layout: ReviewRowLayout) => repeatFromCursor("backward", layout);
 
     expect(forward("unified")).toBe("old:3@4");
     expect(forward("split")).toBe("new:2@4");

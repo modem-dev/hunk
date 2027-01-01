@@ -32,6 +32,8 @@ import {
 import type { ReviewSharedStateConsumer } from "./sharedStateFixtures";
 import { browserOverviewConsumer, coreOverviewConsumer } from "./consumers/overview";
 import type { ReviewOverviewConsumer } from "./overviewFixtures";
+import { browserFindConsumer, terminalSearchConsumer } from "./consumers/search";
+import type { ReviewSearchConsumer } from "./searchFixtures";
 import { reviewSessionHostNavigationConsumer } from "./consumers/reviewSessionHost";
 import { reviewWireConsumer } from "./consumers/reviewWire";
 import { terminalReviewNavigationConsumer } from "./consumers/terminalReview";
@@ -137,4 +139,10 @@ export const REVIEW_ACTOR_POLICY_CONSUMERS: readonly ReviewActorPolicyConsumer[]
 export const REVIEW_OVERVIEW_CONSUMERS: readonly ReviewOverviewConsumer[] = [
   coreOverviewConsumer,
   browserOverviewConsumer,
+];
+
+/** Consumers of content search: the terminal's bundled extension and the browser's find bar. */
+export const REVIEW_SEARCH_CONSUMERS: readonly ReviewSearchConsumer[] = [
+  terminalSearchConsumer,
+  browserFindConsumer,
 ];

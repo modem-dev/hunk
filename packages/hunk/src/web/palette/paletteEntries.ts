@@ -12,11 +12,7 @@ import { formatKeyChord } from "../../core/run/keyChordLabels";
 import { HELP_SECTIONS } from "../../core/run/helpSections";
 import { webCommandChords, type WebKeymap } from "../commands/keyboard";
 import { isWebImplementedCommand, type WebCommand } from "../commands/webCommandTable";
-import {
-  WEB_LOCAL_COMMANDS,
-  webModChordLabel,
-  type WebLocalCommandId,
-} from "../commands/webLocalCommands";
+import { WEB_LOCAL_COMMANDS, webModChordLabel } from "../commands/webLocalCommands";
 import { withWebLocalChords } from "../panel/panelCommands";
 import { rankFuzzy } from "./fuzzy";
 
@@ -149,23 +145,21 @@ export function buildWebHelpSections(
 /** The help rows for the page's own chords, plain ones as the resolved keymap binds them. */
 export function webLocalHelpRows(keymap: WebKeymap, apple?: boolean): WebHelpRow[] {
   const pageKeymap = withWebLocalChords(keymap);
-  const ids: readonly WebLocalCommandId[] = ["hunk.web.commandPalette", "hunk.web.goToFile"];
-  const dialogs = ids.flatMap((id) => {
-    const command = WEB_LOCAL_COMMANDS.find((candidate) => candidate.id === id)!;
-    return "modKey" in command
+  const modified = WEB_LOCAL_COMMANDS.flatMap((command): WebHelpRow[] =>
+    "modKey" in command
       ? [
           {
             keys: webModChordLabel(command.modKey, apple),
             description: command.title.toLowerCase(),
           },
         ]
-      : [];
-  });
+      : [],
+  );
   // Every other page command is listed with the plain chords the keymap gives it, so one the
   // user bound appears and one left unbound does not.
   const plain = WEB_LOCAL_COMMANDS.flatMap((command): WebHelpRow[] => {
     const keys = "modKey" in command ? undefined : catalogKeys(pageKeymap, command.id);
     return keys ? [{ keys, description: command.title.toLowerCase() }] : [];
   });
-  return [...dialogs, ...plain];
+  return [...modified, ...plain];
 }
