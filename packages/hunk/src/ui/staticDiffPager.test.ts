@@ -273,6 +273,40 @@ describe("static diff pager", () => {
     expect(output).toContain("\x1b[38;2;18;52;86m");
   });
 
+  test("paints modified theme colors on split replacements only", async () => {
+    const patchText = [
+      "diff --git a/a.txt b/a.txt",
+      "--- a/a.txt",
+      "+++ b/a.txt",
+      "@@ -1 +1,2 @@",
+      "-value one",
+      "+value two",
+      "+extra line",
+      "",
+    ].join("\n");
+    const customTheme = { id: "custom", base: "github-dark-default" };
+    const modified = "\x1b[48;2;37;50;62m";
+    /** Render the patch with one custom theme and return its colored rows. */
+    const renderRows = async (mode: "split" | "unified", theme: typeof customTheme) =>
+      (
+        await renderStaticDiffPager(
+          patchText,
+          { mode, theme: "custom" },
+          { customThemes: [theme], terminalColumns: 80, stderr: { write: () => true } },
+        )
+      ).split("\n");
+
+    const styled = { ...customTheme, modifiedBg: "#25323e" };
+    const splitRows = await renderRows("split", styled);
+    const replacedRow = splitRows.find((line) => stripAnsi(line).includes("value"));
+    const extraRow = splitRows.find((line) => stripAnsi(line).includes("extra line"));
+
+    expect(replacedRow?.split(modified).length).toBeGreaterThan(4);
+    expect(extraRow).toBeDefined();
+    expect(extraRow).not.toContain(modified);
+    expect(await renderRows("unified", styled)).toEqual(await renderRows("unified", customTheme));
+  });
+
   test("translates deprecated semantic comment colors in static pager output", async () => {
     const patchText =
       "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,2 @@\n+// visible comment\n const value = 1;\n";
