@@ -1,0 +1,10 @@
+{
+  "name": "hunk-ripple-extension",
+  "private": true,
+  "hunk": {
+    "extensions": [
+      "./index.tsx"
+    ],
+    "apiVersion": 22
+  }
+}
