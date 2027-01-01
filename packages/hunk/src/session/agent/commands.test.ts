@@ -69,6 +69,7 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
         "comment-add",
         "comment-apply",
         "comment-list",
+        "comment-edit",
         "comment-rm",
         "comment-clear",
         "highlight-add",
@@ -115,6 +116,10 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
       ],
     }),
     listComments: async () => [],
+    editComment: async () => ({
+      commentId: "comment-1",
+      updatedAt: "2026-05-10T00:00:00.000Z",
+    }),
     removeComment: async () => ({
       commentId: "comment-1",
       removed: true,
@@ -844,6 +849,50 @@ describe("session command compatibility checks", () => {
     expect(output).toBe("No active Hunk sessions.\n");
   });
 
+  // Intent: the JSON list value must distinguish a down daemon (available: false) from a healthy
+  // daemon with zero sessions (available: true). Text output stays unchanged in both states.
+  test("list reports daemon unavailable in JSON when no daemon is present", async () => {
+    setSessionCommandTestHooks({
+      createClient: () => {
+        throw new Error("list should not create a client without a daemon");
+      },
+      resolveDaemonAvailability: async () => false,
+    });
+
+    const output = await runSessionCommand({
+      kind: "session",
+      action: "list",
+      output: "json",
+    } satisfies SessionCommandInput);
+
+    expect(JSON.parse(output)).toEqual({
+      sessions: [],
+      daemon: { available: false },
+    });
+  });
+
+  test("list reports daemon available in JSON when a daemon is present", async () => {
+    setSessionCommandTestHooks({
+      createClient: () =>
+        createClient({
+          listSessions: async () => [createTestListedSession("session-1")],
+        }),
+      resolveDaemonAvailability: async () => true,
+    });
+
+    const output = await runSessionCommand({
+      kind: "session",
+      action: "list",
+      output: "json",
+    } satisfies SessionCommandInput);
+
+    const parsed = JSON.parse(output);
+    expect(parsed.daemon).toEqual({ available: true });
+    expect(parsed).toMatchObject({
+      sessions: [{ sessionId: "session-1" }],
+    });
+  });
+
   // Intent: remaining command branches dispatch to the daemon and keep text output stable.
   test("routes remaining session actions through the daemon and formats text output", async () => {
     const selector: SessionSelectorInput = { sessionId: "session-1" };
@@ -874,6 +923,11 @@ describe("session command compatibility checks", () => {
                 createdAt: "2026-05-10T00:00:00.000Z",
               },
             ];
+          },
+          editComment: async (input) => {
+            calls.push("comment-edit");
+            expect(input).toMatchObject({ selector, commentId: "comment-1", summary: "Clearer" });
+            return { commentId: "comment-1", updatedAt: "2026-05-10T00:00:00.000Z" };
           },
           removeComment: async (input) => {
             calls.push("comment-rm");
@@ -924,6 +978,17 @@ describe("session command compatibility checks", () => {
     expect(
       await runSessionCommand({
         kind: "session",
+        action: "comment-edit",
+        selector,
+        commentId: "comment-1",
+        summary: "Clearer",
+        output: "text",
+      } satisfies SessionCommandInput),
+    ).toBe("Edited live comment comment-1 in session session-1.\n");
+
+    expect(
+      await runSessionCommand({
+        kind: "session",
         action: "comment-rm",
         selector,
         commentId: "comment-1",
@@ -942,7 +1007,13 @@ describe("session command compatibility checks", () => {
       } satisfies SessionCommandInput),
     ).toBe("Cleared 2 live comments from README.md in session session-1. Remaining comments: 0.\n");
 
-    expect(calls).toEqual(["navigate", "comment-list", "comment-rm", "comment-clear"]);
+    expect(calls).toEqual([
+      "navigate",
+      "comment-list",
+      "comment-edit",
+      "comment-rm",
+      "comment-clear",
+    ]);
   });
 
   test("routes highlight actions through the daemon and formats text output", async () => {

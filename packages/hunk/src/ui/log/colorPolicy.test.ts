@@ -41,7 +41,11 @@ describe("interactive log color policy", () => {
   });
 
   test("does not expose selected theme colors when color is disabled", () => {
-    const selected = resolveTheme("github-dark-default", null);
+    const selected = {
+      ...resolveTheme("github-dark-default", null),
+      modifiedBg: "#25323e",
+      modifiedContentBg: "#385570",
+    };
     const neutral = monochromeLogTheme(selected, "dark");
     const palette = resolveInteractiveLogPalette(neutral);
     expect(neutral.id).toBe("terminal-monochrome");
@@ -50,6 +54,8 @@ describe("interactive log color policy", () => {
     expect(new Set(Object.values(palette).flat())).toEqual(new Set(["#ffffff"]));
     expect(new Set(Object.values(neutral.syntaxColors))).toEqual(new Set(["#ffffff"]));
     expect(neutral.syntaxScopeOverrides).toBeUndefined();
+    expect(neutral.modifiedBg).toBeUndefined();
+    expect(neutral.modifiedContentBg).toBeUndefined();
   });
 });
 

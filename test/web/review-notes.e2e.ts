@@ -11,6 +11,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./webTest";
 import {
+  chooseTestTheme,
   openTestThemeMenu,
   startTestWebReview,
   waitForTestCondition,
@@ -137,6 +138,41 @@ async function waitForTestDrawing(page: Page) {
 function noteCard(page: Page, summary: string) {
   return page.locator(".note-card", { hasText: summary });
 }
+
+test("highlights STML code blocks in the page theme and leaves unknown languages plain", async ({
+  page,
+}) => {
+  const markup = [
+    '<code title="suggestion" lang="ts">\n  const answer: number = 42;\u202e\n  return answer;\n</code>',
+    '<code lang="no-such-language">const plain = 1;</code>',
+    '<code lang="diff">-old\n+new</code>',
+  ].join("");
+  await openTestReview(page, {
+    args: ["--experimental"],
+    context: {
+      "src/app/main.ts": {
+        summary: "Suggests a change.",
+        annotations: [{ newRange: [13, 13], summary: "Suggestion.", markup }],
+      },
+    },
+  });
+
+  const [typescript, unknown, diff] = [0, 1, 2].map((index) =>
+    page.locator(".note-card .stml-code").nth(index),
+  );
+  const keyword = typescript!.locator("span", { hasText: /^const$/ });
+  await expect(keyword).toHaveCSS("color", "rgb(255, 123, 114)");
+  // The text is the block's own, dedented, with hidden characters still marked.
+  await expect(typescript!).toHaveText(/const answer: number = 42;.*\n\s*return answer;/s);
+  await expect(typescript!.locator(".hidden-char")).toHaveCount(1);
+  await expect(unknown!).toHaveText("const plain = 1;");
+  await expect(unknown!.locator("span")).toHaveCount(0);
+  await expect(diff!.locator("span")).toHaveText(["-old", "+new"]);
+
+  await chooseTestTheme(page, "github-light-default");
+  await expect(keyword).toHaveCSS("color", "rgb(207, 34, 46)");
+  await expect(typescript!.locator(".hidden-char")).toHaveCount(1);
+});
 
 test("renders sidecar notes, STML markup, and the session title", async ({ page }) => {
   await openTestReview(page, { args: ["--experimental"], context: MAIN_CONTEXT });
@@ -271,6 +307,56 @@ test("follows hunk session navigate and highlights", async ({ page }) => {
   const mark = page.locator('.agent-highlight[data-tone="warning"]');
   await expect(mark).toHaveCount(1);
   await expect(mark).toBeInViewport();
+});
+
+// Intent: a mark sits on its characters in a page opened after it was added. The renderer settles
+// the line-number column a moment after drawing, without changing the file's size, so a box
+// measured before that must be measured again.
+test("draws a highlight over its characters when the page opens with it", async ({ page }) => {
+  await openTestReview(page);
+  await review!.hunk([
+    "session",
+    "highlight",
+    "add",
+    review!.sessionId,
+    "--file",
+    "src/app/main.ts",
+    "--new-line",
+    "13",
+    "--start",
+    "13",
+    "--end",
+    "22",
+  ]);
+  const mark = page.locator(".agent-highlight");
+  await expect(mark).toHaveCount(1);
+
+  /** How far the mark's left edge is from the characters it marks. */
+  const distance = () =>
+    page
+      .locator("section.file-section")
+      .first()
+      .evaluate((section) => {
+        const root = section.querySelector("diffs-container")!.shadowRoot!;
+        const line = root.querySelector('[data-line="13"]:not([data-line-type*="deletion"])')!;
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text) {
+          const start = node.data.indexOf("threshold");
+          if (start < 0) continue;
+          range.setStart(node, start);
+          range.setEnd(node, start + "threshold".length);
+          break;
+        }
+        const box = section.querySelector(".agent-highlight")!.getBoundingClientRect();
+        return Math.round(Math.abs(box.left - range.getBoundingClientRect().left));
+      });
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+
+  // The page draws the file with its mark already known.
+  await page.reload();
+  await expect(mark).toHaveCount(1);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
 });
 
 // Intent: an agent's jump keeps its file on screen and selected however long the files around it

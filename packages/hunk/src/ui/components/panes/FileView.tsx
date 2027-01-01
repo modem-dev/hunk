@@ -117,6 +117,7 @@ function FileViewComponent({
   fileView,
   geometry,
   cursorHighlight,
+  revealedNoteId = null,
   selectedHunkIndex,
   shouldLoadHighlight = false,
   theme,
@@ -129,6 +130,7 @@ function FileViewComponent({
   geometry: DiffSectionGeometry;
   /** The current line within this file, when the review-stream cursor rests in it. */
   cursorHighlight?: CursorHighlight;
+  revealedNoteId?: string | null;
   selectedHunkIndex: number;
   shouldLoadHighlight?: boolean;
   theme: AppTheme;
@@ -198,6 +200,7 @@ function FileViewComponent({
               <AgentInlineNote
                 annotation={plannedRow.annotation}
                 active={plannedRow.note.active}
+                revealed={plannedRow.note.id === revealedNoteId}
                 actionKeyLabels={plannedRow.note.actionKeyLabels}
                 anchorSide={plannedRow.anchorSide}
                 file={file}

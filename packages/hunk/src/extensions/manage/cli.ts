@@ -1,5 +1,8 @@
 import { formatCliError, HunkUserError } from "../../core/run/errors";
-import { resolveInstalledExtensionsRoot } from "../../core/run/paths";
+import {
+  resolveInstalledExtensionsRoot,
+  resolveLegacyInstalledExtensionsRoot,
+} from "../../core/run/paths";
 import type { ExtensionManageCommandInput } from "../../core/run/commandInputs";
 import {
   installExtension,
@@ -59,16 +62,24 @@ function updateAndReport(context: ExtensionManageContext, name: string, io: Exte
   }
 }
 
-/** Resolve the managed install root or explain why there is none. */
-function requireInstalledRoot(env: NodeJS.ProcessEnv) {
-  const installedRoot = resolveInstalledExtensionsRoot(env);
+/**
+ * Resolve where managed installs live, or explain why nowhere can hold them.
+ *
+ * The legacy root becomes the install root when the environment names a config
+ * directory but no data directory, because discovery still loads from there.
+ */
+function requireInstalledRoots(env: NodeJS.ProcessEnv) {
+  const [installedRoot, legacyInstalledRoot] = [
+    resolveInstalledExtensionsRoot(env),
+    resolveLegacyInstalledExtensionsRoot(env),
+  ].filter((root) => root !== undefined);
   if (!installedRoot) {
     throw new HunkUserError(
-      "Could not resolve the extension install directory because HOME/XDG_CONFIG_HOME is unset.",
+      "Could not resolve the extension install directory because HOME/XDG_DATA_HOME is unset.",
     );
   }
 
-  return installedRoot;
+  return { installedRoot, legacyInstalledRoot };
 }
 
 /**
@@ -85,7 +96,7 @@ export async function runExtensionManageCommand(
 ): Promise<number> {
   const env = io.env ?? process.env;
   const context: ExtensionManageContext = {
-    installedRoot: requireInstalledRoot(env),
+    ...requireInstalledRoots(env),
     log: (line) => io.stderr(`${line}\n`),
     env,
     cwd: process.cwd(),
@@ -149,9 +160,12 @@ export async function runExtensionManageCommand(
           ? entry.record.source
           : describeSource(entry.record.cloneUrl, entry.record.ref);
       const missing = entry.present ? "" : " (missing on disk — reinstall or remove)";
+      const shadowed = entry.shadowed
+        ? ` (duplicate in ${entry.directory}; the install above takes precedence)`
+        : "";
       // The clone URL plus ref, not the raw spec: a spec like `acme/x@v1`
       // already embeds the ref, and printing both would repeat it.
-      io.stdout(`${name}  ${version}  ${source}${missing}\n`);
+      io.stdout(`${name}  ${version}  ${source}${missing}${shadowed}\n`);
     }
     return 0;
   }
@@ -162,7 +176,10 @@ export async function runExtensionManageCommand(
       return 0;
     }
 
-    const entries = listExtensions(context);
+    // A name recorded in both roots resolves to one install, so update it once.
+    const entries = listExtensions(context).filter(
+      (entry, index, all) => all.findIndex(({ name }) => name === entry.name) === index,
+    );
     if (entries.length === 0) {
       io.stdout("No managed extension installs to update.\n");
       return 0;
@@ -181,7 +198,12 @@ export async function runExtensionManageCommand(
     return exitCode;
   }
 
-  removeExtension(context, input.name);
+  const uncovered = removeExtension(context, input.name);
   io.stdout(`Removed ${input.name}.\n`);
+  if (uncovered !== undefined) {
+    io.stdout(
+      `Another install in ${uncovered} will load instead. Run the command again to remove it.\n`,
+    );
+  }
   return 0;
 }

@@ -29,13 +29,12 @@ export async function runMarkupRenderCommand(
   const useColor =
     input.color === "always" || (input.color === "auto" && io.stdoutIsTTY && !input.json);
 
-  const result = useColor
-    ? renderStmlToAnsi(
-        markup,
-        input.width,
-        resolveTheme(input.theme ?? DEFAULT_PREVIEW_THEME, null),
-      )
-    : renderStmlToText(markup, input.width);
+  const render = useColor ? renderStmlToAnsi : renderStmlToText;
+  const result = await render(
+    markup,
+    input.width,
+    resolveTheme(input.theme ?? DEFAULT_PREVIEW_THEME, null),
+  );
 
   if (input.json) {
     io.stdout(

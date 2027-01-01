@@ -334,10 +334,11 @@ export async function prepareStartupPlan(
    */
   const resolveInitialThemeMode = async (
     theme: string | undefined,
+    customThemes: Parameters<typeof themeFollowsTerminal>[1],
     input: DetectTerminalThemeOptions["input"] | null,
   ) => {
     if (deps.terminalThemeMode) return deps.terminalThemeMode;
-    if (!input || !themeFollowsTerminal(theme)) return undefined;
+    if (!input || !themeFollowsTerminal(theme, customThemes)) return undefined;
 
     const terminalColors = await detectTerminalColorsImpl({ input, output: stdout });
     setDetectedTerminalColors(terminalColors ?? undefined);
@@ -592,6 +593,7 @@ export async function prepareStartupPlan(
     try {
       bootstrap.initialization.theme.initialThemeMode = await resolveInitialThemeMode(
         bootstrap.launchOptions.theme,
+        bootstrap.initialization.theme.customThemes,
         interactive ? process.stdin : null,
       );
       deps.signal?.throwIfAborted();
@@ -624,6 +626,7 @@ export async function prepareStartupPlan(
     try {
       bootstrap.initialization.theme.initialThemeMode = await resolveInitialThemeMode(
         bootstrap.initialization.theme.initialTheme,
+        bootstrap.initialization.theme.customThemes,
         useInteractiveHistory ? process.stdin : null,
       );
     } catch (error) {
@@ -783,7 +786,7 @@ export async function prepareStartupPlan(
       ? (controllingTerminal?.stdin ?? (stdinIsTTY ? process.stdin : null))
       : null;
   const initialThemeMode = await whileStartupOwnsExtensions(() =>
-    resolveInitialThemeMode(cliInput.options.theme, themeInput),
+    resolveInitialThemeMode(cliInput.options.theme, configured.customThemes, themeInput),
   );
 
   // Extensions load before the changeset so later stages can hand their VCS adapters and

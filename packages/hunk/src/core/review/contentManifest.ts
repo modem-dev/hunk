@@ -47,6 +47,7 @@ export interface ReviewContentManifestHunk {
   leadingGap?: ReviewContentManifestGap;
 }
 
+/** One gap's address; ranges are empty and `lineCount` zero while its length needs the source. */
 export interface ReviewContentManifestGap {
   gapId: string;
   oldRange: ReviewLineRange;

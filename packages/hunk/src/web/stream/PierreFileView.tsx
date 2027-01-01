@@ -45,6 +45,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { createIconElement, Icon } from "../icons/Icon";
 import { HIDDEN_CHARACTER_SHADOW_CSS, revealHiddenCharactersIn } from "../format/RevealedText";
+import { reviewGapLabel } from "../../core/review/expansion";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
 import type { ReviewSide } from "../../core/review/types";
 import { pierreHighlightRenderOptions } from "../../core/documents/highlightRenderOptions";
@@ -62,6 +63,7 @@ import {
   type WebNoteActionHints,
   type WebNoteCardAction,
 } from "../notes/noteCards";
+import { highlightStmlCodeIn } from "../notes/stmlCodeHighlight";
 import { reviewComposerPlacement, type WebNoteGroup } from "../notes/noteProjection";
 import { stabilizeLineAnnotations, type StableAnnotations } from "./stableAnnotations";
 import { measureAgentHighlights, type ReviewHighlightBox } from "./highlightGeometry";
@@ -163,8 +165,7 @@ function modelSide(side: SelectedLineRange["side"]): ReviewSide {
 
 /** The words one gap separator shows for its state. */
 export function gapSeparatorText(gap: ReviewGapView) {
-  const count = gap.address.lineCount;
-  const lines = `${count} unchanged ${count === 1 ? "line" : "lines"}`;
+  const lines = reviewGapLabel(gap.address);
   switch (gap.state) {
     case "loading":
       return `Loading ${lines}…`;
@@ -179,8 +180,7 @@ export function gapSeparatorText(gap: ReviewGapView) {
 
 /** The words an expanded gap's collapse control shows, as the terminal's row says them. */
 export function expandedGapText(gap: ReviewGapView) {
-  const count = gap.address.lineCount;
-  return `Hide ${count} unchanged ${count === 1 ? "line" : "lines"}`;
+  return `Hide ${reviewGapLabel(gap.address)}`;
 }
 
 /**
@@ -383,6 +383,8 @@ export function PierreFileView({
           ignoreLeadingBom: true,
         });
       }
+      // Pierre also redraws on its own once a grammar arrives, with freshly built note cards.
+      highlightStmlCodeIn(container, syntaxTheme);
     },
     renderAnnotation: (annotation: DiffLineAnnotation<WebLineAnnotation>) => {
       const root = document.createElement("div");
@@ -519,12 +521,14 @@ export function PierreFileView({
     if (hostRef.current) markActiveNote(hostRef.current, activeNoteId);
   }, [activeNoteId]);
 
-  // Sideways code scrolling moves the characters under the agent marks.
+  // Two things move the characters under the marks without changing the file's size: scrolling
+  // code sideways, and Pierre settling the line-number column. After each drawing it sets the
+  // column's width as an inline style, and until then a gap's label can stretch that column.
   useEffect(() => {
     const root = hostRef.current?.querySelector("diffs-container")?.shadowRoot;
     if (!root) return;
     let frame = 0;
-    const onScroll = () => {
+    const remeasure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() =>
         setHighlightBoxes(
@@ -534,10 +538,15 @@ export function PierreFileView({
         ),
       );
     };
-    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    root.addEventListener("scroll", remeasure, { capture: true, passive: true });
+    const settled = new MutationObserver((records) => {
+      if (records.some(({ target }) => (target as Element).matches("[data-code]"))) remeasure();
+    });
+    settled.observe(root, { subtree: true, attributeFilter: ["style"] });
     return () => {
       cancelAnimationFrame(frame);
-      root.removeEventListener("scroll", onScroll, { capture: true });
+      root.removeEventListener("scroll", remeasure, { capture: true });
+      settled.disconnect();
     };
   }, [plan, layout]);
 
@@ -626,6 +635,7 @@ export function PierreFileView({
     [],
   );
 
+  const { trailingRow } = plan;
   const rail = selectedHunk === undefined ? undefined : geometry?.hunks[selectedHunk];
   return (
     <div className="pierre-frame">
@@ -655,6 +665,20 @@ export function PierreFileView({
           aria-hidden="true"
         />
       ))}
+      {trailingRow ? (
+        <button
+          type="button"
+          className="gap-separator gap-separator-trailing"
+          data-gap-id={trailingRow.gapId}
+          data-gap-state={trailingRow.state}
+          disabled={trailingRow.state === "loading"}
+          title={trailingRow.state === "collapsed" ? "Show unchanged lines" : ""}
+          onClick={() => onToggleGap(trailingRow.gapId)}
+        >
+          {trailingRow.state === "collapsed" ? <Icon name="chevron-down" size={14} /> : null}
+          {gapSeparatorText(trailingRow)}
+        </button>
+      ) : null}
       {plan.gaps
         .filter((gap) => gap.state === "expanded")
         .map((gap) => {

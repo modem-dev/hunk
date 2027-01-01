@@ -56,13 +56,13 @@ Run Hunk in a modern Windows terminal. npm installs require Node.js 22 or newer 
 
 Hunk uses the same directory layout on Windows as on macOS and Linux, rooted at your home directory (`HOME` if set, otherwise `%USERPROFILE%`) rather than `%APPDATA%`:
 
-| File                | Default location                             |
-| ------------------- | -------------------------------------------- |
-| User config         | `%USERPROFILE%\.config\hunk\config.toml`     |
-| Saved state (trust) | `%USERPROFILE%\.local\state\hunk\state.json` |
-| Global extensions   | `%USERPROFILE%\.config\hunk\extensions\`     |
+| File                | Default location                              |
+| ------------------- | --------------------------------------------- |
+| User config         | `%USERPROFILE%\.config\hunk\config.toml`      |
+| Saved state (trust) | `%USERPROFILE%\.local\state\hunk\state.json`  |
+| Global extensions   | `%USERPROFILE%\.local\share\hunk\extensions\` |
 
-Set `XDG_CONFIG_HOME` or `XDG_STATE_HOME` to move them. The plain-text pager falls back to `more`, and `hunk completion` supports bash and zsh only.
+Set `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, or `XDG_DATA_HOME` to move them. Extensions that an earlier version kept under `%USERPROFILE%\.config\hunk\extensions\` still load from there. The plain-text pager falls back to `more`, and `hunk completion` supports bash and zsh only.
 
 Git Bash, PowerShell, and other shells quote commands differently, so adapt multi-line shell examples to your environment.
 

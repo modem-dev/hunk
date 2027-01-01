@@ -339,6 +339,7 @@ describe("builtinCommandKeyDefaults", () => {
       "hunk.review.alignCurrentLineCenter",
       "hunk.review.alignCurrentLineTop",
       "hunk.review.clearSelection",
+      "hunk.review.copyReviewerNotes",
       "hunk.review.focusFilter",
       "hunk.review.nextAnnotatedFile",
       "hunk.review.nextNote",

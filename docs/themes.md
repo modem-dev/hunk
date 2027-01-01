@@ -34,6 +34,27 @@ so rapid switches settle on the final palette.
 Terminals that do not answer palette queries get a standard xterm-style palette
 for their light or dark background.
 
+### Override some terminal colors
+
+Set `base = "terminal"` in a [custom theme](#custom-themes) to replace a few
+colors and let the rest keep following the terminal. This helps when the
+terminal's red and green make weak diff backgrounds:
+
+```toml
+theme = "my-terminal"
+
+[themes.my-terminal]
+base = "terminal"
+addedBg = "#cfeccf"
+addedContentBg = "#a9dca9"
+removedBg = "#f8d0d0"
+removedContentBg = "#f0aaaa"
+```
+
+Colors you set are fixed: they stay the same when the terminal switches between
+light and dark, so choose values that suit the backgrounds you use. The text on
+them still follows the terminal.
+
 ## Automatic theme selection
 
 `theme = "auto"` and `--theme auto` query the terminal background at startup.
@@ -94,6 +115,26 @@ takes precedence over a `[themes.custom]` table.
 Custom themes appear in the selector after the built-in themes, in the order
 you declare them. A repo `.hunk/config.toml` overrides a user config table by
 table for the same id.
+
+## Replaced lines in split view
+
+By default a replaced line is red on the left and green on the right, like any other removal and
+addition. Set `modifiedBg` and `modifiedContentBg` to give both sides one color, so that edits stand
+apart from lines that were only added or removed:
+
+```toml
+[themes.my-theme]
+base = "github-dark-default"
+modifiedBg = "#25323e"
+modifiedContentBg = "#385570"
+```
+
+`modifiedBg` colors the whole line and its line number, and `modifiedContentBg` colors the changed
+text within it. Either works alone, and a theme that omits them keeps the added and removed colors.
+
+Lines count as replaced when split view shows an old and a new line side by side. Extra lines in the
+same change keep their added or removed color, as do both lines when either one was moved. Unified
+view and the browser review do not use these colors.
 
 ## Syntax scopes
 

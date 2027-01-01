@@ -3,7 +3,10 @@ import { TextareaRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { testRender } from "@opentui/react/test-utils";
 import { act, useState } from "react";
+import { THEMES } from "../../../core/theme/appTheme";
 import { storedNoteToUserNote } from "../../lib/reviewNoteMapping";
+import { createTestDiffFile } from "../../../../../../test/helpers/diff-helpers";
+import { capturedTestColorToHex } from "../../../../../../test/helpers/test-color-helpers";
 import { resolveTheme } from "../../themes";
 import {
   AgentInlineNote,
@@ -86,6 +89,111 @@ test("AgentInlineNote persistently identifies the active note and resolved actio
     });
   }
 });
+
+test("every built-in theme draws a marked note border differently from its neighbours", () => {
+  for (const { id } of THEMES) {
+    const candidate = resolveTheme(id, null);
+    expect(candidate.noteTitleText.toLowerCase(), id).not.toBe(candidate.noteBorder.toLowerCase());
+  }
+});
+
+test.each(["github-dark-default", "github-light-default"])(
+  "AgentInlineNote marks a revealed note in %s without advertising actions or changing height",
+  async (themeId) => {
+    const noteTheme = resolveTheme(themeId, null);
+
+    /** Capture one card's frame and border color at the narrowest supported card width. */
+    async function captureTestCard(revealed: boolean) {
+      const setup = await testRender(
+        <AgentInlineNote
+          annotation={{ newRange: [2, 2], summary: "Jump target" }}
+          actions={{ onDelete: () => {} }}
+          anchorSide="new"
+          layout="unified"
+          revealed={revealed}
+          theme={noteTheme}
+          width={24}
+        />,
+        { width: 25, height: 6 },
+      );
+      try {
+        await act(async () => {
+          await setup.renderOnce();
+        });
+        const corner = setup
+          .captureSpans()
+          .lines[0]?.spans.find((span) => span.text.includes("╭─"));
+        return {
+          borderColor: capturedTestColorToHex(corner?.fg)?.toLowerCase(),
+          rows: setup.captureCharFrame().split("\n"),
+        };
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    }
+
+    const plain = await captureTestCard(false);
+    const revealed = await captureTestCard(true);
+
+    expect(plain.borderColor).toBe(noteTheme.noteBorder.toLowerCase());
+    expect(plain.rows[0]).not.toContain("●");
+    expect(revealed.borderColor).toBe(noteTheme.noteTitleText.toLowerCase());
+    expect(revealed.borderColor).not.toBe(plain.borderColor);
+    expect(revealed.rows[0]).toContain("╭─ ● ");
+    // Everything under the title, including the bottom border's position, is unchanged.
+    expect(revealed.rows.slice(1)).toEqual(plain.rows.slice(1));
+  },
+);
+
+test.each([
+  ["threaded", { noteId: "note", depth: 0 }, () => {}, "src/review/a-long-path.ts", 1234],
+  ["unthreaded", undefined, undefined, "a.ts", 42],
+] as const)(
+  "AgentInlineNote keeps the line range of a marked %s note at the minimum card width",
+  async (_kind, thread, onClose, path, line) => {
+    const file = createTestDiffFile({ after: "b\n", before: "a\n", id: "note-file", path });
+
+    /** Capture one card's title row at the narrowest supported card width. */
+    async function captureTestTitle(marks: { active?: boolean; revealed?: boolean }) {
+      const setup = await testRender(
+        <AgentInlineNote
+          annotation={{ newRange: [line, line], summary: "Jump target" }}
+          anchorSide="new"
+          file={file}
+          layout="unified"
+          onClose={onClose}
+          theme={theme}
+          thread={thread}
+          width={28}
+          {...marks}
+        />,
+        { width: 29, height: 6 },
+      );
+      try {
+        await act(async () => {
+          await setup.renderOnce();
+        });
+        return setup.captureCharFrame().split("\n")[0] ?? "";
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    }
+
+    const plain = await captureTestTitle({});
+    expect(plain).toContain(` R${line} `);
+
+    for (const marks of [{ revealed: true }, { active: true }]) {
+      const marked = await captureTestTitle(marks);
+      expect(marked).toContain("╭─ ● ");
+      expect(marked).toContain(` R${line} `);
+      expect(marked.trimEnd()).toHaveLength(plain.trimEnd().length);
+    }
+  },
+);
 
 test("AgentInlineNote keeps hover actions pointer-only and activates when clicked", async () => {
   function HoverHarness() {
@@ -203,6 +311,133 @@ test("AgentInlineNote continues an aggregate rail through the card", async () =>
       setup.renderer.destroy();
     });
   }
+});
+
+/** Return every distinct background painted on the captured row that contains `text`. */
+function backgroundsOnRowContaining(setup: Awaited<ReturnType<typeof testRender>>, text: string) {
+  const row = setup.captureSpans().lines.find((line) =>
+    line.spans
+      .map((span) => span.text)
+      .join("")
+      .includes(text),
+  );
+  expect(row).toBeDefined();
+  return new Set(row?.spans.map((span) => capturedTestColorToHex(span.bg)));
+}
+
+describe("AgentInlineNote note surface colors", () => {
+  const noteTheme = { ...theme, noteBackground: "#102030", noteTitleBackground: "#405060" };
+
+  test("paints a saved card with noteBackground and its title with noteTitleBackground", async () => {
+    const setup = await testRender(
+      <AgentInlineNote
+        annotation={{ source: "user", newRange: [2, 2], summary: "Saved body" }}
+        anchorSide="new"
+        layout="unified"
+        theme={noteTheme}
+        width={60}
+      />,
+      { width: 61, height: 5 },
+    );
+
+    try {
+      await flush(setup);
+
+      expect(backgroundsOnRowContaining(setup, "Saved body")).toEqual(
+        new Set([noteTheme.panel, "#102030"]),
+      );
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(
+        new Set([noteTheme.panel, "#102030", "#405060"]),
+      );
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test.each([undefined, "Draft body"])(
+    "leaves the pane beside a split card its own color (draft: %s)",
+    async (draftBody) => {
+      const setup = await testRender(
+        <AgentInlineNote
+          annotation={
+            draftBody === undefined
+              ? { source: "user", newRange: [2, 2], summary: "Saved body" }
+              : draftAnnotation(draftBody)
+          }
+          anchorSide="new"
+          layout="split"
+          theme={noteTheme}
+          width={120}
+          draft={
+            draftBody === undefined
+              ? undefined
+              : {
+                  body: draftBody,
+                  focused: true,
+                  onInput: () => {},
+                  onCancel: () => {},
+                  onSave: () => {},
+                }
+          }
+        />,
+        { width: 121, height: 8 },
+      );
+
+      try {
+        await flush(setup);
+
+        const card = setup
+          .captureSpans()
+          .lines.filter((line) => /[╭│╰]/.test(line.spans.map((span) => span.text).join("")));
+        expect(card.length).toBeGreaterThanOrEqual(3);
+        for (const line of card) {
+          expect(capturedTestColorToHex(line.spans[0]!.bg)).toBe(noteTheme.panel);
+        }
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    },
+  );
+
+  test("paints a draft card with noteBackground, including the composer", async () => {
+    const body = "Draft body";
+    const setup = await testRender(
+      <AgentInlineNote
+        annotation={draftAnnotation(body)}
+        anchorSide="new"
+        layout="unified"
+        theme={noteTheme}
+        width={60}
+        draft={{
+          body,
+          focused: true,
+          onInput: () => {},
+          onCancel: () => {},
+          onSave: () => {},
+        }}
+      />,
+      { width: 61, height: 8 },
+    );
+
+    try {
+      await flush(setup);
+
+      expect(backgroundsOnRowContaining(setup, body)).toEqual(
+        new Set([noteTheme.panel, "#102030"]),
+      );
+      expect(backgroundsOnRowContaining(setup, "╭─")).toEqual(
+        new Set([noteTheme.panel, "#102030", "#405060"]),
+      );
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
 });
 
 describe("draftVisualLineCount", () => {

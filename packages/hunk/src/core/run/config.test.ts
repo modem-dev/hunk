@@ -767,24 +767,27 @@ describe("config resolution", () => {
     ).toThrow("Expected themes.ocean.accent to be a hex color like #112233.");
   });
 
-  test.each(["github-dark-default", "github-light-default", "dracula", "catppuccin-mocha"])(
-    "accepts custom theme base id: %s",
-    (base) => {
-      const home = createTempDir("hunk-config-home-");
-      mkdirSync(join(home, ".config", "hunk"), { recursive: true });
-      writeFileSync(
-        join(home, ".config", "hunk", "config.toml"),
-        ["[custom_theme]", `base = "${base}"`].join("\n"),
-      );
+  test.each([
+    "terminal",
+    "github-dark-default",
+    "github-light-default",
+    "dracula",
+    "catppuccin-mocha",
+  ])("accepts custom theme base id: %s", (base) => {
+    const home = createTempDir("hunk-config-home-");
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    writeFileSync(
+      join(home, ".config", "hunk", "config.toml"),
+      ["[custom_theme]", `base = "${base}"`].join("\n"),
+    );
 
-      const resolved = resolveConfiguredCliInput(createPatchPagerInput(), {
-        cwd: createTempDir("hunk-config-cwd-"),
-        env: { HOME: home },
-      });
+    const resolved = resolveConfiguredCliInput(createPatchPagerInput(), {
+      cwd: createTempDir("hunk-config-cwd-"),
+      env: { HOME: home },
+    });
 
-      expect(resolved.customThemes).toEqual([{ id: "custom", base }]);
-    },
-  );
+    expect(resolved.customThemes).toEqual([{ id: "custom", base }]);
+  });
 
   test("normalizes legacy custom theme base ids", () => {
     const home = createTempDir("hunk-config-home-");
@@ -815,7 +818,9 @@ describe("config resolution", () => {
         cwd: createTempDir("hunk-config-cwd-"),
         env: { HOME: home },
       }),
-    ).toThrow("Expected custom_theme.base to be a built-in theme id.");
+    ).toThrow(
+      "Expected custom_theme.base to be a built-in theme id. Known themes: terminal, andromeeda,",
+    );
   });
 
   test("rejects invalid custom theme color values", () => {

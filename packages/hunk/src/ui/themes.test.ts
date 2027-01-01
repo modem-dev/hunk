@@ -142,6 +142,55 @@ describe("themes", () => {
     expect(resolveTheme(TERMINAL_THEME_ID, "light")).toBe(theme);
   });
 
+  test("custom themes based on terminal override some colors and follow the terminal for the rest", () => {
+    const customThemes = [
+      {
+        id: "mine",
+        base: TERMINAL_THEME_ID,
+        addedBg: "#c8f0c8",
+        syntaxScopes: { comment: "#777777", "keyword.operator": "#123456" },
+      },
+    ];
+    const palette = ["#000000", "#ffa0a0", "#7fe07f", "#949800", "#0451a5", "#bc05bc"];
+    setDetectedTerminalColors({ foreground: "#100f0f", background: "#f2eada", palette });
+
+    const terminal = resolveTheme(TERMINAL_THEME_ID, null);
+    const light = resolveTheme("mine", null, customThemes);
+    expect(light).toEqual({
+      ...terminal,
+      id: "mine",
+      label: "mine",
+      addedBg: "#c8f0c8",
+      syntaxScopeOverrides: {
+        ...terminal.syntaxScopeOverrides,
+        comment: "#777777",
+        "keyword.operator": "#123456",
+      },
+    });
+    // Later rules win specificity ties, so both overrides must follow every terminal rule.
+    expect(Object.keys(light.syntaxScopeOverrides!).slice(-2)).toEqual([
+      "comment",
+      "keyword.operator",
+    ]);
+
+    setDetectedTerminalColors({ foreground: "#c0caf5", background: "#1a1b26", palette });
+    expect(resolveTheme("mine", null, customThemes)).toMatchObject({
+      appearance: "dark",
+      background: "#1a1b26",
+      text: "#c0caf5",
+      addedBg: "#c8f0c8",
+    });
+  });
+
+  test("custom themes based on terminal use the session mode when the terminal was never probed", () => {
+    const customThemes = [{ id: "mine", base: TERMINAL_THEME_ID }];
+    expect(resolveTheme("mine", "light", customThemes).appearance).toBe("light");
+    expect(availableThemes(customThemes, "light").at(-1)).toMatchObject({
+      id: "mine",
+      appearance: "light",
+    });
+  });
+
   test("falls back to a stand-in ANSI palette when the terminal was never probed", () => {
     expect(resolveTheme(TERMINAL_THEME_ID, "light")).toMatchObject({
       appearance: "light",
@@ -461,6 +510,20 @@ describe("themes", () => {
     expect(custom.syntaxColors).toBe(resolveTheme("catppuccin-mocha", null).syntaxColors);
   });
 
+  test("leaves modified-line colors unset unless a custom theme defines them", () => {
+    const plain = resolveTheme("custom", null, createTestCustomThemes({ base: "nord" }));
+    expect(plain.modifiedBg).toBeUndefined();
+    expect(plain.modifiedContentBg).toBeUndefined();
+
+    const styled = resolveTheme(
+      "custom",
+      null,
+      createTestCustomThemes({ modifiedBg: "#25323e", modifiedContentBg: "#385570" }),
+    );
+    expect(styled.modifiedBg).toBe("#25323e");
+    expect(styled.modifiedContentBg).toBe("#385570");
+  });
+
   test("lists custom themes after the bundled themes in declaration order", () => {
     const customThemes = [
       { id: "custom", base: "nord" },
@@ -508,6 +571,20 @@ describe("themes", () => {
     expect(resolveTheme("midnight", null).id).toBe("github-dark-dimmed");
   });
 
+  test("note cards follow a custom panel color until the theme names their own", () => {
+    const themeWith = (colors: Record<string, string>) =>
+      resolveTheme("mine", null, [{ id: "mine", base: "github-dark-default", ...colors }]);
+
+    expect(themeWith({ panel: "#101010" })).toMatchObject({
+      noteBackground: "#101010",
+      noteTitleBackground: "#101010",
+    });
+    expect(themeWith({ panel: "#101010", noteBackground: "#202020" })).toMatchObject({
+      noteBackground: "#202020",
+      noteTitleBackground: "#202020",
+    });
+  });
+
   test("withTransparentSurfaces keeps added/removed row tints", () => {
     const theme = resolveTheme("github-dark-default", null);
     const transparent = withTransparentSurfaces(theme);
@@ -518,6 +595,8 @@ describe("themes", () => {
       panelAlt: TRANSPARENT_BACKGROUND,
       contextBg: TRANSPARENT_BACKGROUND,
       contextContentBg: TRANSPARENT_BACKGROUND,
+      noteBackground: TRANSPARENT_BACKGROUND,
+      noteTitleBackground: TRANSPARENT_BACKGROUND,
       lineNumberBg: TRANSPARENT_BACKGROUND,
     });
     expect(transparent.addedBg).toBe(theme.addedBg);

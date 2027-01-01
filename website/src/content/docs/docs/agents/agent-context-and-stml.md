@@ -88,3 +88,13 @@ hunk markup render - --width <reported-noteMarkupWidth>
 ```
 
 Only send `--markup` when `experimentalFeatures` includes `stml`. `hunk markup guide` prints the tag reference and copy-paste patterns. Keep colors symbolic and markup compact so notes stay close to their code.
+
+To show code, put it in a `<code>` or `<pre>` block and name its language with `lang`. The block is colored in the reader's syntax theme:
+
+```xml
+<code title="suggestion" lang="ts">
+const value: number = compute();
+</code>
+```
+
+`lang` takes the names and aliases [Shiki bundles](https://shiki.style/languages), such as `ts`, `py`, or `go`. `lang="diff"` colors added and removed lines instead. Highlighting only changes color, so a note keeps the same size with or without it. A language Hunk does not know stays plain, and `hunk markup render` reports it. Hunk highlights the first 16 language blocks in a note.

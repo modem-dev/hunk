@@ -8,6 +8,7 @@ import {
   type DocumentHighlightInput,
   type DocumentHighlightResult,
 } from "../syntax/documentHighlightService";
+import { waitForHighlightRetry } from "../syntax/highlightRetry";
 import { FILE_VIEW_MAX_CODE_DOCUMENTS } from "./layout";
 import type { PlannedFileViewRow } from "./renderPlan";
 import type { ResolvedFileViewLayout } from "./useFileViews";
@@ -44,26 +45,6 @@ interface FileViewSyntaxHighlightDependencies {
   load?: (input: DocumentHighlightInput) => Promise<DocumentHighlightResult>;
   maxRetries?: number;
   retryDelayMs?: number;
-}
-
-/** Wait between bounded retries while allowing demand removal to cancel the timer. */
-function waitForRetry(delayMs: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const timer = setTimeout(finish, delayMs);
-    function finish() {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    }
-    function abort() {
-      clearTimeout(timer);
-      reject(signal.reason);
-    }
-    signal.addEventListener("abort", abort, { once: true });
-  });
 }
 
 /** Collect syntax documents referenced by mounted extension rows, excluding inserted note rows. */
@@ -205,7 +186,7 @@ export function useFileViewSyntaxHighlight(
           if (controller.signal.aborted) return;
           if (!result.retryable || attempt === maxRetries) break;
           try {
-            await waitForRetry(retryDelayMs, controller.signal);
+            await waitForHighlightRetry(retryDelayMs, controller.signal);
           } catch {
             return;
           }

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
 import { createTwoFilesPatch } from "diff";
 import type { DiffFile } from "../../core/changeset/model";
+import type { CustomThemeConfig } from "../../extension-api/types";
 import {
   buildSplitRows,
   buildUnifiedRows,
@@ -760,6 +761,71 @@ describe("Pierre diff rows", () => {
     expect(
       unifiedCellPalette(movedAddition.cell.kind, theme, movedAddition.cell.moveKind).contentBg,
     ).toBe(theme.movedAddedBg);
+  });
+
+  test("marks only unmoved side-by-side replacements as modified", () => {
+    const file = createDiffFile();
+    /** Read each split row's modified flags, old side first. */
+    const modifiedFlags = () =>
+      buildSplitRows(file, null, resolveTheme("github-dark-default", null)).flatMap((row) =>
+        row.type === "split-line"
+          ? [[row.left.kind, row.left.modified, row.right.kind, row.right.modified]]
+          : [],
+      );
+
+    expect(modifiedFlags()).toEqual([
+      ["deletion", true, "addition", true],
+      ["context", undefined, "context", undefined],
+      ["empty", undefined, "addition", undefined],
+    ]);
+
+    // The new line beside a moved-away line did not replace it, so neither side is an edit.
+    file.lineMoveKinds = { deletionLines: ["moved"], additionLines: [] };
+    expect(modifiedFlags()[0]).toEqual(["deletion", undefined, "addition", undefined]);
+  });
+
+  test("resolves changed-text backgrounds for modified split rows", async () => {
+    const file = createDiffFile();
+    /** Highlight the fixture and return the changed-text background of each side. */
+    const changedTextBgs = async (overrides: CustomThemeConfig) => {
+      const theme = resolveTheme("custom", null, createTestCustomThemes(overrides));
+      const highlighted = await loadHighlightedDiff(file, theme);
+      const row = buildSplitRows(file, highlighted, theme).find(
+        (candidate) => candidate.type === "split-line" && candidate.left.kind === "deletion",
+      );
+      if (row?.type !== "split-line") throw new Error("Expected a split-line change row");
+      return [row.left, row.right].map((cell) => cell.spans.find((span) => span.bg)?.bg);
+    };
+
+    expect(await changedTextBgs({ modifiedBg: "#25323e", modifiedContentBg: "#385570" })).toEqual([
+      "#385570",
+      "#385570",
+    ]);
+
+    // With only the line color set, each side keeps its own changed-text color.
+    const base = resolveTheme("github-dark-default", null);
+    expect(await changedTextBgs({ modifiedBg: "#25323e" })).toEqual([
+      base.removedContentBg,
+      base.addedContentBg,
+    ]);
+
+    // A pair too close to tell apart is strengthened, identically on both sides.
+    const [oldBg, newBg] = await changedTextBgs({
+      modifiedBg: "#25323e",
+      modifiedContentBg: "#26333f",
+    });
+    expect(oldBg).not.toBe("#26333f");
+    expect(newBg).toBe(oldBg);
+
+    // That holds without a shared line color, when only one side's line is too close.
+    const [oldOwnLineBg, newOwnLineBg] = await changedTextBgs({
+      removedBg: "#25323e",
+      addedBg: "#294436",
+      modifiedContentBg: "#26333f",
+      fileModified: "#58a6ff",
+    });
+    expect(oldOwnLineBg).not.toBe("#26333f");
+    expect(newOwnLineBg).toBe(oldOwnLineBg);
   });
 
   test("renders planned split rows to copyable visible text", () => {

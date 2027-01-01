@@ -16,6 +16,7 @@ import {
   LEGACY_CUSTOM_SYNTAX_COLOR_KEYS,
   resolveSyntaxScopeOverrides,
 } from "../theme/legacySyntaxScopes";
+import { TERMINAL_THEME_ID } from "../theme/terminalColors";
 import { resolveGlobalConfigPath } from "./paths";
 import { LEGACY_CUSTOM_SYNTAX_NOTICES, type StartupNotice } from "../process/startupNotice";
 import {
@@ -101,7 +102,7 @@ export interface PersistedViewPreferences {
 
 export const BUILT_IN_THEME_IDS = BUNDLED_SHIKI_THEME_IDS;
 // Widen the large literal tuple before formatting it, avoiding TypeScript's deep tuple inference.
-const BUILT_IN_THEME_IDS_FOR_MESSAGES: readonly string[] = BUILT_IN_THEME_IDS;
+const THEME_BASE_IDS_FOR_MESSAGES: readonly string[] = [TERMINAL_THEME_ID, ...BUILT_IN_THEME_IDS];
 const DEFAULT_THEME_ID = "github-dark-default";
 const DEFAULT_CUSTOM_THEME_BASE_ID = "github-dark-default";
 const DEFAULT_VIEW_PREFERENCES: PersistedViewPreferences = {
@@ -693,7 +694,7 @@ function normalizeCustomThemeBase(value: unknown, keyPath: string) {
   const resolved = resolveThemeBase(value);
   if ("issue" in resolved) {
     throw new Error(
-      `Expected ${keyPath}.base to be a built-in theme id. Known themes: ${BUILT_IN_THEME_IDS_FOR_MESSAGES.join(", ")}.`,
+      `Expected ${keyPath}.base to be a built-in theme id. Known themes: ${THEME_BASE_IDS_FOR_MESSAGES.join(", ")}.`,
     );
   }
 

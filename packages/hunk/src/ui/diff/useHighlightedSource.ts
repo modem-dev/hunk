@@ -6,6 +6,7 @@ import {
   documentHighlightCacheKey,
   type DocumentHighlightResult,
 } from "../syntax/documentHighlightService";
+import { waitForHighlightRetry } from "../syntax/highlightRetry";
 
 const SOURCE_HIGHLIGHT_MAX_RETRIES = 1;
 const SOURCE_HIGHLIGHT_RETRY_DELAY_MS = 25;
@@ -30,26 +31,6 @@ function buildSourceCacheKey(theme: AppTheme, file: DiffFile, text: string) {
     theme,
   });
   return `${serviceKey}:source-newlines:${sourceHasIncompatibleLoneCarriageReturn(text) ? "incompatible" : "compatible"}`;
-}
-
-/** Wait between bounded retries while allowing effect cleanup to cancel the timer. */
-function waitForRetry(delayMs: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const timer = setTimeout(finish, delayMs);
-    function finish() {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    }
-    function abort() {
-      clearTimeout(timer);
-      reject(signal.reason);
-    }
-    signal.addEventListener("abort", abort, { once: true });
-  });
 }
 
 /** Resolve shared full-source highlighting while preserving plain rows throughout async work. */
@@ -124,7 +105,7 @@ export function useHighlightedSource(
         if (!highlighted.retryable || attempt === maxRetries) return;
 
         try {
-          await waitForRetry(retryDelayMs, controller.signal);
+          await waitForHighlightRetry(retryDelayMs, controller.signal);
         } catch {
           return;
         }

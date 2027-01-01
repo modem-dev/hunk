@@ -7,7 +7,11 @@
  */
 import { cleanLastNewline, renderDiffWithHighlighter, type FileDiffMetadata } from "@pierre/diffs";
 import { formatHunkHeader } from "../../core/changeset/hunkHeader";
-import type { ReviewGapAddress } from "../../core/review/expansion";
+import {
+  reviewGapLabel,
+  type ReviewGapAddress,
+  type ReviewGapFullSource,
+} from "../../core/review/expansion";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile, DiffLineMoveKind } from "../../core/changeset/model";
 import { blendHex, hexColorDistance } from "../lib/color";
@@ -126,8 +130,46 @@ export function resolveWordDiffHighlightBg(contentBg: string, lineBg: string, si
     : strengthenWordDiffBg(lineBg, signColor);
 }
 
+/**
+ * Resolve the changed-text background for one side of a split-view replacement.
+ *
+ * Each modified color falls back to the side's own, so a theme may set either one alone. A shared
+ * changed-text color stays the same on both sides: when it sits too close to either line color, both
+ * sides use the one replacement strengthened toward the theme's modified accent.
+ */
+function modifiedWordDiffBg(kind: "addition" | "deletion", theme: AppTheme) {
+  const sharedBg = theme.modifiedContentBg;
+  if (sharedBg) {
+    const lineBgs = theme.modifiedBg ? [theme.modifiedBg] : [theme.removedBg, theme.addedBg];
+    return (
+      lineBgs
+        .map((lineBg) => resolveWordDiffHighlightBg(sharedBg, lineBg, theme.fileModified))
+        .find((resolved) => resolved !== sharedBg) ?? sharedBg
+    );
+  }
+
+  const isAddition = kind === "addition";
+  return resolveWordDiffHighlightBg(
+    isAddition ? theme.addedContentBg : theme.removedContentBg,
+    theme.modifiedBg ?? (isAddition ? theme.addedBg : theme.removedBg),
+    isAddition ? theme.addedSignColor : theme.removedSignColor,
+  );
+}
+
 /** Resolve the inline word-diff background, strengthening theme colors that are too subtle to see. */
-function wordDiffHighlightBg(kind: SplitLineCell["kind"], theme: AppTheme) {
+function wordDiffHighlightBg(
+  kind: SplitLineCell["kind"],
+  theme: AppTheme,
+  modified?: SplitLineCell["modified"],
+) {
+  if (
+    modified &&
+    (theme.modifiedBg || theme.modifiedContentBg) &&
+    (kind === "addition" || kind === "deletion")
+  ) {
+    return modifiedWordDiffBg(kind, theme);
+  }
+
   const cacheKey = [
     theme.addedContentBg,
     theme.addedBg,
@@ -304,6 +346,7 @@ function makeSplitCell(
   tabWidth: number,
   moveKind?: DiffLineMoveKind,
   compactRuns?: CompactHighlightRun[],
+  modified?: true,
 ) {
   if (kind === "empty") {
     return {
@@ -320,14 +363,14 @@ function makeSplitCell(
     spans = flattenHighlightedLine(
       highlightedLine,
       theme,
-      wordDiffHighlightBg(kind, theme),
+      wordDiffHighlightBg(kind, theme, modified),
       tabWidth,
     );
   } else if (compactRuns !== undefined) {
     spans = flattenCompactHighlightedLine(
       rawLine,
       compactRuns,
-      wordDiffHighlightBg(kind, theme),
+      wordDiffHighlightBg(kind, theme, modified),
       tabWidth,
     );
   } else {
@@ -344,6 +387,7 @@ function makeSplitCell(
     sign: kind === "addition" ? "+" : kind === "deletion" ? "-" : " ",
     lineNumber,
     moveKind,
+    ...(modified ? { modified } : {}),
     spans,
   } satisfies SplitLineCell;
 }
@@ -396,11 +440,6 @@ function makeUnifiedCell(
   } satisfies UnifiedLineCell;
 }
 
-/** Describe one collapsed unchanged region in the diff stream. */
-function collapsedRowText(lines: number) {
-  return `${lines} unchanged ${lines === 1 ? "line" : "lines"}`;
-}
-
 /** Build the collapsed row one resolved gap address renders as. */
 function collapsedGapRow(
   file: DiffFile,
@@ -412,10 +451,11 @@ function collapsedGapRow(
     key: `${file.id}:${keyPrefix}${address.position === "trailing" ? "trailing" : address.hunkIndex}`,
     fileId: file.id,
     hunkIndex: address.hunkIndex,
-    text: collapsedRowText(address.lineCount),
+    text: reviewGapLabel(address),
     position: address.position,
     oldRange: [...address.oldRange] as [number, number],
     newRange: [...address.newRange] as [number, number],
+    ...(address.unmeasured ? { unmeasured: true as const } : {}),
   };
 }
 
@@ -756,6 +796,7 @@ export function buildSplitRows(
   theme: AppTheme,
   tabWidth = DEFAULT_TAB_WIDTH,
   visibleHunkIndexes?: ReadonlySet<number>,
+  fullSource?: ReviewGapFullSource,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
 
@@ -765,6 +806,7 @@ export function buildSplitRows(
     side: "deletion" | "addition",
     lineNumber: number,
     lineIndex: number,
+    modified?: true,
   ) =>
     makeSplitCell(
       kind,
@@ -775,9 +817,10 @@ export function buildSplitRows(
       tabWidth,
       kind === "context" ? undefined : file.lineMoveKinds?.[`${side}Lines`][lineIndex],
       compactRunsForHighlightedLine(highlighted, side, lineIndex),
+      modified,
     );
 
-  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       rows.push(collapsedGapRow(file, block.gap, "collapsed:"));
       continue;
@@ -801,6 +844,15 @@ export function buildSplitRows(
     for (let offset = 0; offset < pairedLines; offset += 1) {
       const deletionLineIndex = block.deletionLineIndex + offset;
       const additionLineIndex = block.additionLineIndex + offset;
+      // A moved side came from or went elsewhere, so the line beside it did not replace it.
+      const modified =
+        !isContext &&
+        offset < block.deletions &&
+        offset < block.additions &&
+        !file.lineMoveKinds?.deletionLines[deletionLineIndex] &&
+        !file.lineMoveKinds?.additionLines[additionLineIndex]
+          ? true
+          : undefined;
 
       rows.push({
         type: "split-line",
@@ -814,6 +866,7 @@ export function buildSplitRows(
                 "deletion",
                 block.deletionLineNumber + offset,
                 deletionLineIndex,
+                modified,
               )
             : makeSplitCell("empty", undefined, undefined, undefined, theme, tabWidth),
         right:
@@ -823,6 +876,7 @@ export function buildSplitRows(
                 "addition",
                 block.additionLineNumber + offset,
                 additionLineIndex,
+                modified,
               )
             : makeSplitCell("empty", undefined, undefined, undefined, theme, tabWidth),
       });
@@ -839,6 +893,7 @@ export function buildUnifiedRows(
   theme: AppTheme,
   tabWidth = DEFAULT_TAB_WIDTH,
   visibleHunkIndexes?: ReadonlySet<number>,
+  fullSource?: ReviewGapFullSource,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
 
@@ -871,7 +926,7 @@ export function buildUnifiedRows(
     });
   };
 
-  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes)) {
+  for (const block of diffRowBlocks(file.metadata, visibleHunkIndexes, fullSource)) {
     if (block.kind === "gap") {
       rows.push(collapsedGapRow(file, block.gap, "unified:collapsed:"));
       continue;

@@ -74,6 +74,8 @@ import type {
   LiveComment,
   NavigateToHunkToolInput,
   NavigatedSelectionResult,
+  EditCommentToolInput,
+  EditedCommentResult,
   RemovedCommentResult,
   SessionLiveCommentSummary,
   SessionReviewNoteSummary,
@@ -200,6 +202,8 @@ export interface TerminalReview {
   filter: string;
   draftNote: DraftReviewNote | null;
   liveCommentCount: number;
+  /** Every note this session holds, including those on files a reload took out of the review. */
+  storedNoteCount: number;
   liveCommentSummaries: SessionLiveCommentSummary[];
   liveCommentsByFileId: Record<string, LiveComment[]>;
   reviewNoteCount: number;
@@ -258,6 +262,7 @@ export interface TerminalReview {
     options?: { includeUser?: boolean },
   ) => ClearedCommentsResult;
   navigateToLocation: (input: NavigateToHunkToolInput) => NavigatedSelectionResult;
+  editLiveComment: (input: EditCommentToolInput) => EditedCommentResult;
   removeLiveComment: (commentId: string) => RemovedCommentResult;
   /** Agent attention marks per file id, painted through the extension line-highlight pipeline. */
   agentLineHighlightsByFileId: ReadonlyMap<string, readonly ValidatedLineHighlight[]>;
@@ -1117,6 +1122,13 @@ export function useTerminalReview({
     [host, measureMarkup, revealLine],
   );
 
+  /** Replace text fields of one agent live comment in place, without moving the review. */
+  const editLiveComment = useCallback(
+    (input: EditCommentToolInput): EditedCommentResult =>
+      host.editLiveComment(input, { measureMarkup }),
+    [host, measureMarkup],
+  );
+
   /** Prefer the row above the card, falling back to its anchor before layout is ready. */
   const fallbackLineCursorAboveActiveNote = useCallback(
     (noteId: string): LineCursor | null => {
@@ -1290,6 +1302,7 @@ export function useTerminalReview({
     // from its list. A note on a file a reload retired stays in the store and returns to both
     // when a later reload brings the file back.
     liveCommentCount: liveCommentSummaries.length,
+    storedNoteCount: state.liveNotes.length + state.userNotes.length,
     liveCommentSummaries,
     liveCommentsByFileId,
     lineCursor,
@@ -1328,6 +1341,7 @@ export function useTerminalReview({
     moveNoteCursor,
     moveSelection,
     navigateToLocation,
+    editLiveComment,
     removeLiveComment,
     removeUserNote,
     revealLine,

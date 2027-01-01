@@ -50,6 +50,28 @@ describe("PTY notes", () => {
     }
   });
 
+  test("the File menu copies the reviewer's saved notes", async () => {
+    const fixture = harness.createGitRepoFixture([
+      { path: "note.txt", before: "old content\n", after: "new content\n" },
+    ]);
+    const session = await harness.launchHunk({ args: ["diff"], cwd: fixture.dir });
+    try {
+      await session.waitForText(/new content/);
+      await harness.pressAndWaitForText(session, "f10", /Copy all your notes/);
+      await session.click(/Copy all your notes/);
+      await session.waitForText(/You have no saved notes to copy/);
+
+      await harness.pressAndWaitForText(session, "c", /Draft note/);
+      await session.type("Explain this");
+      await harness.pressAndWaitForText(session, ["ctrl", "s"], /Your note/);
+      await harness.pressAndWaitForText(session, "f10", /Copy all your notes/);
+      await session.click(/Copy all your notes/);
+      await session.waitForText(/Copied your notes to clipboard/);
+    } finally {
+      session.close();
+    }
+  });
+
   test("a watch reload already in flight waits for a newly opened draft", async () => {
     const fixture = harness.createGitRepoFixture([
       { path: "note.txt", before: "old content\n", after: "new content\n" },
@@ -163,6 +185,73 @@ exec "$HUNK_TEST_REAL_GIT" "$@"
     }
   });
 
+  for (const mode of ["split", "unified"] as const) {
+    test(`{ and } mark the note they land on in ${mode} view`, async () => {
+      const fixture = harness.createAgentNavigationRepoFixture();
+      writeFileSync(
+        fixture.agentContext,
+        JSON.stringify({
+          version: 1,
+          files: [
+            {
+              path: "alpha.ts",
+              annotations: [
+                { newRange: [1, 1], summary: "First hunk note." },
+                { newRange: [59, 59], summary: "Second hunk upper note." },
+                { newRange: [60, 60], summary: "Second hunk lower note." },
+              ],
+            },
+          ],
+        }),
+      );
+      const session = await harness.launchHunk({
+        args: ["diff", "--mode", mode, "--agent-context", fixture.agentContext, "--agent-notes"],
+        cwd: fixture.dir,
+        cols: 100,
+        rows: 36,
+      });
+
+      /** Whether the only marked card is the one whose body holds this text. */
+      const onlyMarks = (body: string) => (text: string) =>
+        text.split("●").length === 2 && lineIndexOf(text, body) - lineIndexOf(text, "╭─ ●") === 2;
+
+      try {
+        const initial = await session.waitForText(/First hunk note\./, { timeout: 15_000 });
+        expect(initial).not.toContain("●");
+
+        const below = await harness.pressAndWaitForSnapshot(
+          session,
+          "}",
+          onlyMarks("Second hunk upper note."),
+          5_000,
+        );
+        // Its neighbour stays visible and unmarked, so the mark tells the two apart.
+        expect(below).toContain("Second hunk lower note.");
+        expect(below).toContain("● Agent note");
+
+        await harness.pressAndWaitForSnapshot(session, "{", onlyMarks("First hunk note."), 5_000);
+
+        // A reviewer's own note is marked the same way once a jump returns to it.
+        await harness.pressAndWaitForSnapshot(session, ".", (text) => !text.includes("●"), 5_000);
+        await harness.pressAndWaitForText(session, "c", /Draft note/);
+        await session.type("Reviewer note.");
+        await harness.pressAndWaitForText(session, ["ctrl", "s"], /● Your note/);
+        await harness.pressAndWaitForSnapshot(
+          session,
+          "{",
+          onlyMarks("Second hunk upper note."),
+          5_000,
+        );
+        await harness.pressAndWaitForSnapshot(session, "}", onlyMarks("Reviewer note."), 5_000);
+
+        // Leaving the note for a source line clears the mark.
+        await harness.pressAndWaitForSnapshot(session, "]", (text) => !text.includes("●"), 5_000);
+      } finally {
+        session.close();
+      }
+    });
+  }
+
   test("a note anchored to collapsed lines renders inside its owning hunk", async () => {
     const fixture = harness.createGapAnnotatedAgentFilePair();
     const session = await harness.launchHunk({
@@ -221,6 +310,17 @@ exec "$HUNK_TEST_REAL_GIT" "$@"
       });
 
       expect(withMarkup).not.toContain("Highlights the follow-up addition for review.");
+      expect(withMarkup).toContain("return suggested;");
+
+      // The note's code takes the syntax theme's keyword color once highlighting arrives.
+      let keywords = "";
+      for (let attempt = 0; attempt < 200 && !keywords.includes("return"); attempt += 1) {
+        await sleep(50);
+        keywords = await session.text({ immediate: true, only: { foreground: "#ff7b72" } });
+      }
+      expect(keywords).toContain("return");
+      expect(keywords).not.toContain("suggested");
+      expect(await session.text({ immediate: true })).toBe(withMarkup);
     } finally {
       session.close();
     }

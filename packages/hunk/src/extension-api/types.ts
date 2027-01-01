@@ -631,6 +631,7 @@ export type CustomSyntaxScopesConfig = Record<string, string>;
 
 /** Every color slot a `[themes.<id>]` table (or `registerTheme` call) may set. */
 export interface CustomThemeConfig {
+  /** Built-in theme to inherit from; `terminal` keeps unset colors following the terminal. */
   base?: string;
   label?: string;
   background?: string;
@@ -645,9 +646,16 @@ export interface CustomThemeConfig {
   removedBg?: string;
   movedAddedBg?: string;
   movedRemovedBg?: string;
+  /** Both sides of a replaced line in split view. Omit to keep `addedBg` and `removedBg`. */
+  modifiedBg?: string;
   contextBg?: string;
   addedContentBg?: string;
   removedContentBg?: string;
+  /**
+   * Changed text within a replaced line in split view. Omit to keep `addedContentBg` and
+   * `removedContentBg`.
+   */
+  modifiedContentBg?: string;
   contextContentBg?: string;
   addedSignColor?: string;
   removedSignColor?: string;
