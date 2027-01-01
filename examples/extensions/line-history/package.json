@@ -1,0 +1,10 @@
+{
+  "name": "hunk-line-history-extension",
+  "private": true,
+  "hunk": {
+    "extensions": [
+      "./index.tsx"
+    ],
+    "apiVersion": 17
+  }
+}
