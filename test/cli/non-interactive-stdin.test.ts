@@ -16,6 +16,7 @@ async function runCapturedHunk(args: string[], configHome: string) {
       HUNK_MCP_DISABLE: "1",
       HUNK_DISABLE_UPDATE_NOTICE: "1",
       XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: configHome,
     },
   });
   const [exitCode, stdout, stderr] = await Promise.all([

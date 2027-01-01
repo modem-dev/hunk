@@ -10,6 +10,9 @@ import {
   resolveGlobalConfigPath,
   resolveAppStatePath,
   resolveGlobalExtensionsDir,
+  resolveInstalledExtensionsRoot,
+  resolveLegacyGlobalExtensionsDir,
+  resolveLegacyInstalledExtensionsRoot,
 } from "./paths";
 
 function createTempRoot(prefix: string) {
@@ -17,24 +20,83 @@ function createTempRoot(prefix: string) {
 }
 
 describe("paths", () => {
-  test("resolves XDG config and state paths", () => {
+  test("resolves XDG config, state, and data paths", () => {
     const env = {
       XDG_CONFIG_HOME: join(tmpdir(), "xdg-config"),
       XDG_STATE_HOME: join(tmpdir(), "xdg-state"),
+      XDG_DATA_HOME: join(tmpdir(), "xdg-data"),
     } as NodeJS.ProcessEnv;
 
     expect(resolveGlobalConfigPath(env)).toBe(join(tmpdir(), "xdg-config", "hunk", "config.toml"));
     expect(resolveAppStatePath(env)).toBe(join(tmpdir(), "xdg-state", "hunk", "state.json"));
-    expect(resolveGlobalExtensionsDir(env)).toBe(
+    expect(resolveGlobalExtensionsDir(env)).toBe(join(tmpdir(), "xdg-data", "hunk", "extensions"));
+    expect(resolveInstalledExtensionsRoot(env)).toBe(
+      join(tmpdir(), "xdg-data", "hunk", "extensions", "installed"),
+    );
+    expect(resolveLegacyGlobalExtensionsDir(env)).toBe(
       join(tmpdir(), "xdg-config", "hunk", "extensions"),
+    );
+    expect(resolveLegacyInstalledExtensionsRoot(env)).toBe(
+      join(tmpdir(), "xdg-config", "hunk", "extensions", "installed"),
     );
   });
 
-  test("falls back to XDG state while keeping extensions in the config directory", () => {
+  test("falls back to the home state and data directories", () => {
     const env = { HOME: join(tmpdir(), "home") } as NodeJS.ProcessEnv;
 
     expect(resolveAppStatePath(env)).toBe(join(env.HOME!, ".local", "state", "hunk", "state.json"));
-    expect(resolveGlobalExtensionsDir(env)).toBe(join(env.HOME!, ".config", "hunk", "extensions"));
+    expect(resolveGlobalExtensionsDir(env)).toBe(
+      join(env.HOME!, ".local", "share", "hunk", "extensions"),
+    );
+    expect(resolveLegacyGlobalExtensionsDir(env)).toBe(
+      join(env.HOME!, ".config", "hunk", "extensions"),
+    );
+  });
+
+  test("falls back to the platform home when XDG_DATA_HOME is relative or empty", () => {
+    const home = join(tmpdir(), "windows-profile");
+    for (const dataHome of [join("relative", "data"), ""]) {
+      const env = { USERPROFILE: home, XDG_DATA_HOME: dataHome } as NodeJS.ProcessEnv;
+
+      expect(resolveGlobalExtensionsDir(env)).toBe(
+        join(home, ".local", "share", "hunk", "extensions"),
+      );
+    }
+  });
+
+  test("keeps the config location when no data directory can be resolved", () => {
+    const env = { XDG_CONFIG_HOME: join(tmpdir(), "xdg-config") } as NodeJS.ProcessEnv;
+
+    expect(resolveGlobalExtensionsDir(env)).toBeUndefined();
+    expect(resolveLegacyGlobalExtensionsDir(env)).toBe(
+      join(tmpdir(), "xdg-config", "hunk", "extensions"),
+    );
+    expect(resolveLegacyGlobalExtensionsDir({})).toBeUndefined();
+  });
+
+  test("reports no legacy extensions location when it is the current one", () => {
+    const root = createTempRoot("hunk-extension-roots-");
+
+    try {
+      const env = {
+        XDG_CONFIG_HOME: join(root, "config"),
+        XDG_DATA_HOME: join(root, "data"),
+      } as NodeJS.ProcessEnv;
+      expect(
+        resolveLegacyGlobalExtensionsDir({ ...env, XDG_DATA_HOME: env.XDG_CONFIG_HOME }),
+      ).toBeUndefined();
+
+      const legacyDir = join(root, "config", "hunk", "extensions");
+      mkdirSync(legacyDir, { recursive: true });
+      mkdirSync(join(root, "data", "hunk"), { recursive: true });
+      // Junctions need no elevated privileges on Windows; other platforms ignore the type.
+      symlinkSync(legacyDir, join(root, "data", "hunk", "extensions"), "junction");
+
+      expect(resolveLegacyGlobalExtensionsDir(env)).toBeUndefined();
+      expect(resolveLegacyInstalledExtensionsRoot(env)).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("ignores a relative XDG_STATE_HOME", () => {
