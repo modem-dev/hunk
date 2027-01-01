@@ -545,7 +545,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: Buffer.from("payload"),
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -575,7 +580,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -598,7 +608,12 @@ describe("CLI entrypoint contracts", () => {
         join(configHome, "hunk", "config.toml"),
         '[extensions]\ndisabled = ["hunk.gh"]\n',
       );
-      const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: configHome };
+      const env = {
+        ...process.env,
+        HOME: root,
+        XDG_CONFIG_HOME: configHome,
+        XDG_DATA_HOME: configHome,
+      };
       const disabled = Bun.spawnSync(["bun", "run", sourceEntrypoint, "gh", "--help"], {
         cwd: root,
         stdin: "ignore",
@@ -652,7 +667,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -688,7 +708,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -724,7 +749,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: "pipe",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
       const exitCode = await Promise.race([
@@ -762,7 +792,12 @@ describe("CLI entrypoint contracts", () => {
           stdin: Buffer.from("context"),
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -805,7 +840,12 @@ export default function (hunk) {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -837,7 +877,12 @@ export default function (hunk) {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -876,7 +921,12 @@ export default function (hunk) {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 
@@ -919,7 +969,12 @@ export default function (hunk) {
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, "config") },
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_DATA_HOME: join(root, "data"),
+          },
         },
       );
 

@@ -430,9 +430,37 @@ function autoTheme(themeMode?: TerminalThemeMode | null) {
   return builtInThemeById(autoId) ?? THEMES[0]!;
 }
 
-/** Build one named custom theme by inheriting from a Shiki-backed base palette. */
-function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
-  const baseTheme = builtInThemeById(customTheme.base) ?? autoTheme();
+/**
+ * Layer a custom theme's scopes after its base theme's own scopes.
+ *
+ * TextMate breaks specificity ties by declaration order, so a base rule the custom theme repeats
+ * moves to the custom theme's position instead of keeping its earlier slot.
+ */
+function layerSyntaxScopes(
+  baseScopes: Record<string, string> | undefined,
+  customScopes: Record<string, string> | undefined,
+) {
+  if (!baseScopes || !customScopes) return customScopes ?? baseScopes;
+  const inherited = Object.entries(baseScopes).filter(
+    ([scope]) => !Object.hasOwn(customScopes, scope),
+  );
+  return { ...Object.fromEntries(inherited), ...customScopes };
+}
+
+/**
+ * Build one named custom theme by inheriting from a built-in theme.
+ *
+ * A `terminal` base is derived again on every resolution, so the colors the custom theme leaves
+ * alone keep following the terminal.
+ */
+function buildCustomTheme(
+  customTheme: NamedCustomThemeConfig,
+  themeMode?: TerminalThemeMode | null,
+) {
+  const baseTheme =
+    customTheme.base === TERMINAL_THEME_ID
+      ? buildTerminalTheme(themeMode)
+      : (builtInThemeById(customTheme.base) ?? autoTheme());
   const themeBase: ThemeBase = {
     ...baseTheme,
     id: customTheme.id,
@@ -452,9 +480,11 @@ function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
     removedBg: customTheme.removedBg ?? baseTheme.removedBg,
     movedAddedBg: customTheme.movedAddedBg ?? baseTheme.movedAddedBg,
     movedRemovedBg: customTheme.movedRemovedBg ?? baseTheme.movedRemovedBg,
+    modifiedBg: customTheme.modifiedBg,
     contextBg: customTheme.contextBg ?? baseTheme.contextBg,
     addedContentBg: customTheme.addedContentBg ?? baseTheme.addedContentBg,
     removedContentBg: customTheme.removedContentBg ?? baseTheme.removedContentBg,
+    modifiedContentBg: customTheme.modifiedContentBg,
     contextContentBg: customTheme.contextContentBg ?? baseTheme.contextContentBg,
     addedSignColor: customTheme.addedSignColor ?? baseTheme.addedSignColor,
     removedSignColor: customTheme.removedSignColor ?? baseTheme.removedSignColor,
@@ -471,14 +501,22 @@ function buildCustomTheme(customTheme: NamedCustomThemeConfig) {
     fileModified: customTheme.fileModified ?? baseTheme.fileModified,
     fileUntracked: customTheme.fileUntracked ?? baseTheme.fileUntracked,
     noteBorder: customTheme.noteBorder ?? baseTheme.noteBorder,
-    noteBackground: customTheme.noteBackground ?? baseTheme.noteBackground,
-    noteTitleBackground: customTheme.noteTitleBackground ?? baseTheme.noteTitleBackground,
+    // Note cards sit on the panel color unless the theme names one of their own.
+    noteBackground: customTheme.noteBackground ?? customTheme.panel ?? baseTheme.noteBackground,
+    noteTitleBackground:
+      customTheme.noteTitleBackground ??
+      customTheme.noteBackground ??
+      customTheme.panel ??
+      baseTheme.noteTitleBackground,
     noteTitleText: customTheme.noteTitleText ?? baseTheme.noteTitleText,
     // Keep the source-accurate base theme and pass exact TextMate selectors through unchanged.
     // The diff highlighter registers that derived palette with Pierre by content hash.
     syntaxTheme: baseTheme.syntaxTheme,
     // TOML config is normalized at parse time; repeat the adapter here for direct API callers.
-    syntaxScopeOverrides: resolveSyntaxScopeOverrides(customTheme.syntax, customTheme.syntaxScopes),
+    syntaxScopeOverrides: layerSyntaxScopes(
+      baseTheme.syntaxScopeOverrides,
+      resolveSyntaxScopeOverrides(customTheme.syntax, customTheme.syntaxScopes),
+    ),
   };
 
   return { ...themeBase, syntaxColors: baseTheme.syntaxColors };
@@ -509,7 +547,7 @@ export function availableThemes(
   return [
     buildTerminalTheme(themeMode),
     ...THEMES,
-    ...customThemes.map((customTheme) => buildCustomTheme(customTheme)),
+    ...customThemes.map((customTheme) => buildCustomTheme(customTheme, themeMode)),
   ];
 }
 
@@ -535,7 +573,7 @@ export function resolveTheme(
 
   const customTheme = requested ? customThemes.find((theme) => theme.id === requested) : undefined;
   if (customTheme) {
-    return buildCustomTheme(customTheme);
+    return buildCustomTheme(customTheme, themeMode);
   }
 
   const exact = builtInThemeById(requested);
@@ -574,5 +612,7 @@ export function withTransparentSurfaces(theme: AppTheme): AppTheme {
     contextBg: TRANSPARENT_BACKGROUND,
     contextContentBg: TRANSPARENT_BACKGROUND,
     lineNumberBg: TRANSPARENT_BACKGROUND,
+    noteBackground: TRANSPARENT_BACKGROUND,
+    noteTitleBackground: TRANSPARENT_BACKGROUND,
   };
 }

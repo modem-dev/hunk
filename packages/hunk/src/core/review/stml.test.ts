@@ -3,6 +3,9 @@ import {
   isInlineStmlRole,
   isRawTextStmlTag,
   isVoidStmlTag,
+  stmlCodeBlock,
+  stmlCodeGrammar,
+  stmlCodeLineColor,
   stmlTagRole,
   type StmlTagRole,
 } from "./stml";
@@ -72,5 +75,32 @@ describe("role classification", () => {
     expect(isRawTextStmlTag("code")).toBe(true);
     expect(isRawTextStmlTag("pre")).toBe(true);
     expect(isRawTextStmlTag("p")).toBe(false);
+  });
+});
+
+describe("stmlCodeBlock", () => {
+  test("drops the markup's own indentation and keeps the code's", () => {
+    expect(stmlCodeBlock("\n    if (a) {\n      b();\n    }\n  ", undefined)).toEqual({
+      lines: ["if (a) {", "  b();", "}"],
+    });
+  });
+
+  test("normalizes lang and treats plain-text names as no language", () => {
+    expect(stmlCodeGrammar(stmlCodeBlock("a", " TS "))).toBe("ts");
+    for (const lang of [undefined, "", "  ", "text", "plaintext"]) {
+      expect(stmlCodeBlock("a", lang).language).toBeUndefined();
+    }
+  });
+
+  test("colors diff lines by their marker without asking for a grammar", () => {
+    const diff = stmlCodeBlock("@@ -1 +1 @@\n-old\n+new\n same", "diff");
+    expect(stmlCodeGrammar(diff)).toBeUndefined();
+    expect(diff.lines.map((line) => stmlCodeLineColor(diff, line))).toEqual([
+      "muted",
+      "danger",
+      "success",
+      undefined,
+    ]);
+    expect(stmlCodeLineColor(stmlCodeBlock("+a", "ts"), "+a")).toBeUndefined();
   });
 });

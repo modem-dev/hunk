@@ -53,6 +53,7 @@ packages/hunk/src/web/
   notes/noteProjection.ts      places a file's visible notes per line; titles and thread depth
   notes/noteCards.ts           note cards as DOM for Pierre's line annotations
   notes/stmlDom.ts             STML markup to DOM through the shared parser and roles
+  notes/stmlCodeHighlight.ts   Colors STML code blocks with the page's Shiki highlighter
   notes/noteTargets.ts         a picked line or range -> hunk, target, expanded-line proof
   notes/composerViewport.ts    the line `c` writes on; scrolling an open composer into view
   notes/composerStore.ts       open composers per tab; drafts in sessionStorage
@@ -70,6 +71,7 @@ packages/hunk/src/web/
   mirror/fileLoadOrder.ts      which file a free read takes: jump target, viewport, the rest
   store/clientReviewStore.ts   the page's local core/review store and gap source loads
   panel/SidePanel.tsx          the docked, resizable, tabbed side panel frame
+  panel/usePaneOverlay.ts      the sidebar and panel over the stream in a narrow window
   panel/panelPreferences.ts    panel open state, width, and tab, per browser
   panel/panelCommands.ts       binds page commands with plain chords into the keyboard path
   panel/overviewInput.ts       the page's files and shared notes -> the shared overview selector
@@ -539,6 +541,15 @@ every file the stream shows, under the shared filter and "Hide viewed".
   (`overview/SummaryStrip.tsx`, outside the scrolling stream so its geometry is untouched) has
   an Overview button that opens it. The toolbar's last button toggles it; the stream's width
   for `auto` layout subtracts it.
+- **Narrow windows** (`panel/usePaneOverlay.ts`). At 700 CSS px or less, which includes a desktop
+  at 400% zoom, a docked sidebar or panel would leave the code a sliver, so each covers the stream
+  instead, one at a time, over a scrim. Neither is open on load, whatever is stored, and opening or
+  closing one stores nothing, so widening the window brings the docked choices back. The stream
+  keeps its full width, so `auto` layout does not change behind a pane. Opening moves focus into the
+  pane and makes the covered review `inert`; the toolbar and review bar stay in view and usable,
+  so the pane is not a modal dialog. Escape, the scrim, and the toggle close it and return focus to
+  what opened it. A file or note choice closes it and focuses the stream, as does any `review`
+  command except scrolling, which is ignored while the stream is covered.
 - **Commands.** The panel's commands are page commands in `core/run/webLocalCommandCatalog.ts`,
   so the palette and help list them: `p` toggles the panel and `O` shows the Overview. A page
   command may declare plain `keys` in the shared chord grammar; `panel/panelCommands.ts` binds

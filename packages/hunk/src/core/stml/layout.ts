@@ -11,7 +11,15 @@
 // against the active AppTheme happens at render time in resolveStmlColor, so
 // measurement never needs a theme.
 
-import { isInlineStmlRole, stmlTagRole } from "../review/stml";
+import {
+  STML_MAX_HIGHLIGHTED_CODE_BLOCKS,
+  isInlineStmlRole,
+  stmlCodeBlock,
+  stmlCodeGrammar,
+  stmlCodeLineColor,
+  stmlTagRole,
+  type StmlCodeBlock,
+} from "../review/stml";
 import { measureTextWidth, sliceTextByWidth } from "../../lib/text";
 import { decodeStmlEntities, parseStml, type StmlElement, type StmlNode } from "./parse";
 
@@ -25,8 +33,19 @@ export interface StmlStyle {
   strike?: boolean;
 }
 
+/** Points one code span at its unclipped source line, which starts at the span's first character. */
+export interface StmlCodeReference {
+  block: StmlCodeBlock;
+  line: number;
+}
+
 export interface StmlSpan extends StmlStyle {
   text: string;
+  /**
+   * Set on code whose `lang` needs a grammar. Highlighting only recolors this text at render
+   * time, so neither measurement nor the laid-out lines depend on whether it has arrived.
+   */
+  code?: StmlCodeReference;
 }
 
 export interface StmlLine {
@@ -381,23 +400,6 @@ function padLines(lines: StmlLine[], width: number, bg?: string): StmlLine[] {
 const rawText = (el: StmlElement) =>
   el.children.map((child) => (child.type === "text" ? child.value : "")).join("");
 
-// Strip the leading newline and shared indentation so agents can indent the
-// body of a <code> block to match surrounding markup.
-function dedent(text: string): string {
-  const lines = text.replace(/^\n/, "").replace(/\s+$/, "").split("\n");
-  let min = Infinity;
-  for (const line of lines) {
-    if (line.trim() === "") {
-      continue;
-    }
-    min = Math.min(min, line.length - line.trimStart().length);
-  }
-  if (!Number.isFinite(min) || min === 0) {
-    return lines.join("\n");
-  }
-  return lines.map((line) => line.slice(min)).join("\n");
-}
-
 // --- block layout ---
 
 function borderChars(styleAttr: string | undefined, fallback: keyof typeof BORDER_STYLES) {
@@ -707,14 +709,23 @@ function layoutBlock(
       const { chars } = borderChars(el.attrs["border-style"], "single");
       const codeStyle: StmlStyle = { ...style, fg: el.attrs.fg ?? style.fg };
       const codeWidth = Math.max(1, width - 4);
-      const content = dedent(rawText(el))
-        .split("\n")
-        .map((line): StmlLine => {
-          // Code never soft-wraps; long lines clip so the block height stays
-          // proportional to its source line count.
-          const fitted = sliceTextByWidth(line.replaceAll("\t", "  "), 0, codeWidth);
-          return { spans: [{ ...codeStyle, text: fitted.text }] };
-        });
+      const block = stmlCodeBlock(rawText(el), el.attrs.lang);
+      const needsGrammar = stmlCodeGrammar(block) !== undefined;
+      const content = block.lines.map((line, index): StmlLine => {
+        // Code never soft-wraps; long lines clip so the block height stays
+        // proportional to its source line count.
+        const fitted = sliceTextByWidth(line, 0, codeWidth);
+        return {
+          spans: [
+            {
+              ...codeStyle,
+              fg: stmlCodeLineColor(block, line) ?? codeStyle.fg,
+              text: fitted.text,
+              ...(needsGrammar ? { code: { block, line: index } } : {}),
+            },
+          ],
+        };
+      });
       return frameLines(content, {
         width,
         border: true,
@@ -767,6 +778,19 @@ function layoutBlockNodes(
   }
   flush();
   return out;
+}
+
+/** Collect the blocks of one laid-out note that get highlighted, in reading order. */
+export function collectStmlCodeBlocks(lines: readonly StmlLine[]): StmlCodeBlock[] {
+  const blocks = new Set<StmlCodeBlock>();
+  for (const line of lines) {
+    for (const span of line.spans) {
+      if (!span.code) continue;
+      blocks.add(span.code.block);
+      if (blocks.size === STML_MAX_HIGHLIGHTED_CODE_BLOCKS) return [...blocks];
+    }
+  }
+  return [...blocks];
 }
 
 /** Parse STML markup and lay it out into styled lines for a given width. */

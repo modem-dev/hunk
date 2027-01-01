@@ -1188,6 +1188,44 @@ describe("startup planning", () => {
     setDetectedTerminalColors(undefined);
   });
 
+  test("probes the terminal only for the custom theme that is based on it", async () => {
+    const customThemes = [
+      { id: "mine", base: "terminal" },
+      { id: "ocean", base: "nord" },
+    ];
+    let probes = 0;
+
+    try {
+      for (const [theme, expectedProbes] of [
+        ["ocean", 0],
+        ["mine", 1],
+      ] as const) {
+        const cliInput: CliInput = { kind: "patch", file: "-", options: { theme, pager: true } };
+        await prepareStartupPlan(["bun", "hunk", "patch", "-", "--theme", theme], {
+          parseCliImpl: async () => cliInput as ParsedCliInput,
+          resolveRuntimeCliInputImpl: (input) => input,
+          resolveConfiguredCliInputImpl: (input) => ({
+            ...createTestConfigResolution(input),
+            customThemes,
+          }),
+          loadAppBootstrapImpl: async (input) => createBootstrap(input),
+          openControllingTerminalImpl: () => ({ stdin: {} as never, close: () => {} }),
+          detectTerminalColorsImpl: async () => {
+            probes += 1;
+            return { background: "#f2eada", palette: [] };
+          },
+          stdinIsTTY: false,
+          stdoutIsTTY: true,
+          stdout: { write: () => true } as never,
+        });
+        expect(probes).toBe(expectedProbes);
+      }
+      expect(getDetectedTerminalColors()).toEqual({ background: "#f2eada", palette: [] });
+    } finally {
+      setDetectedTerminalColors(undefined);
+    }
+  });
+
   test("inherits an embedded renderer theme mode without querying the shared terminal", async () => {
     const cliInput: CliInput = {
       kind: "show",
