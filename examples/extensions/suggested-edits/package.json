@@ -1,0 +1,10 @@
+{
+  "name": "hunk-suggested-edits-extension",
+  "private": true,
+  "hunk": {
+    "extensions": [
+      "./index.tsx"
+    ],
+    "apiVersion": 33
+  }
+}
