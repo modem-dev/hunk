@@ -1,10 +1,11 @@
 /**
  * Builds the keyboard's vertical review stops from the rows the active presentation measures.
- * Source lines and semantic note cards share visual order; decoration-only annotations never
- * become stops because they carry no stored-note identity.
+ * Source lines and semantic note cards share visual order; annotations without a note identity
+ * never become stops.
  */
 import type { DiffFile } from "../../core/changeset/model";
 import type { DiffSectionGeometry } from "../diff/diffSectionGeometry";
+import { visibleNoteFocusId } from "./agentAnnotations";
 import { FileSectionedList } from "./fileSectionedList";
 import type { LineCursor, LineCursorList } from "./lineCursors";
 
@@ -63,10 +64,12 @@ function buildFileStops(
 
   for (const bounds of geometry.rowBounds) {
     const fileViewRow = fileViewRowByStableKey?.get(bounds.stableKey);
+    const fileViewNoteId =
+      fileViewRow?.kind === "inline-note" ? visibleNoteFocusId(fileViewRow.note) : undefined;
     const target =
       fileViewRow?.kind === "inline-note"
-        ? fileViewRow.note.source !== "draft" && fileViewRow.note.thread?.noteId
-          ? { noteId: fileViewRow.note.thread.noteId, hunkIndex: fileViewRow.hunkIndex }
+        ? fileViewNoteId
+          ? { noteId: fileViewNoteId, hunkIndex: fileViewRow.hunkIndex }
           : undefined
         : bounds.noteTarget;
     if (target) {

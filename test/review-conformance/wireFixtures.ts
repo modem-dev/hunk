@@ -402,6 +402,20 @@ export const REVIEW_WIRE_FIXTURES: readonly ReviewWireFixture[] = [
     expected: { accepted: false },
   },
   {
+    id: "dismiss-a-sidecar-note",
+    findings: ["B12"],
+    description: "A read-only sidecar note is hidden by id; its source file is not addressed.",
+    action: { type: "notes/dismiss", noteId: "sidecar:0123" },
+    expected: { accepted: true, intent: { type: "notes/dismiss", noteId: "sidecar:0123" } },
+  },
+  {
+    id: "restore-the-last-dismissed-note",
+    findings: ["B12"],
+    description: "The review knows which note was dismissed last, so the caller names none.",
+    action: { type: "notes/restore-dismissed" },
+    expected: { accepted: true, intent: { type: "notes/restore-dismissed" } },
+  },
+  {
     id: "mark-a-file-viewed",
     findings: ["G1"],
     description: "Viewed state is shared review state, set per file.",

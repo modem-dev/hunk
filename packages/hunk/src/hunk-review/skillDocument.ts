@@ -161,7 +161,7 @@ const COMMENTS_SECTION = [
   ]),
   "",
   "- Agent notes start hidden: the user sees them only after pressing `a` or setting `agent_notes = true`. `--focus` jumps to the new note (or the first note in a batch) and turns agent notes on, so pass it on the first note you leave in a session, or tell the user to press `a`",
-  "- `comment list` shows the comments added through `hunk session comment` by default; `--type user` lists notes the user wrote with `c`, `--type ai` lists notes loaded from an `--agent-context` sidecar, `--type agent` lists agent-authored notes, and `--type all` lists every note",
+  "- `comment list` shows the comments added through `hunk session comment` by default; `--type user` lists notes the user wrote with `c`, `--type ai` lists notes loaded from an `--agent-context` sidecar that the user has not dismissed, `--type agent` lists agent-authored notes, and `--type all` lists every note",
   "- `comment list --author <name>` keeps the listed comments with that author label, and `--no-author` keeps those without one. Notes the user wrote have the author `user`, but only `--type user` and `--type all` list them",
   "- `comment add` is best for one note; `comment apply` is best when an agent already has several notes ready",
   "- Root `comment add` notes require `--file`, `--summary`, and exactly one of `--old-line` or `--new-line`; replies use `--reply-to <note-id>` with `--summary` and inherit the parent's anchor",

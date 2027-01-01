@@ -18,6 +18,7 @@ import {
 import { utf8ByteLength } from "../../core/review/validation";
 import {
   buildReviewAnnotationIndex,
+  reviewDismissedAnnotationPositions,
   reviewNoteSource,
   type ReviewAnnotationTarget,
 } from "../../core/review/annotations";
@@ -93,15 +94,16 @@ function noteBody(note: { summary: string; rationale?: string }) {
 /**
  * Index which files and hunks the review's notes reach, for annotated navigation.
  *
- * Sidecar annotations and every renderable stored note count, merged onto their files the
- * way the review stream draws them, so a live comment that just arrived is navigable at once.
+ * Sidecar annotations the reviewer has not dismissed and every renderable stored note count,
+ * merged onto their files the way the review stream draws them, so a live comment that just
+ * arrived is navigable at once.
  * Stored notes declare their owner hunk and line, as drawing places them; sidecar
  * annotations resolve from geometry alone.
  */
 export function buildReviewSessionAnnotationIndex(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "dismissedNoteIds" | "liveNotes" | "userNotes">,
 ): ReviewAnnotationIndex {
   const targets = new Map<AgentAnnotation, ReviewAnnotationTarget>();
   const storedByFileId = new Map<string, AgentAnnotation[]>();
@@ -123,13 +125,23 @@ export function buildReviewSessionAnnotationIndex(
 
   const merged = files.map((file) => {
     const stored = storedByFileId.get(file.id);
-    return stored
+    const dismissed = reviewDismissedAnnotationPositions(
+      state,
+      fileIndex.keyByFileId.get(file.id),
+      file.agent?.annotations,
+    );
+    return stored || dismissed.size > 0
       ? {
           ...file,
           agent: {
             path: file.path,
             summary: file.agent?.summary,
-            annotations: [...(file.agent?.annotations ?? []), ...stored],
+            annotations: [
+              ...(file.agent?.annotations ?? []).filter(
+                (_annotation, index) => !dismissed.has(index),
+              ),
+              ...(stored ?? []),
+            ],
           },
         }
       : file;
@@ -195,11 +207,14 @@ export interface SessionNoteSummaries {
  * appears without an earlier one, so a reply keeps its parent). The sidecar annotations then
  * take what is left, up to their own bound. The review itself is untouched: the terminal keeps
  * and draws every note, and only this projection stops.
+ *
+ * A sidecar annotation the reviewer dismissed is left out, as a note they deleted is: an agent
+ * reading the review sees what is still open in it. Its sidecar file is unchanged.
  */
 export function buildSessionNoteSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "dismissedNoteIds" | "liveNotes" | "userNotes">,
 ): SessionNoteSummaries {
   const liveIds = new Set(state.liveNotes.map((entry) => entry.note.id));
   const storedByFileId = new Map<string, ReviewNote[]>();
@@ -259,7 +274,13 @@ export function buildSessionNoteSummaries(
   // accepting it (the terminal still draws them all).
   const sidecarBudget = createSidecarProjectionBudget(remainingBytes);
   for (const file of files) {
+    const dismissed = reviewDismissedAnnotationPositions(
+      state,
+      fileIndex.keyByFileId.get(file.id),
+      file.agent?.annotations,
+    );
     (file.agent?.annotations ?? []).forEach((annotation, index) => {
+      if (dismissed.has(index)) return;
       const source = reviewNoteSource(annotation);
       const summary: SessionReviewNoteSummary = {
         noteId: annotation.id ?? `${source}:${file.id}:${index}`,
@@ -291,7 +312,7 @@ export function buildSessionNoteSummaries(
 export function buildLiveCommentSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "dismissedNoteIds" | "liveNotes" | "userNotes">,
 ): SessionLiveCommentSummary[] {
   return buildSessionNoteSummaries(files, fileIndex, state).liveComments;
 }
@@ -300,7 +321,7 @@ export function buildLiveCommentSummaries(
 export function buildReviewNoteSummaries(
   files: readonly DiffFile[],
   fileIndex: ReviewFileIndex,
-  state: Pick<ReviewState, "liveNotes" | "userNotes">,
+  state: Pick<ReviewState, "dismissedNoteIds" | "liveNotes" | "userNotes">,
 ): SessionReviewNoteSummary[] {
   return buildSessionNoteSummaries(files, fileIndex, state).reviewNotes;
 }

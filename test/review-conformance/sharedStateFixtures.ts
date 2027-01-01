@@ -103,7 +103,7 @@ export const REVIEW_SHARED_STATE_FIXTURES: readonly ReviewSharedStateFixture[] =
     expected: {
       files: ["src/alpha.ts", "src/beta.ts"],
       notes: [
-        { origin: "sidecar", id: "ai:@0:0", file: 0, resolution: "active" },
+        { origin: "sidecar", id: "sidecar:#", file: 0, resolution: "active" },
         { origin: "live", id: "mcp:a", file: 0, resolution: "active" },
         { origin: "live", id: "mcp:root", file: 1, resolution: "active" },
         { origin: "live", id: "mcp:reply", file: 1, resolution: "active" },
@@ -215,9 +215,34 @@ export const REVIEW_SHARED_STATE_FIXTURES: readonly ReviewSharedStateFixture[] =
     expected: {
       files: ["src/alpha.ts", "src/beta.ts"],
       notes: [
-        { origin: "sidecar", id: "ai:@0:0", file: 0, resolution: "active" },
-        { origin: "sidecar", id: "ai:@1:0", file: 1, resolution: "active" },
+        { origin: "sidecar", id: "sidecar:#", file: 0, resolution: "active" },
+        { origin: "sidecar", id: "sidecar:#", file: 1, resolution: "active" },
       ],
+      filter: "",
+      showAgentNotes: false,
+      highlights: {},
+      agentReveal: null,
+    },
+  },
+  {
+    id: "dismissed-sidecar-note-is-left-out",
+    findings: ["G1"],
+    description:
+      "A sidecar note the reviewer dismissed is off every surface; the other file's identical note stays.",
+    build: () => [
+      oneHunkFile("alpha", {
+        path: "src/alpha.ts",
+        annotations: [{ newRange: [8, 8], summary: "Same text", source: "ai" }],
+      }),
+      oneHunkFile("beta", {
+        path: "src/beta.ts",
+        annotations: [{ newRange: [8, 8], summary: "Same text", source: "ai" }],
+      }),
+    ],
+    act: (host) => host.dismissNote(host.getSnapshot().sidecarNotes![0]!.id),
+    expected: {
+      files: ["src/alpha.ts", "src/beta.ts"],
+      notes: [{ origin: "sidecar", id: "sidecar:#", file: 1, resolution: "active" }],
       filter: "",
       showAgentNotes: false,
       highlights: {},
@@ -237,7 +262,7 @@ export const REVIEW_SHARED_STATE_FIXTURES: readonly ReviewSharedStateFixture[] =
     act: (host) => host.setStmlEnabled(true),
     expected: {
       files: ["src/alpha.ts"],
-      notes: [{ origin: "sidecar", id: "ai:@0:0", file: 0, resolution: "active", markup: true }],
+      notes: [{ origin: "sidecar", id: "sidecar:#", file: 0, resolution: "active", markup: true }],
       filter: "",
       showAgentNotes: false,
       highlights: {},

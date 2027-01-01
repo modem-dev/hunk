@@ -33,7 +33,8 @@ import {
   selectActiveEditableReviewNoteId,
   selectActiveRemovableReviewNote,
   selectActiveReplyableReviewNoteId,
-  selectActiveStoredReviewNote,
+  selectActiveReviewNote,
+  selectLastDismissedSidecarNote,
 } from "../core/review/selectors";
 import type { CliInput, CursorLine, LayoutMode } from "../core/run/commandInputs";
 import { sanitizeTerminalLine } from "../lib/terminalText";
@@ -1546,7 +1547,7 @@ export function App({
   }, [draftInputRevision, flushPendingDraftInput]);
 
   const reviewSnapshot = review.store.getSnapshot();
-  const activeNoteId = selectActiveStoredReviewNote(reviewSnapshot)?.note.id;
+  const activeNoteId = selectActiveReviewNote(reviewSnapshot)?.noteId;
   const activeEditableNoteId = selectActiveEditableReviewNoteId(reviewSnapshot);
   const activeReplyableNoteId = selectActiveReplyableReviewNoteId(reviewSnapshot);
   const activeRemovableNote = selectActiveRemovableReviewNote(reviewSnapshot);
@@ -1581,10 +1582,15 @@ export function App({
           if (!activeRemovableNote) return;
           if (activeRemovableNote.source === "user") {
             review.removeUserNote(activeRemovableNote.noteId);
+          } else if (activeRemovableNote.source === "sidecar") {
+            review.dismissNote(activeRemovableNote.noteId);
           } else {
             review.removeLiveComment(activeRemovableNote.noteId);
           }
         },
+        canRestoreDismissedNote:
+          selectLastDismissedSidecarNote(reviewSnapshot) !== undefined && review.draftNote === null,
+        restoreDismissedNote: review.restoreDismissedNote,
         editActiveNote: () => {
           if (activeEditableNoteId) startUserNoteEdit(activeEditableNoteId);
         },
@@ -2022,6 +2028,7 @@ export function App({
             onReplyToNote={startUserNoteReply}
             onRemoveLiveNote={review.removeLiveComment}
             onRemoveUserNote={review.removeUserNote}
+            onDismissNote={review.dismissNote}
             onSaveDraftNote={saveDraftNote}
             draftSaveKeyLabel={draftSaveKeyLabel}
             onStartUserNoteAtHunk={startUserNote}

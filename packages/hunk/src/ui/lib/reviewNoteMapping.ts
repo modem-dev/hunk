@@ -12,7 +12,7 @@
  */
 import type { LiveComment } from "../../core/liveComments";
 import { reviewLineAnchor } from "../../core/review/anchors";
-import type { ReviewAnnotationTarget } from "../../core/review/annotations";
+import { reviewSidecarNoteIds, type ReviewAnnotationTarget } from "../../core/review/annotations";
 import {
   isRenderableStoredReviewNote,
   reviewNoteAnchorLine,
@@ -37,6 +37,52 @@ export interface StoredReviewNoteRenderMetadata {
   hasNextSibling?: boolean;
   ancestorHasNextSibling?: readonly boolean[];
   semanticallyStored: true;
+}
+
+/** A sidecar annotation carrying the id review state focuses and dismisses it by. */
+type IdentifiedSidecarAnnotation = AgentAnnotation & { sidecarNoteId: string };
+
+/** Read the review id stamped on one sidecar annotation, or nothing for any other note. */
+export function sidecarAnnotationNoteId(annotation: AgentAnnotation): string | undefined {
+  return (annotation as Partial<IdentifiedSidecarAnnotation>).sidecarNoteId;
+}
+
+/** Stamp every sidecar annotation with its review id; files without annotations are kept. */
+export function identifySidecarAnnotations(
+  files: DiffFile[],
+  keyByFileId: ReadonlyMap<string, string>,
+): DiffFile[] {
+  return files.map((file) => {
+    const fileKey = keyByFileId.get(file.id);
+    if (!fileKey || !file.agent || file.agent.annotations.length === 0) {
+      return file;
+    }
+    const ids = reviewSidecarNoteIds(fileKey, file.agent.annotations);
+    const annotations: IdentifiedSidecarAnnotation[] = file.agent.annotations.map(
+      (annotation, index) => ({ ...annotation, sidecarNoteId: ids[index]! }),
+    );
+    return { ...file, agent: { ...file.agent, annotations } };
+  });
+}
+
+/** Leave dismissed sidecar annotations out of the drawn files; unaffected files are kept. */
+export function withoutDismissedAnnotations(
+  files: DiffFile[],
+  dismissedNoteIds: readonly string[] | undefined,
+): DiffFile[] {
+  if (!dismissedNoteIds?.length) {
+    return files;
+  }
+  const dismissed = new Set(dismissedNoteIds);
+  return files.map((file) => {
+    const annotations = file.agent?.annotations.filter((annotation) => {
+      const noteId = sidecarAnnotationNoteId(annotation);
+      return noteId === undefined || !dismissed.has(noteId);
+    });
+    return file.agent && annotations?.length !== file.agent.annotations.length
+      ? { ...file, agent: { ...file.agent, annotations: annotations ?? [] } }
+      : file;
+  });
 }
 
 /** Read terminal-only semantic note metadata without granting it to static sidecars. */

@@ -21,10 +21,17 @@ import {
   reviewNoteOwnerHunkIndex,
   reviewNoteVisibleByPolicy,
   type ReviewSemanticSelection,
+  type ReviewSidecarNote,
   type ReviewState,
   type ReviewStoredNote,
 } from "./state";
-import type { ReviewDocument, ReviewFile, ReviewLineAddress, ReviewNote } from "./types";
+import type {
+  ReviewDocument,
+  ReviewFile,
+  ReviewLineAddress,
+  ReviewNote,
+  ReviewRangeAnchor,
+} from "./types";
 
 /** Select one semantic file by key. */
 export function selectReviewFileByKey(
@@ -50,7 +57,10 @@ export function selectIsReviewFileViewed(
 }
 
 /** Resolve stored note ownership against the hunk geometry that exists now. */
-export function reviewNoteCurrentOwnerHunkIndex(note: ReviewNote, file: ReviewFile) {
+export function reviewNoteCurrentOwnerHunkIndex(
+  note: Pick<ReviewNote, "anchor">,
+  file: ReviewFile,
+) {
   const stored = reviewNoteOwnerHunkIndex(note);
   return Math.min(Math.max(stored, 0), Math.max(0, file.hunks.length - 1));
 }
@@ -499,6 +509,8 @@ type ActiveNoteState = Pick<
   | "selection"
   | "showAgentNotes"
   | "userNotes"
+  | "sidecarNotes"
+  | "dismissedNoteIds"
 >;
 
 /** One keyboard-addressable stored note in top-to-bottom review order. */
@@ -540,6 +552,100 @@ export function selectNavigableStoredReviewNotes(
     .map(({ threadedOrder: _threadedOrder, ...item }) => item);
 }
 
+/** The sidecar notes on screen: neither dismissed nor hidden with the agent-note layer. */
+export function selectShownSidecarNotes(
+  state: Pick<ReviewState, "sidecarNotes" | "dismissedNoteIds" | "showAgentNotes">,
+): ReviewSidecarNote[] {
+  const dismissed = new Set(state.dismissedNoteIds);
+  return (state.sidecarNotes ?? []).filter(
+    (note) => !dismissed.has(note.id) && reviewNoteVisibleByPolicy(note, state.showAgentNotes),
+  );
+}
+
+/** The most recently dismissed sidecar note the review still carries. */
+export function selectLastDismissedSidecarNote(
+  state: Pick<ReviewState, "sidecarNotes" | "dismissedNoteIds">,
+): ReviewSidecarNote | undefined {
+  const { dismissedNoteIds = [], sidecarNotes = [] } = state;
+  if (dismissedNoteIds.length === 0) {
+    return undefined;
+  }
+  const byId = new Map(sidecarNotes.map((note) => [note.id, note] as const));
+  for (let index = dismissedNoteIds.length - 1; index >= 0; index -= 1) {
+    const note = byId.get(dismissedNoteIds[index]!);
+    if (note) return note;
+  }
+  return undefined;
+}
+
+/** One note card the reviewer can focus, whether it is stored or came with the changeset. */
+export interface ReviewNavigableNote {
+  noteId: string;
+  fileKey: string;
+  hunkIndex: number;
+  line: number;
+  anchor: ReviewRangeAnchor;
+}
+
+/**
+ * Order every focusable note top to bottom; sidecar notes precede stored notes on one line,
+ * as drawing places them.
+ */
+export function selectNavigableReviewNotes(state: ActiveNoteState): ReviewNavigableNote[] {
+  const stored = selectNavigableStoredReviewNotes(state).map(
+    ({ entry, fileKey, hunkIndex, line }) => ({
+      noteId: entry.note.id,
+      fileKey,
+      hunkIndex,
+      line,
+      anchor: entry.note.anchor,
+    }),
+  );
+  const sidecar = selectShownSidecarNotes(state);
+  if (sidecar.length === 0) {
+    return stored;
+  }
+
+  const files = selectVisibleReviewFiles(state);
+  const fileOrder = new Map(files.map((file, index) => [file.key, index] as const));
+  const fileByKey = new Map(files.map((file) => [file.key, file] as const));
+  const placed = sidecar.flatMap((note) => {
+    const file = fileByKey.get(note.fileKey);
+    return file && file.hunks.length > 0
+      ? [
+          {
+            noteId: note.id,
+            fileKey: file.key,
+            hunkIndex: reviewNoteCurrentOwnerHunkIndex(note, file),
+            line: reviewNoteAnchorLine(note).line,
+            anchor: note.anchor,
+          },
+        ]
+      : [];
+  });
+  // The sort is stable, so ties keep sidecar notes first and each group's own order.
+  return [...placed, ...stored].sort(
+    (left, right) =>
+      fileOrder.get(left.fileKey)! - fileOrder.get(right.fileKey)! ||
+      left.hunkIndex - right.hunkIndex ||
+      left.line - right.line,
+  );
+}
+
+/** Resolve the note card that currently holds focus, stored or sidecar. */
+export function selectActiveReviewNote(state: ActiveNoteState): ReviewNavigableNote | undefined {
+  if (!state.activeNoteId) {
+    return undefined;
+  }
+  const { fileKey, hunkIndex } = selectNormalizedSelection(state);
+  return selectNavigableReviewNotes(state).find(
+    (note) =>
+      note.noteId === state.activeNoteId &&
+      note.fileKey === fileKey &&
+      note.hunkIndex === hunkIndex,
+  );
+}
+
 /** Resolve the explicitly selected stored note keyboard actions target. */
 export function selectActiveStoredReviewNote(state: ActiveNoteState): ReviewStoredNote | undefined {
   if (!state.activeNoteId) {
@@ -568,12 +674,19 @@ export function selectActiveReplyableReviewNoteId(state: ActiveNoteState) {
   return selectActiveStoredReviewNote(state)?.note.id;
 }
 
-/** Removable leaf note the keyboard acts on, including its owning collection. */
+/**
+ * Note the delete key acts on, including the collection it leaves: a stored leaf note is
+ * removed, and a sidecar note, which the review does not own, is dismissed.
+ */
 export function selectActiveRemovableReviewNote(
   state: ActiveNoteState,
-): { noteId: string; source: "live" | "user" } | undefined {
+): { noteId: string; source: "live" | "user" | "sidecar" } | undefined {
   const entry = selectActiveStoredReviewNote(state);
-  if (!entry || reviewNoteHasDescendants(state, entry.note.id)) {
+  if (!entry) {
+    const noteId = selectActiveReviewNote(state)?.noteId;
+    return noteId ? { noteId, source: "sidecar" } : undefined;
+  }
+  if (reviewNoteHasDescendants(state, entry.note.id)) {
     return undefined;
   }
   return {

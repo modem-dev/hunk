@@ -2,6 +2,7 @@ import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNot
 import { reviewRowId } from "../lib/ids";
 import type { PlannedHunkBounds } from "../diff/reviewRowGeometry";
 import type { DiffSectionGeometry, DiffSectionRowBounds } from "../diff/diffSectionGeometry";
+import { visibleNoteFocusId } from "../lib/agentAnnotations";
 import type { ValidatedFileViewLayout } from "./layout";
 import type { PlannedFileViewRow } from "./renderPlan";
 
@@ -100,11 +101,11 @@ export function measureFileViewGeometry({
     });
   }
 
-  const noteStops = plannedRows.flatMap((row, planIndex) =>
-    row.kind === "inline-note" && row.note.source !== "draft" && row.note.thread?.noteId
-      ? [[planIndex, row.note.thread.noteId, row.hunkIndex]]
-      : [],
-  );
+  const noteStops = plannedRows.flatMap((row, planIndex) => {
+    if (row.kind !== "inline-note") return [];
+    const noteId = visibleNoteFocusId(row.note);
+    return noteId ? [[planIndex, noteId, row.hunkIndex]] : [];
+  });
 
   return {
     bodyHeight,
