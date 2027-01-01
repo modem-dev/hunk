@@ -1040,6 +1040,29 @@ exec "$HUNK_TEST_REAL_GIT" "$@"
     }
   });
 
+  test("keyboard range across replacement sides opens a draft on both lines", async () => {
+    const fixture = harness.createWideCharacterFilePair();
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified"],
+      cols: 110,
+      rows: 22,
+    });
+
+    try {
+      await session.waitForText(/export const plain = 'after';/, { timeout: 15_000 });
+
+      await session.press("j");
+      await session.press("v");
+      await session.press("j");
+      const draft = await harness.pressAndWaitForText(session, "c", /Draft note/, {
+        timeout: 5_000,
+      });
+      expect(draft).toContain("L2 → R1");
+    } finally {
+      session.close();
+    }
+  });
+
   test("CJK draft notes wrap instead of scrolling out of view in a real PTY", async () => {
     const fixture = harness.createLongWrapFilePair();
     const session = await harness.launchHunk({

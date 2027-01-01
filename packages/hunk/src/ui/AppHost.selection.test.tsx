@@ -45,6 +45,24 @@ function createSplitSelectionBootstrap(): AppBootstrap {
   return { ...bootstrap, initialMode: "split", input: { ...bootstrap.input } };
 }
 
+/** Build a diff with one replaced line between two unchanged lines. */
+function createReplacedLineSelectionBootstrap(initialMode: "split" | "unified"): AppBootstrap {
+  return createTestVcsAppBootstrap({
+    changesetId: "changeset:copy-selection-replaced-line",
+    files: [
+      createTestDiffFile({
+        id: "replaced",
+        path: "replaced.ts",
+        before: lines("one", "two", "three"),
+        after: lines("one", "TWO", "three"),
+        context: 1,
+      }),
+    ],
+    initialMode,
+    initialCopyDecorations: false,
+  });
+}
+
 /** Build a diff whose changed line mixes full-width (CJK) and ASCII characters. */
 function createWideCharSelectionBootstrap(): AppBootstrap {
   return createTestVcsAppBootstrap({
@@ -583,6 +601,33 @@ describe("DiffPane copy selection", () => {
       await act(async () => setup.renderer.destroy());
     }
   });
+
+  for (const { mode, keys, selected } of [
+    { mode: "unified", keys: "vj", selected: ["one", "two"] },
+    { mode: "unified", keys: "jvj", selected: ["two", "TWO"] },
+    { mode: "unified", keys: "jjvk", selected: ["two", "TWO"] },
+    { mode: "unified", keys: "jjjvk", selected: ["TWO", "three"] },
+    { mode: "split", keys: "jvj", selected: ["two", "three"] },
+    { mode: "split", keys: "jjvk", selected: ["one", "TWO"] },
+  ] as const) {
+    test(`keyboard selection in ${mode} layout copies ${selected.join(" and ")} after ${keys}`, async () => {
+      const { setup, copied } = await renderSelectionApp(
+        createReplacedLineSelectionBootstrap(mode),
+      );
+
+      try {
+        for (const key of keys) {
+          await act(async () => setup.mockInput.pressKey(key));
+          await flush(setup);
+        }
+        await copyCommittedSelection(setup);
+
+        expect(copied).toEqual([selected.join("\n")]);
+      } finally {
+        await act(async () => setup.renderer.destroy());
+      }
+    });
+  }
 
   for (const mode of ["unified", "split"] as const) {
     for (const scrolled of [false, true]) {
