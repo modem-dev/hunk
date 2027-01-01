@@ -34,6 +34,27 @@ so rapid switches settle on the final palette.
 Terminals that do not answer palette queries get a standard xterm-style palette
 for their light or dark background.
 
+### Override some terminal colors
+
+Set `base = "terminal"` in a [custom theme](#custom-themes) to replace a few
+colors and let the rest keep following the terminal. This helps when the
+terminal's red and green make weak diff backgrounds:
+
+```toml
+theme = "my-terminal"
+
+[themes.my-terminal]
+base = "terminal"
+addedBg = "#cfeccf"
+addedContentBg = "#a9dca9"
+removedBg = "#f8d0d0"
+removedContentBg = "#f0aaaa"
+```
+
+Colors you set are fixed: they stay the same when the terminal switches between
+light and dark, so choose values that suit the backgrounds you use. The text on
+them still follows the terminal.
+
 ## Automatic theme selection
 
 `theme = "auto"` and `--theme auto` query the terminal background at startup.

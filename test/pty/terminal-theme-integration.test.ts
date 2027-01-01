@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Session } from "tuistory";
 import { createPtyHarness, sleep } from "./harness";
 
@@ -161,22 +163,17 @@ async function expectOnlyPaletteB(session: Session, needles: { keyword: string; 
 }
 
 /** Launch `hunk diff` on the agent file pair with a TTY stdin. */
-async function launchTestDiffSession(terminal: ReturnType<typeof createTestTerminalResponder>) {
+async function launchTestDiffSession(
+  terminal: ReturnType<typeof createTestTerminalResponder>,
+  { theme = "terminal", env }: { theme?: string; env?: Record<string, string> } = {},
+) {
   const fixture = harness.createAgentFilePair();
   const session = await harness.launchHunk({
-    args: [
-      "diff",
-      "--files",
-      fixture.before,
-      fixture.after,
-      "--mode",
-      "unified",
-      "--theme",
-      "terminal",
-    ],
+    args: ["diff", "--files", fixture.before, fixture.after, "--mode", "unified", "--theme", theme],
     cwd: fixture.dir,
     cols: 100,
     rows: 24,
+    env,
     testTerminalResponder: terminal.respond,
   });
   await session.waitForText("export const answer = 42;");
@@ -219,6 +216,32 @@ describe("PTY terminal theme", () => {
       terminal.setPalette(PALETTE_B);
       session.writeRaw("\x1b[?997;1n");
       await expectOnlyPaletteB(session, DIFF_NEEDLES);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("keeps a terminal-based custom theme's colors while the rest follows the terminal", async () => {
+    const customAddedBg = "#123c12";
+    const configHome = harness.createIsolatedConfigHome();
+    mkdirSync(join(configHome, "hunk"));
+    writeFileSync(
+      join(configHome, "hunk", "config.toml"),
+      ["[themes.mine]", 'base = "terminal"', `addedBg = "${customAddedBg}"`].join("\n"),
+    );
+    const terminal = createTestTerminalResponder(PALETTE_A);
+    const session = await launchTestDiffSession(terminal, {
+      theme: "mine",
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+    const addedText = () => session.text({ immediate: true, only: { background: customAddedBg } });
+
+    try {
+      expect(await addedText()).toContain("export");
+      terminal.setPalette(PALETTE_B);
+      session.writeRaw("\x1b[?997;1n");
+      await expectOnlyPaletteB(session, DIFF_NEEDLES);
+      expect(await addedText()).toContain("export");
     } finally {
       session.close();
     }
