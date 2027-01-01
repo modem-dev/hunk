@@ -192,6 +192,11 @@ export function buildAppMenus({
         checked: cursorLine === "number",
       },
       {
+        commandId: "hunk.view.cursorLineGutter",
+        label: "Current line: gutter marker",
+        checked: cursorLine === "gutter",
+      },
+      {
         commandId: "hunk.view.cursorLineOff",
         label: "Current line: off",
         checked: cursorLine === "off",

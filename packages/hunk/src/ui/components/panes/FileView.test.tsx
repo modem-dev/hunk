@@ -621,6 +621,43 @@ describe("FileView custom rows", () => {
     }
   });
 
+  test("the gutter cursor style paints a band on presentation rows, which have no gutter", async () => {
+    const file = createTestDiffFile({ id: "band", path: "band.ts" });
+    const fileView = resolveTestLayout(
+      {
+        rows: [{ id: "only", spans: [{ text: "presented" }] }],
+        hunkRows: [{ startRow: 0, endRow: 0 }],
+      },
+      30,
+    );
+    const theme = resolveTheme("github-dark-default", null);
+    let setup: Awaited<ReturnType<typeof testRender>> | undefined;
+    await act(async () => {
+      setup = await testRender(
+        <FileView
+          file={file}
+          fileView={fileView}
+          geometry={measureTestGeometry(fileView, 30)}
+          cursorHighlight={{ stableKey: "file-view:only", side: "new", style: "gutter" }}
+          selectedHunkIndex={9}
+          theme={theme}
+          width={30}
+        />,
+        { width: 30, height: 1 },
+      );
+      await setup.renderOnce();
+    });
+    try {
+      await act(async () => setup!.renderOnce());
+      expect(setup!.captureCharFrame()).toStartWith("presented");
+      expect(backgroundForText(setup!.captureSpans(), "presented")).toBe(
+        cursorLineHighlightBg(theme.panel, theme).toLowerCase(),
+      );
+    } finally {
+      await act(async () => setup!.renderer.destroy());
+    }
+  });
+
   test("paints the same terminal-safe symbolic text that validation measured", async () => {
     const file = createTestDiffFile({ id: "safe", path: "safe.ts" });
     const fileView = resolveTestLayout(

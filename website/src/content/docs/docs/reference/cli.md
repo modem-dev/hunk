@@ -19,7 +19,7 @@ This reference is generated from the command metadata used by Hunk itself. Run `
 | Option                         | Description                                                              |
 | ------------------------------ | ------------------------------------------------------------------------ |
 | `--mode <mode>`                | layout mode: auto, split, unified                                        |
-| `--cursor-line <style>`        | current-line marker: row, number, off                                    |
+| `--cursor-line <style>`        | current-line marker: row, number, gutter, off                            |
 | `--theme <theme>`              | named theme override                                                     |
 | `--agent-context <path>`       | JSON sidecar with agent rationale                                        |
 | `--pager`                      | use pager-style chrome                                                   |
@@ -170,7 +170,7 @@ Status never fetches or modifies the repository; providers without status report
 | Option                         | Description                                                              |
 | ------------------------------ | ------------------------------------------------------------------------ |
 | `--mode <mode>`                | layout mode: auto, split, unified                                        |
-| `--cursor-line <style>`        | current-line marker: row, number, off                                    |
+| `--cursor-line <style>`        | current-line marker: row, number, gutter, off                            |
 | `--theme <theme>`              | named theme override                                                     |
 | `--experimental`               | enable experimental features (currently STML agent-note markup)          |
 | `--line-numbers`               | show line numbers                                                        |

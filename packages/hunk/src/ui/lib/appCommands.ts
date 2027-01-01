@@ -282,6 +282,7 @@ function builtinCommandHandlers(
     },
     "hunk.view.cursorLineRow": { run: () => options.selectCursorLine("row") },
     "hunk.view.cursorLineNumber": { run: () => options.selectCursorLine("number") },
+    "hunk.view.cursorLineGutter": { run: () => options.selectCursorLine("gutter") },
     "hunk.view.cursorLineOff": { run: () => options.selectCursorLine("off") },
     "hunk.view.layoutSplit": { run: () => options.selectLayoutMode("split") },
     "hunk.view.layoutUnified": { run: () => options.selectLayoutMode("unified") },

@@ -238,10 +238,10 @@ Request moved-line coloring for Git reviews. `true` requests zebra coloring when
 
 #### `cursor_line`
 
-Mark the current line as a full-row highlight or on its line number. `off` restores plain `j`/`k` scrolling.
+Mark the current line as a full-row highlight, on its line number, or with a `►` in the gutter that leaves the line's own colors alone. `off` restores plain `j`/`k` scrolling.
 
 - **Type:** string
-- **Accepted:** `row`, `number`, or `off`
+- **Accepted:** `row`, `number`, `gutter`, or `off`
 - **Built-in default:** `row`
 
 #### `scroll_off`

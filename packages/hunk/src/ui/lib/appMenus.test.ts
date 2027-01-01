@@ -110,6 +110,7 @@ describe("buildAppMenus", () => {
 
     expect(checkedFor("row")).toEqual(["Current line: full row"]);
     expect(checkedFor("number")).toEqual(["Current line: line number"]);
+    expect(checkedFor("gutter")).toEqual(["Current line: gutter marker"]);
     expect(checkedFor("off")).toEqual(["Current line: off"]);
   });
 

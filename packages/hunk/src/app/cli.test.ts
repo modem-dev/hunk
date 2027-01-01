@@ -191,6 +191,10 @@ describe("parseCli", () => {
       options: { cursorLine: "number" },
     });
 
+    expect(await parseCli(["bun", "hunk", "diff", "--cursor-line", "gutter"])).toMatchObject({
+      options: { cursorLine: "gutter" },
+    });
+
     await expect(parseCli(["bun", "hunk", "diff", "--cursor-line", "sparkles"])).rejects.toThrow(
       "Invalid cursor line style: sparkles",
     );

@@ -35,6 +35,16 @@ export function diffRailMarker() {
 }
 
 /**
+ * Mark the current line in place of the rail when the cursor style is `gutter`.
+ *
+ * Uses U+25BA rather than the more common U+25B6: the latter is East Asian Ambiguous, and has an
+ * emoji form, so some terminals draw it two cells wide and push the rest of the row out of line.
+ */
+export function cursorGutterMarker() {
+  return "►";
+}
+
+/**
  * Blend a base cell background toward the selection highlight color.
  *
  * blendHex(fg, bg, ratio) returns `bg + (fg - bg) * ratio`. We pass the highlight color as the
