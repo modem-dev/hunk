@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGitHubPrExtension } from "@hunk/gh";
@@ -29,6 +29,31 @@ afterEach(() => {
 function createTestDirectory(prefix: string) {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   testDirectories.push(directory);
+  return directory;
+}
+
+/** Create a Git repository with one commit so history startup has something to open. */
+function createTestHistoryRepository() {
+  const directory = createTestDirectory("hunk-startup-history-");
+  for (const args of [
+    ["init", "-q"],
+    [
+      "-c",
+      "user.name=History Test",
+      "-c",
+      "user.email=history@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Initial commit",
+    ],
+  ]) {
+    const result = Bun.spawnSync(["git", ...args], { cwd: directory, stderr: "pipe" });
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  }
   return directory;
 }
 
@@ -1255,6 +1280,47 @@ describe("startup planning", () => {
     });
     expect(detected).toBe(0);
   });
+
+  test.each([
+    { args: ["--theme", "auto"], stdoutIsTTY: true, probes: 1, themeMode: "light" },
+    { args: ["--theme", "mine"], stdoutIsTTY: true, probes: 1, themeMode: "light" },
+    { args: ["--theme", "nord"], stdoutIsTTY: true, probes: 0, themeMode: undefined },
+    { args: ["--theme", "auto"], stdoutIsTTY: false, probes: 0, themeMode: undefined },
+  ])(
+    "gives history the terminal theme mode only when needed: $args, terminal output $stdoutIsTTY",
+    async ({ args, stdoutIsTTY, probes, themeMode }) => {
+      const cwd = createTestHistoryRepository();
+      const configDirectory = join(cwd, "config-home", "hunk");
+      mkdirSync(configDirectory, { recursive: true });
+      writeFileSync(join(configDirectory, "config.toml"), '[themes.mine]\nbase = "terminal"\n');
+      let detected = 0;
+
+      const plan = await prepareStartupPlan(["bun", "hunk", "log", "--no-extensions", ...args], {
+        cwd,
+        env: { ...process.env, XDG_CONFIG_HOME: join(cwd, "config-home") },
+        detectTerminalColorsImpl: async () => {
+          detected += 1;
+          return { background: "#ffffff", palette: [] };
+        },
+        stdinIsTTY: true,
+        stdoutIsTTY,
+      });
+
+      if (plan.kind !== "history-interactive" && plan.kind !== "history-static") {
+        throw new Error(`Unexpected startup plan: ${plan.kind}`);
+      }
+      try {
+        expect(plan.kind).toBe(stdoutIsTTY ? "history-interactive" : "history-static");
+        expect(detected).toBe(probes);
+        expect(plan.bootstrap.initialization.theme.initialThemeMode).toBe(themeMode);
+        expect(getDetectedTerminalColors()?.background).toBe(probes ? "#ffffff" : undefined);
+      } finally {
+        setDetectedTerminalColors(undefined);
+        await plan.bootstrap.close();
+        await plan.bootstrap.extensionSession.shutdown();
+      }
+    },
+  );
 
   test("opens the controlling terminal for piped patch startup", async () => {
     const cliInput: CliInput = {
