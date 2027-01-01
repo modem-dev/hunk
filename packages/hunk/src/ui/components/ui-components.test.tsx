@@ -2362,7 +2362,7 @@ describe("UI components", () => {
       "export const second = 2;\n",
     );
     const files = [firstFile, secondFile];
-    const expandedKeys = new Set(["trailing:0"]);
+    const expandedKeys = new Map([["trailing:0", Infinity]]);
     const sourceStatus = { kind: "loaded", text: after } as const;
     const firstGeometry = measureDiffSectionGeometry(
       firstFile,
@@ -4467,7 +4467,7 @@ describe("UI components", () => {
       "1 / 2 / 0                unified / split / auto",
       "s / t                    sidebar / theme selector",
       "a                        toggle AI notes",
-      "z                        toggle unchanged context",
+      "z / Z                    toggle unchanged context / all of it",
       "l / w / m / M            lines / wrap / metadata / menu",
       "e                        open file in $EDITOR",
       "Review",
@@ -5054,7 +5054,7 @@ describe("UI components", () => {
       ...expandable.file,
       sourceFetcher: createTestSourceFetcher(() => expandable.after),
     };
-    const toggledGaps: string[] = [];
+    const toggledGaps: Array<{ gapKey: string; whole: boolean }> = [];
     const theme = resolveTheme("github-dark-default", null);
     const setup = await testRender(
       <DiffSectionBody
@@ -5064,8 +5064,8 @@ describe("UI components", () => {
         width={120}
         selectedHunkIndex={0}
         scrollable={false}
-        onToggleGap={(gapKey) => {
-          toggledGaps.push(gapKey);
+        onToggleGap={(gapKey, whole) => {
+          toggledGaps.push({ gapKey, whole });
         }}
       />,
       { width: 120, height: 40 },
@@ -5080,21 +5080,15 @@ describe("UI components", () => {
       const gapLineIndex = frame.split("\n").findIndex((line) => line.includes("▸"));
       expect(gapLineIndex).toBeGreaterThanOrEqual(0);
 
-      for (const y of [gapLineIndex, gapLineIndex + 1]) {
-        for (const x of [2, 8, 24]) {
-          await act(async () => {
-            await setup.mockMouse.click(x, y);
-          });
-          if (toggledGaps.length > 0) {
-            break;
-          }
-        }
-        if (toggledGaps.length > 0) {
-          break;
-        }
-      }
+      await act(async () => {
+        await setup.mockMouse.click(8, gapLineIndex);
+        await setup.mockMouse.click(8, gapLineIndex, undefined, { modifiers: { shift: true } });
+      });
 
-      expect(toggledGaps).toEqual(["before:0"]);
+      expect(toggledGaps).toEqual([
+        { gapKey: "before:0", whole: false },
+        { gapKey: "before:0", whole: true },
+      ]);
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -5126,7 +5120,7 @@ describe("UI components", () => {
         theme={theme}
         width={140}
         selectedHunkIndex={0}
-        expandedGapKeys={new Set(["before:0"])}
+        expandedGapKeys={new Map([["before:0", Infinity]])}
         sourceStatus={{ kind: "loaded", text: after }}
         scrollable={false}
       />,

@@ -79,6 +79,27 @@ describe("reviewNoteDiffExcerpt", () => {
     expect(excerptOf(closed, { newRange: [8, 8] })).toEqual([]);
   });
 
+  test("quotes only the shown lines of a gap opened part of the way", () => {
+    const state = createTestExcerptState();
+    const fileKey = state.document.files[0]!.key;
+    const source = Array.from({ length: 22 }, (_unused, index) => `source ${index + 1}`);
+    const opened = {
+      ...state,
+      expandedGaps: [{ fileKey, gapId: "before:1", expanded: true, shownLines: 2 }],
+      sourceStatusByFileKey: {
+        [fileKey]: { kind: "loaded" as const, text: `${source.join("\n")}\n` },
+      },
+    };
+
+    // The gap grows upwards from the hunk at new line 21, so only lines 19 and 20 show.
+    expect(excerptOf(opened, { newRange: [8, 8] })).toEqual([]);
+    expect(excerptOf(opened, { newRange: [18, 21] })).toEqual([
+      " source 19",
+      " source 20",
+      "+TWENTY",
+    ]);
+  });
+
   test("quotes a line after the last hunk once the rest of the file is opened", () => {
     const before = Array.from({ length: 20 }, (_unused, index) => `line ${index + 1}\n`).join("");
     const after = before.replace("line 5\n", "changed\n");

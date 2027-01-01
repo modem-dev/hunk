@@ -152,7 +152,7 @@ describe("measureDiffSectionGeometry", () => {
         .replace("line 5\n", "line 5 modified\n")
         .replace("line 75\n", "line 75 modified\n");
       const file = createTestDiffFile({ before, after, id: "resize", path: "resize.txt" });
-      const expandedKeys = new Set(["trailing:1"]);
+      const expandedKeys = new Map([["trailing:1", Infinity]]);
       const sourceStatus = { kind: "loaded", text: after } as const;
 
       for (const showHeaders of [false, true]) {
@@ -219,7 +219,7 @@ describe("measureDiffSectionGeometry", () => {
     const before = Array.from({ length: 30 }, (_, index) => `line ${index + 1}\n`).join("");
     const after = before.replace("line 5\n", "line 5 modified\n");
     const file = createTestDiffFile({ after, before, id: "snapshot", path: "snapshot.txt" });
-    const expandedKeys = new Set(["trailing:0"]);
+    const expandedKeys = new Map([["trailing:0", Infinity]]);
     const visibleAgentNotes: VisibleAgentNote[] = [
       createVisibleAgentNote(file.metadata.hunks, {
         id: "original-note",
@@ -474,7 +474,7 @@ describe("measureDiffSectionGeometry", () => {
     const before = Array.from({ length: 30 }, (_, index) => `line ${index + 1}\n`).join("");
     const after = before.replace("line 5\n", "line 5 modified\n");
     const file = createTestDiffFile({ before, after, id: "source", path: "source.txt" });
-    const expandedKeys = new Set(["trailing:0"]);
+    const expandedKeys = new Map([["trailing:0", Infinity]]);
     const statuses = [
       undefined,
       { kind: "loading" },
@@ -538,7 +538,7 @@ describe("measureDiffSectionGeometry", () => {
         120,
         true,
         false,
-        new Set(),
+        new Map(),
         undefined,
         false,
         undefined,
@@ -602,7 +602,7 @@ describe("measureDiffSectionGeometry", () => {
       0,
       true,
       false,
-      new Set(["trailing:0"]),
+      new Map([["trailing:0", Infinity]]),
       { kind: "loaded", text: after },
     );
 
@@ -653,7 +653,7 @@ describe("measureDiffSectionGeometry", () => {
       0,
       true,
       false,
-      new Set(["before:0"]),
+      new Map([["before:0", Infinity]]),
       { kind: "loaded", text: after },
     );
 
@@ -689,7 +689,7 @@ describe("measureDiffSectionGeometry", () => {
       id: "large-expanded-gutter",
       path: "large-expanded-gutter.txt",
     });
-    const expandedKeys = new Set(["trailing:0"]);
+    const expandedKeys = new Map([["trailing:0", Infinity]]);
     const sourceStatus = { kind: "loaded", text: after } as const;
 
     const nowrapGeometry = measureDiffSectionGeometry(
@@ -740,7 +740,7 @@ describe("measureDiffSectionGeometry", () => {
         },
       }),
     ];
-    const expandedKeys = new Set(["trailing:0"]);
+    const expandedKeys = new Map([["trailing:0", Infinity]]);
     const shortSourceLines = [...afterLines];
     const longSourceLines = [...afterLines];
     const shortLine = "short";

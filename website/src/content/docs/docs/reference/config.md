@@ -177,6 +177,14 @@ Blank rows before each hunk after the first in a file.
 - **Accepted:** 0 through 8
 - **Built-in default:** `0`
 
+#### `expand_step`
+
+Unchanged lines each expansion of a collapsed gap reveals in the terminal, starting next to the hunk. `0` reveals the whole gap at once.
+
+- **Type:** integer
+- **Accepted:** 0 through 1000
+- **Built-in default:** `0`
+
 #### `wrap_lines`
 
 Wrap long diff lines instead of keeping one visual row.

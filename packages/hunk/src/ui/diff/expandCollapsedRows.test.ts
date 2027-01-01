@@ -52,7 +52,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set(),
+      expandedKeys: new Map(),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -65,7 +65,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -83,7 +83,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: undefined,
       side: "new",
     });
@@ -103,7 +103,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loading" },
       side: "new",
     });
@@ -122,7 +122,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "error" },
       side: "new",
     });
@@ -141,7 +141,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "error", reason: "too-large" },
       side: "new",
     });
@@ -159,7 +159,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -196,7 +196,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -220,7 +220,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -237,7 +237,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("trailing", 0)]),
+      expandedKeys: new Map([[reviewGapId("trailing", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "new",
     });
@@ -251,12 +251,66 @@ describe("expandCollapsedRows", () => {
     expect(last.cell.newLineNumber).toBe(6);
   });
 
+  // Intent: a gap opened part of the way grows from its hunk's edge, and what is left stays one
+  // collapsed row that counts and addresses only the hidden lines.
+  test("shows the lines nearest the hunk and keeps the rest collapsed", () => {
+    const rows: DiffRow[] = [
+      makeCollapsedRow("before", 0, [1, 4], [2, 5]),
+      makeHunkHeader(0),
+      makeCollapsedRow("trailing", 0, [2, 5], [3, 6]),
+    ];
+
+    for (const layout of ["split", "unified"] as const) {
+      const result = expandCollapsedRows(rows, {
+        layout,
+        expandedKeys: new Map([
+          [reviewGapId("before", 0), 1],
+          [reviewGapId("trailing", 0), 3],
+        ]),
+        sourceStatus: { kind: "loaded", text: SOURCE },
+      });
+      const drawn = result.map((row) => {
+        if (row.type === "split-line") return [row.left.lineNumber, row.right.lineNumber];
+        if (row.type === "unified-line") return [row.cell.oldLineNumber, row.cell.newLineNumber];
+        return row.text;
+      });
+
+      expect(drawn).toEqual([
+        "3 unchanged lines",
+        [4, 5],
+        "@@ hunk 0 @@",
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        "1 unchanged line",
+      ]);
+      expect(result[0]).toMatchObject({ oldRange: [1, 3], newRange: [2, 4] });
+      expect(result[0]).not.toHaveProperty("expanded");
+      expect(result.at(-1)).toMatchObject({ oldRange: [5, 5], newRange: [6, 6] });
+    }
+  });
+
+  test("keeps a revealed row's key as more of its gap is shown", () => {
+    const rows: DiffRow[] = [makeCollapsedRow("before", 0, [1, 4], [1, 4]), makeHunkHeader(0)];
+    const keysShowing = (shownLines: number) =>
+      expandCollapsedRows(rows, {
+        layout: "split",
+        expandedKeys: new Map([[reviewGapId("before", 0), shownLines]]),
+        sourceStatus: { kind: "loaded", text: SOURCE },
+      })
+        .filter((row) => row.type === "split-line")
+        .map((row) => row.key);
+
+    expect(keysShowing(3).slice(1)).toEqual(keysShowing(2));
+    expect(keysShowing(9)).toEqual(keysShowing(Infinity));
+  });
+
   test("uses the old-side range when side is `old`", () => {
     const rows: DiffRow[] = [makeCollapsedRow("before", 0, [2, 3], [10, 11]), makeHunkHeader(0)];
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       side: "old",
     });
@@ -278,7 +332,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: sourceWithCrlf },
       side: "new",
     });
@@ -296,7 +350,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: sourceWithControls },
       side: "new",
     });
@@ -319,7 +373,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: sourceWithTab },
       tabWidth: 4,
       side: "new",
@@ -338,7 +392,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: SOURCE },
       sourceLineSpans: (line, sourceLineNumber) => {
         calls.push({ line, sourceLineNumber });
@@ -364,7 +418,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "unified",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: "alpha\n" },
       side: "new",
     });
@@ -384,7 +438,7 @@ describe("expandCollapsedRows", () => {
 
     const result = expandCollapsedRows(rows, {
       layout: "split",
-      expandedKeys: new Set([reviewGapId("before", 0)]),
+      expandedKeys: new Map([[reviewGapId("before", 0), Infinity]]),
       sourceStatus: { kind: "loaded", text: "alpha\n" },
       side: "old",
     });

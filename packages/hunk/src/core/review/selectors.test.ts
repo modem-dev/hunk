@@ -13,7 +13,7 @@ import {
   selectActiveRevealNoteId,
   selectActiveStoredReviewNote,
   selectNavigableStoredReviewNotes,
-  selectExpandedGapIdsByFileKey,
+  selectExpandedGapsByFileKey,
   selectFallbackFileKey,
   selectNearestShownFileKey,
   selectNormalizedSelection,
@@ -67,7 +67,7 @@ describe("expansion selectors", () => {
     const expanded = [
       { fileKey: "alpha", gapId: "before:1", expanded: true },
       { fileKey: "alpha", gapId: "before:2", expanded: false },
-      { fileKey: "beta", gapId: "trailing:0", expanded: true },
+      { fileKey: "beta", gapId: "trailing:0", expanded: true, shownLines: 20 },
     ].reduce(
       (state, gap) => reduceReviewState(state, { type: "expansion/toggle", ...gap }),
       createTestReviewState(),
@@ -76,9 +76,9 @@ describe("expansion selectors", () => {
     expect(isReviewGapExpanded(expanded, "alpha", "before:1")).toBe(true);
     expect(isReviewGapExpanded(expanded, "alpha", "before:2")).toBe(false);
     expect(isReviewGapExpanded(expanded, "gamma", "before:1")).toBe(false);
-    expect(selectExpandedGapIdsByFileKey(expanded)).toEqual({
-      alpha: new Set(["before:1"]),
-      beta: new Set(["trailing:0"]),
+    expect(selectExpandedGapsByFileKey(expanded)).toEqual({
+      alpha: new Map([["before:1", Infinity]]),
+      beta: new Map([["trailing:0", 20]]),
     });
   });
 });

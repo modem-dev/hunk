@@ -65,6 +65,8 @@ export interface CommonOptions {
   wheelScrollLines?: WheelScrollLines;
   /** Rows the current line keeps clear of the viewport top/bottom edge while stepping. */
   scrollOff?: number;
+  /** Lines one gap activation reveals; zero reveals the whole gap. Config-only. */
+  expandStep?: number;
   wrapLines?: boolean;
   hunkHeaders?: boolean;
   menuBar?: boolean;

@@ -11,7 +11,12 @@
  */
 import type { ReviewAction } from "./actions";
 import { reviewLineAnchor, reviewRangeAnchor } from "./anchors";
-import { reviewExpansionSide, reviewGapAddress, reviewGapSourceForFile } from "./expansion";
+import {
+  reviewExpandedGapContents,
+  reviewExpansionSide,
+  reviewGapAddress,
+  reviewGapSourceForFile,
+} from "./expansion";
 import {
   reviewDefaultHunkLineTarget,
   reviewLineCoveredByHunks,
@@ -32,12 +37,12 @@ import {
   type ReviewSelectionScope,
 } from "./navigation";
 import {
-  isReviewGapExpanded,
   isReviewNoteWithinClearScope,
   reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
   selectActiveStoredReviewNote,
   selectLoadedReviewSource,
+  selectReviewGapShownLines,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
   selectReviewFileByKey,
@@ -178,8 +183,13 @@ export type ReviewIntent =
   | { type: "notes/edit-user"; noteId: string; body: string }
   /** Mark or unmark one file viewed at the content it currently has. */
   | { type: "files/set-viewed"; fileKey: string; viewed: boolean }
-  /** Flip one addressable collapsed gap between collapsed and expanded. */
-  | { type: "expansion/toggle"; fileKey: string; gapId: string };
+  /**
+   * Open one addressable gap, or close it once it is fully open.
+   *
+   * A positive `step` opens the gap that many lines at a time. Without one the whole gap opens,
+   * including the rest of a gap that earlier steps opened part of the way.
+   */
+  | { type: "expansion/toggle"; fileKey: string; gapId: string; step?: number };
 
 /**
  * Every intent type, as a value rather than only as a type.
@@ -655,18 +665,16 @@ function planDraftReplyStart(
   };
 }
 
-/** Plan flipping one collapsed gap, resolving the address it names. */
+/** Plan opening, extending, or closing one gap, resolving the address it names. */
 function planExpansionToggle(
   state: ReviewState,
   intent: Extract<ReviewIntent, { type: "expansion/toggle" }>,
 ): ReviewIntentPlan {
   const file = requireReviewFile(state, intent.fileKey);
+  const loaded = selectLoadedReviewSource(state, file.key);
   // Validated against the same addressing every renderer draws and every note-line check
   // accepts, so a gap a surface can offer is exactly a gap this intent can expand (A1).
-  const address = reviewGapAddress(
-    reviewGapSourceForFile(file, selectLoadedReviewSource(state, file.key)),
-    intent.gapId,
-  );
+  const address = reviewGapAddress(reviewGapSourceForFile(file, loaded), intent.gapId);
   if (!address) {
     throw new ReviewIntentPlanningError(
       "gap-not-found",
@@ -674,9 +682,28 @@ function planExpansionToggle(
     );
   }
 
-  const expanded = !isReviewGapExpanded(state, file.key, intent.gapId);
+  const current = selectReviewGapShownLines(state, file.key, intent.gapId);
+  // Only a gap that is drawing some of its lines can show more. One whose source is loading or
+  // unusable draws a status row instead, and activating that closes the gap.
+  const extendable =
+    current > 0 &&
+    current < address.lineCount &&
+    loaded !== undefined &&
+    reviewExpandedGapContents(file, [intent.gapId], loaded).length > 0;
+  const expanded = current === 0 || extendable;
+  const shownLines = expanded && intent.step ? current + intent.step : undefined;
   return {
-    actions: [{ type: "expansion/toggle", fileKey: file.key, gapId: intent.gapId, expanded }],
+    actions: [
+      {
+        type: "expansion/toggle",
+        fileKey: file.key,
+        gapId: intent.gapId,
+        expanded,
+        ...(shownLines !== undefined && (address.unmeasured || shownLines < address.lineCount)
+          ? { shownLines }
+          : {}),
+      },
+    ],
     outcome: {
       type: "expansion/toggled",
       fileKey: file.key,

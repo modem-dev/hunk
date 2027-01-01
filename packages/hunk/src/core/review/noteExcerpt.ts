@@ -1,11 +1,16 @@
 /**
  * Quotes the diff lines a note covers, for text read away from the diff.
  *
- * Lines come from the file's hunks, plus the gaps the reviewer expanded when their source is
- * loaded. A note on a line neither holds has no excerpt: its line reference still names it.
+ * Lines come from the file's hunks, plus the lines shown in gaps the reviewer expanded when their
+ * source is loaded. A note on a line neither holds has no excerpt: its line reference still names it.
  */
-import { reviewExpandedGapContents, reviewFileWithExpandedGaps } from "./expansion";
-import { selectExpandedGapIdsByFileKey } from "./selectors";
+import {
+  reviewExpandedGapContents,
+  reviewFileWithExpandedGaps,
+  reviewGapId,
+  reviewGapReveal,
+} from "./expansion";
+import { selectExpandedGapsByFileKey } from "./selectors";
 import type { ReviewState } from "./state";
 import type { ReviewFile, ReviewLineRange, ReviewNote } from "./types";
 
@@ -14,15 +19,29 @@ function rangeIncludes(range: ReviewLineRange | undefined, line: number) {
   return range !== undefined && line >= range[0] && line <= range[1];
 }
 
-/** Fold every gap the reviewer opened into the file's hunks, when its source is loaded. */
+/**
+ * Fold every gap the reviewer opened into the file's hunks, when its source is loaded.
+ *
+ * Folding adds whole gaps, so `hiddenRanges` names the new-side lines that a gap opened only
+ * part of the way still hides.
+ */
 function fileWithOpenedGaps(
   state: Pick<ReviewState, "expandedGaps" | "sourceStatusByFileKey">,
   file: ReviewFile,
-) {
+): { file: ReviewFile; hiddenRanges: ReviewLineRange[] } {
   const source = state.sourceStatusByFileKey[file.key];
-  if (source?.kind !== "loaded") return file;
-  const gapIds = [...(selectExpandedGapIdsByFileKey(state)[file.key] ?? [])];
-  return reviewFileWithExpandedGaps(file, reviewExpandedGapContents(file, gapIds, source));
+  const gaps = selectExpandedGapsByFileKey(state)[file.key];
+  if (source?.kind !== "loaded" || !gaps) return { file, hiddenRanges: [] };
+
+  const contents = reviewExpandedGapContents(file, [...gaps.keys()], source);
+  const hiddenRanges = contents.flatMap(({ address }) => {
+    const { hidden } = reviewGapReveal(
+      address,
+      gaps.get(reviewGapId(address.position, address.hunkIndex)) ?? Infinity,
+    );
+    return hidden ? [hidden.newRange] : [];
+  });
+  return { file: reviewFileWithExpandedGaps(file, contents), hiddenRanges };
 }
 
 /** The lines one note covers, in diff order, each with its `+`, `-`, or space prefix. */
@@ -34,7 +53,7 @@ export function reviewNoteDiffExcerpt(
   const stored = state.document.files.find((file) => file.key === note.fileKey);
   if (!stored || (!oldRange && !newRange)) return [];
 
-  const file = fileWithOpenedGaps(state, stored);
+  const { file, hiddenRanges } = fileWithOpenedGaps(state, stored);
   const excerpt: string[] = [];
   const quote = (prefix: string, text: string | undefined) => {
     if (text !== undefined) excerpt.push(`${prefix}${text.replace(/\r?\n$/, "")}`);
@@ -50,6 +69,7 @@ export function reviewNoteDiffExcerpt(
         for (let offset = 0; offset < block.lines; offset += 1) {
           const oldIndex = block.deletionLineIndex + offset;
           const newIndex = block.additionLineIndex + offset;
+          if (hiddenRanges.some((range) => rangeIncludes(range, newLine(newIndex)))) continue;
           if (
             rangeIncludes(oldRange, oldLine(oldIndex)) ||
             rangeIncludes(newRange, newLine(newIndex))

@@ -722,7 +722,8 @@ const ACTION_PARSERS: {
     hasExactKeys(record, ["type", "fileKey", "gapId"]) &&
     isIdentifier(record.fileKey) &&
     isIdentifier(record.gapId)
-      ? { type: "expansion/toggle", fileKey: record.fileKey, gapId: record.gapId }
+      ? // Stepping is the terminal's setting; a remote client always opens the whole gap.
+        { type: "expansion/toggle", fileKey: record.fileKey, gapId: record.gapId, step: undefined }
       : undefined,
 };
 
