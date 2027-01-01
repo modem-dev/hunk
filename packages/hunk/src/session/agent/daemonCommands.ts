@@ -11,6 +11,7 @@ import {
 } from "../broker/brokerConfig";
 import {
   isSessionBrokerHealthy,
+  isValidProcessPid,
   launchSessionBrokerDaemonAndRecord,
   readSessionBrokerLaunchMetadata,
   tryAcquireDaemonLaunchLock,
@@ -289,9 +290,11 @@ export async function runDaemonRestartCommand(
       log("Asked the session daemon to stop.");
     } else if (before.kind === "pre-admin") {
       const pid = before.launch?.pid;
-      if (!pid) {
+      if (!isValidProcessPid(pid)) {
         throw new HunkUserError(
-          `This daemon predates ${HUNK_DAEMON_RESTART_COMMAND} and its launch metadata is missing, so it cannot be stopped safely.`,
+          before.launch
+            ? `This daemon predates ${HUNK_DAEMON_RESTART_COMMAND} and its launch metadata has an invalid pid, so it cannot be stopped safely.`
+            : `This daemon predates ${HUNK_DAEMON_RESTART_COMMAND} and its launch metadata is missing, so it cannot be stopped safely.`,
           ["Stop it by hand, then run `hunk daemon restart` again."],
         );
       }

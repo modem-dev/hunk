@@ -92,8 +92,13 @@ function resolveRuntimeBaseDir(env: NodeJS.ProcessEnv = process.env) {
   return typeof process.getuid === "function" ? join(homedir(), ".hunk") : tmpdir();
 }
 
+/** Return whether a value is a positive safe integer suitable for process signaling. */
+export function isValidProcessPid(pid: unknown): pid is number {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
+}
+
 function isRunningPid(pid: number) {
-  if (!Number.isInteger(pid) || pid <= 0) {
+  if (!isValidProcessPid(pid)) {
     return false;
   }
 
@@ -513,13 +518,10 @@ export function parseSessionBrokerHealth(value: unknown): SessionBrokerHealth | 
     );
     if (record.ok !== true) return null;
     const parsed: SessionBrokerHealth = { ok: true };
-    for (const key of [
-      "pid",
-      "sessions",
-      "pendingCommands",
-      "uptimeMs",
-      "staleSessionTtlMs",
-    ] as const) {
+    if (record.pid !== undefined) {
+      parsed.pid = parseBrokerSafeInteger(record.pid, { minimum: 1 });
+    }
+    for (const key of ["sessions", "pendingCommands", "uptimeMs", "staleSessionTtlMs"] as const) {
       if (record[key] !== undefined) parsed[key] = parseBrokerSafeInteger(record[key]);
     }
     for (const key of [

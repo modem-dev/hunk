@@ -130,8 +130,45 @@ describe("session daemon launcher", () => {
         paths: { health: "/health", socket: "/session" },
       }),
     ).toMatchObject({ ok: true, pid: 123, sessions: 1 });
-    for (const value of [null, [], { ok: "yes" }, { ok: true, pid: 1.5 }, { ok: true, extra: 1 }]) {
+    for (const value of [
+      null,
+      [],
+      { ok: "yes" },
+      { ok: true, pid: 0 },
+      { ok: true, pid: -1 },
+      { ok: true, pid: 1.5 },
+      { ok: true, pid: Number.NaN },
+      { ok: true, pid: Number.POSITIVE_INFINITY },
+      { ok: true, pid: Number.MAX_SAFE_INTEGER + 1 },
+      { ok: true, pid: "123" },
+      { ok: true, extra: 1 },
+    ]) {
       expect(parseSessionBrokerHealth(value)).toBeNull();
+    }
+  });
+
+  test("rejects health responses with zero or negative PIDs over HTTP", async () => {
+    let pid: unknown = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ ok: true, pid }),
+    });
+    const config = createTestBrokerConfig(server.port!);
+
+    try {
+      await expect(probeSessionBrokerHealth(config)).resolves.toMatchObject({
+        kind: "invalid-response",
+      });
+      await expect(readSessionBrokerHealth(config)).resolves.toBeNull();
+
+      pid = -1;
+      await expect(probeSessionBrokerHealth(config)).resolves.toMatchObject({
+        kind: "invalid-response",
+      });
+      await expect(readSessionBrokerHealth(config)).resolves.toBeNull();
+    } finally {
+      server.stop(true);
     }
   });
 
