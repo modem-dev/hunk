@@ -16,9 +16,13 @@ export interface AppTheme {
   removedBg: string;
   movedAddedBg: string;
   movedRemovedBg: string;
+  /** Line background for both sides of a split-view replacement; unset keeps added/removed. */
+  modifiedBg?: string;
   contextBg: string;
   addedContentBg: string;
   removedContentBg: string;
+  /** Changed-text background within split-view replacements; unset keeps added/removed. */
+  modifiedContentBg?: string;
   contextContentBg: string;
   /** Positive foreground; status uses this for staged changes, independent of change type. */
   addedSignColor: string;

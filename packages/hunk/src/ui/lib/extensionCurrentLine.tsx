@@ -58,6 +58,7 @@ function unifiedRow(row: SplitLineRow, cell: SplitLineCell, side: "old" | "new")
     sign: cell.kind === "empty" ? " " : cell.sign,
     ...(side === "old" ? { oldLineNumber: cell.lineNumber } : { newLineNumber: cell.lineNumber }),
     ...(cell.moveKind ? { moveKind: cell.moveKind } : {}),
+    ...(cell.modified ? { modified: cell.modified } : {}),
     spans: cell.spans,
   };
   return {

@@ -378,9 +378,11 @@ Each accepts the same keys as `[custom_theme]`. Select one with `theme = "<id>"`
 | `custom_theme.removedBg`           | Removed-line background.                                            |
 | `custom_theme.movedAddedBg`        | Background for the added side of moved lines.                       |
 | `custom_theme.movedRemovedBg`      | Background for the removed side of moved lines.                     |
+| `custom_theme.modifiedBg`          | Background for both sides of replaced lines in split view.          |
 | `custom_theme.contextBg`           | Unchanged-line background.                                          |
 | `custom_theme.addedContentBg`      | Emphasized changed text within added lines.                         |
 | `custom_theme.removedContentBg`    | Emphasized changed text within removed lines.                       |
+| `custom_theme.modifiedContentBg`   | Emphasized changed text within those replaced lines.                |
 | `custom_theme.contextContentBg`    | Content background within unchanged lines.                          |
 | `custom_theme.addedSignColor`      | Addition markers in the diff gutter.                                |
 | `custom_theme.removedSignColor`    | Deletion markers in the diff gutter.                                |

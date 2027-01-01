@@ -95,6 +95,26 @@ Custom themes appear in the selector after the built-in themes, in the order
 you declare them. A repo `.hunk/config.toml` overrides a user config table by
 table for the same id.
 
+## Replaced lines in split view
+
+By default a replaced line is red on the left and green on the right, like any other removal and
+addition. Set `modifiedBg` and `modifiedContentBg` to give both sides one color, so that edits stand
+apart from lines that were only added or removed:
+
+```toml
+[themes.my-theme]
+base = "github-dark-default"
+modifiedBg = "#25323e"
+modifiedContentBg = "#385570"
+```
+
+`modifiedBg` colors the whole line and its line number, and `modifiedContentBg` colors the changed
+text within it. Either works alone, and a theme that omits them keeps the added and removed colors.
+
+Lines count as replaced when split view shows an old and a new line side by side. Extra lines in the
+same change keep their added or removed color, as do both lines when either one was moved. Unified
+view and the browser review do not use these colors.
+
 ## Syntax scopes
 
 `syntax_scopes` uses [Shiki/TextMate scope selectors](https://shiki.style/guide/themes#token-colors)
