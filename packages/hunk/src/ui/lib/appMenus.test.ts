@@ -121,6 +121,7 @@ describe("buildAppMenus", () => {
       "Toggle files/filter focus",
       "Focus filter",
       "Open file in editor",
+      "Copy all your notes",
       "Reload",
       "Quit",
     ]);
@@ -163,6 +164,7 @@ describe("buildAppMenus", () => {
       "hunk.app.toggleFocusArea",
       "hunk.review.focusFilter",
       "hunk.review.editSelectedFile",
+      "hunk.review.copyReviewerNotes",
       "hunk.app.refresh",
       "hunk.app.quit",
     ]);
@@ -237,6 +239,7 @@ describe("buildAppMenus", () => {
       "Toggle files/filter focus",
       "Focus filter",
       "Open file in editor",
+      "Copy all your notes",
       "Quit",
     ]);
   });

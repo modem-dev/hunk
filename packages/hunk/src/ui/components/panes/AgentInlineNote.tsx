@@ -20,8 +20,10 @@ import { wrapText } from "../../lib/text";
 
 import { sanitizeTerminalLine } from "../../../lib/terminalText";
 import { fitText, measureTextWidth, padText, sliceTextByWidth } from "../../lib/text";
+import { paintStmlSpan } from "../../lib/stml/codeHighlight";
 import { resolveStmlColor } from "../../lib/stml/colors";
 import { layoutStmlCached, type StmlLine, type StmlSpan } from "../../lib/stml/layout";
+import { useStmlCodeHighlights } from "../../lib/stml/useStmlCodeHighlights";
 import type { AppTheme } from "../../themes";
 
 export interface AgentInlineNoteActions {
@@ -291,6 +293,8 @@ export function AgentInlineNote({
     width,
     threadDepth,
   });
+  const markupLines = agentInlineNoteMarkupLines(annotation, contentWidth);
+  const codeHighlights = useStmlCodeHighlights(markupLines, theme);
   const rangeConnectorGap = Math.max(0, width - boxLeft - boxWidth);
   const renderRangeGuideConnector = () =>
     rangeGuideConnection ? (
@@ -752,11 +756,9 @@ export function AgentInlineNote({
     );
   }
 
-  const markupLines = agentInlineNoteMarkupLines(annotation, contentWidth);
-
-  /** Resolve one STML span into concrete OpenTUI text props for this theme. */
-  const markupSpanProps = (span: StmlSpan) => ({
-    fg: resolveStmlColor(span.fg, theme) ?? theme.text,
+  /** Resolve one painted run of an STML span into concrete OpenTUI text props for this theme. */
+  const markupRunProps = (span: StmlSpan, fg: string | null) => ({
+    fg: fg ?? theme.text,
     bg: resolveStmlColor(span.bg, theme) ?? theme.noteBackground,
     attributes: createTextAttributes({
       bold: span.bold,
@@ -824,11 +826,13 @@ export function AgentInlineNote({
     return renderBodyRow(
       key,
       <text bg={theme.noteBackground} onMouseDown={onActivate} onMouseUp={onActivate}>
-        {line.spans.map((span, spanIndex) => (
-          <span key={`${key}:span:${spanIndex}`} {...markupSpanProps(span)}>
-            {span.text}
-          </span>
-        ))}
+        {line.spans.flatMap((span, spanIndex) =>
+          paintStmlSpan(span, codeHighlights, theme).map((run, runIndex) => (
+            <span key={`${key}:span:${spanIndex}:${runIndex}`} {...markupRunProps(span, run.fg)}>
+              {run.text}
+            </span>
+          )),
+        )}
         {usedWidth < contentWidth ? (
           <span bg={theme.noteBackground}>{" ".repeat(contentWidth - usedWidth)}</span>
         ) : null}

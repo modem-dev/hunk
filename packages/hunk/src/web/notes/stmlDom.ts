@@ -14,8 +14,17 @@
  * their target in a tooltip, so a note can neither run script nor navigate the page.
  */
 import { parseStml, type StmlElement, type StmlNode } from "../../core/stml/parse";
-import { stmlColorTarget, stmlTagRole, type StmlTagRole } from "../../core/review/stml";
+import {
+  STML_MAX_HIGHLIGHTED_CODE_BLOCKS,
+  stmlCodeBlock,
+  stmlCodeGrammar,
+  stmlCodeLineColor,
+  stmlColorTarget,
+  stmlTagRole,
+  type StmlTagRole,
+} from "../../core/review/stml";
 import { revealReviewHiddenText } from "../../core/review/hiddenText";
+import { registerStmlCodeElement } from "./stmlCodeHighlight";
 
 /** The CSS color one STML color value names on this page, or nothing for an unknown value. */
 export function stmlCssColor(token: string | undefined) {
@@ -97,13 +106,45 @@ function applyInlineAttributes(element: HTMLElement, attrs: Record<string, strin
   if ("dim" in attrs) element.style.opacity = "0.7";
 }
 
+/** Counts the blocks one note has offered for highlighting, which the shared policy limits. */
+interface NoteRenderBudget {
+  highlightedBlocks: number;
+}
+
+/**
+ * Fill one code element with its lines. A `diff` block is colored right away; a block that needs
+ * a grammar is registered and colored after its card is on the page.
+ */
+function renderCodeLines(element: HTMLElement, node: StmlElement, budget: NoteRenderBudget) {
+  const rawText = node.children.map((child) => (child.type === "text" ? child.value : "")).join("");
+  const block = stmlCodeBlock(rawText, node.attrs.lang);
+  block.lines.forEach((line, index) => {
+    if (index > 0) element.append("\n");
+    const color = stmlCssColor(stmlCodeLineColor(block, line));
+    if (!color) {
+      element.append(line);
+      return;
+    }
+    const run = document.createElement("span");
+    run.style.color = color;
+    run.textContent = line;
+    element.append(run);
+  });
+  element.normalize();
+
+  if (stmlCodeGrammar(block) && budget.highlightedBlocks < STML_MAX_HIGHLIGHTED_CODE_BLOCKS) {
+    budget.highlightedBlocks += 1;
+    registerStmlCodeElement(element, block);
+  }
+}
+
 /** Build the DOM for one parsed element by its role. */
-function renderElement(node: StmlElement): Node {
+function renderElement(node: StmlElement, budget: NoteRenderBudget): Node {
   const role = stmlTagRole(node.tag);
   if (!role) {
     // Unknown tags keep their content and lose their meaning, as in the terminal.
     const fragment = document.createDocumentFragment();
-    for (const child of node.children) fragment.append(renderNode(child));
+    for (const child of node.children) fragment.append(renderNode(child, budget));
     return fragment;
   }
   const element = document.createElement(ROLE_ELEMENTS[role]);
@@ -145,18 +186,16 @@ function renderElement(node: StmlElement): Node {
     applyInlineAttributes(element, node.attrs);
   }
   if (role === "code") {
-    element.textContent = node.children
-      .map((child) => (child.type === "text" ? child.value : ""))
-      .join("");
+    renderCodeLines(element, node, budget);
     return element;
   }
-  for (const child of node.children) element.append(renderNode(child));
+  for (const child of node.children) element.append(renderNode(child, budget));
   return element;
 }
 
 /** Build the DOM for one parsed node. */
-function renderNode(node: StmlNode): Node {
-  return node.type === "text" ? document.createTextNode(node.value) : renderElement(node);
+function renderNode(node: StmlNode, budget: NoteRenderBudget): Node {
+  return node.type === "text" ? document.createTextNode(node.value) : renderElement(node, budget);
 }
 
 /**
@@ -169,6 +208,7 @@ export function renderStmlNoteBody(markup: string): HTMLElement | undefined {
   if (!visible) return undefined;
   const body = document.createElement("div");
   body.className = "stml";
-  for (const node of nodes) body.append(renderNode(node));
+  const budget: NoteRenderBudget = { highlightedBlocks: 0 };
+  for (const node of nodes) body.append(renderNode(node, budget));
   return body;
 }

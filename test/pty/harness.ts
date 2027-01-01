@@ -330,15 +330,17 @@ export function createPtyHarness() {
     return isolatedConfigHome;
   }
 
-  /** Isolate config and state while preserving explicit per-launch overrides. */
+  /** Isolate config, state, and data while preserving explicit per-launch overrides. */
   function launchEnvironment(optionsEnv?: Record<string, string | undefined>) {
     const isolatedConfig = optionsEnv?.XDG_CONFIG_HOME ?? configHome();
     const isolatedState = optionsEnv?.XDG_STATE_HOME ?? isolatedConfig;
+    const isolatedData = optionsEnv?.XDG_DATA_HOME ?? isolatedConfig;
 
     return {
       ...process.env,
       XDG_CONFIG_HOME: isolatedConfig,
       XDG_STATE_HOME: isolatedState,
+      XDG_DATA_HOME: isolatedData,
       HUNK_MCP_DISABLE: "1",
       HUNK_DISABLE_UPDATE_NOTICE: "1",
       ...optionsEnv,
@@ -445,7 +447,8 @@ export function createPtyHarness() {
                 newRange: [2, 2],
                 summary: "Adds bonus export.",
                 rationale: "Highlights the follow-up addition for review.",
-                markup: '<badge color="success">STML ACTIVE</badge>',
+                markup:
+                  '<badge color="success">STML ACTIVE</badge><code lang="ts">return suggested;</code>',
               },
             ],
           },

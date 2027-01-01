@@ -33,4 +33,5 @@ echo '<badge color="success">OK</badge> ready' | \
 Tags: block (`box`, `card`, `row`, `text`, `h1`–`h3`, `list`/`item`, `hr`,
 `spacer`, `code`) and inline (`b`, `i`, `u`, `s`, `dim`, `color`, `kbd`,
 `badge`, `a`, `br`). Colors accept semantic tokens (`accent`, `success`,
-`warning`, `danger`, `info`, `muted`), ANSI-style names, or hex.
+`warning`, `danger`, `info`, `muted`), ANSI-style names, or hex. `code` takes a
+`lang` (`ts`, `py`, `diff`, …) for syntax highlighting.
