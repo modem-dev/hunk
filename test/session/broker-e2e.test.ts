@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupTestConfigHomes, createTestConfigHome } from "../helpers/config-home";
 import { createTestRuntimeDir } from "../helpers/runtime-dir";
+import { pressTestQuitAgain } from "../helpers/session-quit";
 
 const repoRoot = process.cwd();
 const sourceEntrypoint = join(repoRoot, "packages/hunk/src/main.tsx");
@@ -185,8 +186,7 @@ async function quitHunkSession(proc: HunkSessionProcess, fixture: FixtureFiles, 
       // A command-triggered repaint can consume input sent during its handoff. Retry only while the
       // app remains live and no prompt is visible, keeping teardown condition-driven and bounded.
       if (quitAttempts < 3 && Date.now() - lastQuitAttemptAt >= 100) {
-        proc.stdin.write("q");
-        await proc.stdin.flush();
+        await pressTestQuitAgain(proc);
         quitAttempts += 1;
         lastQuitAttemptAt = Date.now();
       }

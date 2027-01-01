@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupTestConfigHomes, createTestConfigHome } from "../helpers/config-home";
 import { createTestRuntimeDir } from "../helpers/runtime-dir";
+import { pressTestQuitAgain } from "../helpers/session-quit";
 
 const repoRoot = process.cwd();
 const sourceEntrypoint = join(repoRoot, "packages/hunk/src/main.tsx");
@@ -143,20 +144,6 @@ function stripTerminalControl(text: string) {
     .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/\x1b[@-_]/g, "");
-}
-
-/**
- * Press q in a test session that an earlier q may already be closing. Its input can close just
- * before its exit is visible, so a broken pipe means it is quitting; the caller still checks how
- * it exited.
- */
-async function pressTestQuitAgain(proc: HunkSessionProcess) {
-  try {
-    proc.stdin.write("q");
-    await proc.stdin.flush();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
-  }
 }
 
 /** Ask a live test session to quit, discarding review work and view preferences when prompted. */
