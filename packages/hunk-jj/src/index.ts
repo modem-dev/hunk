@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   buildJjDiffArgs,
   buildJjShowArgs,
+  createJjMergeBaseError,
   createJjStagedError,
   resolveJjDiffEndpointsAsync,
   resolveJjRangeEndpointsAsync,
@@ -216,6 +217,9 @@ export function createJjVcsAdapter({ jjExecutable = "jj" }: Readonly<JjVcsAdapte
         async load(input, { cwd, signal }) {
           if (input.staged) {
             throw createJjStagedError(input);
+          }
+          if (input.mergeBase) {
+            throw createJjMergeBaseError();
           }
           const repoRoot = await resolveJjRepoRootAsync(input, { cwd, jjExecutable, signal });
           const repoName = basename(repoRoot);

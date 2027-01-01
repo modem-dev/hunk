@@ -990,6 +990,179 @@ describe("GitVcsAdapter", () => {
   });
 });
 
+describe("GitVcsAdapter --merge-base reviews", () => {
+  const operation = GitVcsAdapter.operations["working-tree-diff"]!;
+
+  /** Name the files one review shows, marking added and deleted tracked files. */
+  function listTestReviewFiles(review: { patchText: string; untrackedPaths?: string[] }) {
+    const tracked = review.patchText
+      .split(/^(?=diff --git )/m)
+      .filter((section) => section.startsWith("diff --git "))
+      .map((section) => {
+        const path = /^diff --git a\/(\S+)/.exec(section)![1]!;
+        const change = /^(new|deleted) file mode/m.exec(section)?.[1];
+        return change ? `${path} (${change})` : path;
+      });
+    return [...tracked, ...(review.untrackedPaths ?? [])].sort();
+  }
+
+  /** Build a clone on a feature branch with committed, unstaged, and untracked work. */
+  function createBranchedTestClone() {
+    const upstream = createTempRepo("hunk-git-merge-base-upstream-");
+    writeFileSync(join(upstream, "base.txt"), "base\n");
+    git(upstream, "add", ".");
+    git(upstream, "commit", "-m", "init");
+
+    const work = createTempDir("hunk-git-merge-base-work-");
+    git(work, "clone", "-q", upstream, ".");
+    git(work, "config", "user.name", "Test User");
+    git(work, "config", "user.email", "test@example.com");
+    git(work, "config", "commit.gpgsign", "false");
+    git(work, "config", "core.autocrlf", "false");
+    git(work, "switch", "-qc", "feature");
+    writeFileSync(join(work, "feature.txt"), "feature\n");
+    git(work, "add", ".");
+    git(work, "commit", "-m", "feature");
+    writeFileSync(join(work, "base.txt"), "base\nedit\n");
+    writeFileSync(join(work, "untracked.txt"), "new\n");
+    return { upstream, work };
+  }
+
+  /** Commit one file on the upstream default branch, as another contributor would. */
+  function landTestUpstreamCommit(upstream: string, path: string, text: string) {
+    writeFileSync(join(upstream, path), text);
+    git(upstream, "add", ".");
+    git(upstream, "commit", "-m", `land ${path}`);
+  }
+
+  /** Build the input the CLI produces for `hunk diff --merge-base <ref>`. */
+  function mergeBaseTestInput(range: string, staged = false): ExtensionVcsDiffInput {
+    return { kind: "vcs", range, mergeBase: true, staged, options: {} };
+  }
+
+  test("keeps showing only the branch's work while its base moves", async () => {
+    const { upstream, work } = createBranchedTestClone();
+    const input = mergeBaseTestInput("origin/HEAD");
+    const plainRef: ExtensionVcsDiffInput = { ...input, mergeBase: undefined };
+    const branchWork = ["base.txt", "feature.txt (new)", "untracked.txt"];
+    const context = { cwd: work };
+
+    const initial = await operation.load(input, context);
+    const initialSignature = await operation.watchSignature!(input, context);
+    expect(listTestReviewFiles(initial)).toEqual(branchWork);
+    expect(initial.title).toEndWith(" merge-base origin/HEAD");
+    expect(initial.review).toBeUndefined();
+
+    // Fetching moves the ref but not the merge base, so nothing is due for a reload.
+    landTestUpstreamCommit(upstream, "main.txt", "main\n");
+    git(work, "fetch", "-q");
+    expect(listTestReviewFiles(await operation.load(input, context))).toEqual(branchWork);
+    expect(await operation.watchSignature!(input, context)).toBe(initialSignature);
+    expect(listTestReviewFiles(await operation.load(plainRef, context))).toContain(
+      "main.txt (deleted)",
+    );
+
+    // Merging moves the merge base. The patch text is identical, yet the signature must change.
+    git(work, "merge", "-q", "--no-edit", "origin/HEAD");
+    const merged = await operation.load(input, context);
+    const mergedSignature = await operation.watchSignature!(input, context);
+    expect(listTestReviewFiles(merged)).toEqual(branchWork);
+    expect(merged.patchText).toBe(initial.patchText);
+    expect(merged.sourceCacheKey).not.toBe(initial.sourceCacheKey);
+    expect(mergedSignature).not.toBe(initialSignature);
+
+    // Rebasing onto a newer base moves it again.
+    landTestUpstreamCommit(upstream, "later.txt", "later\n");
+    git(work, "fetch", "-q");
+    git(work, "-c", "rebase.autoStash=true", "rebase", "-q", "origin/HEAD");
+    expect(listTestReviewFiles(await operation.load(input, context))).toEqual(branchWork);
+    expect(await operation.watchSignature!(input, context)).not.toBe(mergedSignature);
+  });
+
+  test("reads old sources from the merge base and staged new sources from the index", async () => {
+    const { upstream, work } = createBranchedTestClone();
+    landTestUpstreamCommit(upstream, "base.txt", "rewritten upstream\n");
+    git(work, "fetch", "-q");
+    git(work, "add", "base.txt");
+    writeFileSync(join(work, "base.txt"), "base\nedit\nunstaged\n");
+    const file = { path: "base.txt", changeType: "change", isUntracked: false } as const;
+
+    const live = await operation.load(mergeBaseTestInput("origin/HEAD"), { cwd: work });
+    expect(await live.readFileSource?.({ ...file, side: "old" })).toBe("base\n");
+    expect(await live.readFileSource?.({ ...file, side: "new" })).toBe("base\nedit\nunstaged\n");
+
+    const stagedInput = mergeBaseTestInput("origin/HEAD", true);
+    const staged = await operation.load(stagedInput, { cwd: work });
+    expect(staged.title).toEndWith(" staged changes from merge-base origin/HEAD");
+    expect(listTestReviewFiles(staged)).toEqual(["base.txt", "feature.txt (new)"]);
+    expect(staged.patchText).toContain("+edit");
+    expect(staged.patchText).not.toContain("unstaged");
+    expect(await staged.readFileSource?.({ ...file, side: "old" })).toBe("base\n");
+    expect(await staged.readFileSource?.({ ...file, side: "new" })).toBe("base\nedit\n");
+  });
+
+  test("observes the worktree only when it is one side of the comparison", () => {
+    const { work } = createBranchedTestClone();
+    const observesWorktree = (input: ExtensionVcsDiffInput) =>
+      operation.watchPlan!(input, { cwd: work }).targets.some((target) =>
+        target.sources.includes("worktree"),
+      );
+
+    expect(observesWorktree(mergeBaseTestInput("origin/HEAD"))).toBe(true);
+    expect(observesWorktree(mergeBaseTestInput("origin/HEAD", true))).toBe(false);
+  });
+
+  test("explains requests that name no single merge base", async () => {
+    const { work } = createBranchedTestClone();
+    git(work, "stash", "push", "-q", "--include-untracked");
+    const load = (input: ExtensionVcsDiffInput) => operation.load(input, { cwd: work });
+
+    await expect(
+      load({ kind: "vcs", mergeBase: true, staged: false, options: {} }),
+    ).rejects.toThrow("`hunk diff --merge-base` needs a ref");
+    // `HEAD^@` and the root commit's `^!` each expand to one revision, yet are still sets.
+    for (const range of [
+      "origin/HEAD..HEAD",
+      "origin/HEAD...HEAD",
+      "HEAD^!",
+      "HEAD^@",
+      "origin/HEAD^!",
+      "^origin/HEAD",
+    ]) {
+      await expect(load(mergeBaseTestInput(range))).rejects.toThrow("is a revision range");
+    }
+    await expect(load(mergeBaseTestInput("missing"))).rejects.toThrow(
+      "`hunk diff --merge-base missing` could not resolve Git revision",
+    );
+    await expect(load(mergeBaseTestInput("--output=stolen"))).rejects.toThrow(
+      "looks like a Git option",
+    );
+
+    // A message search names one commit, so it stays accepted.
+    expect((await load(mergeBaseTestInput(":/init"))).patchText).toContain("feature.txt");
+
+    git(work, "switch", "-q", "--orphan", "unrelated");
+    git(work, "commit", "-q", "--allow-empty", "-m", "unrelated");
+    await expect(load(mergeBaseTestInput("feature", true))).rejects.toThrow(
+      "`hunk diff --staged --merge-base feature` found no merge base between `feature` and HEAD.",
+    );
+  });
+
+  test("refuses a criss-cross history with several merge bases, as Git does", async () => {
+    const { work } = createBranchedTestClone();
+    git(work, "stash", "push", "-q", "--include-untracked");
+    git(work, "switch", "-qc", "sibling", "origin/HEAD");
+    git(work, "commit", "-q", "--allow-empty", "-m", "sibling");
+    git(work, "merge", "-q", "--no-edit", "feature");
+    git(work, "switch", "-q", "feature");
+    git(work, "merge", "-q", "--no-edit", "sibling^1");
+
+    await expect(operation.load(mergeBaseTestInput("sibling"), { cwd: work })).rejects.toThrow(
+      "found several merge bases between `sibling` and HEAD.",
+    );
+  });
+});
+
 describe("bundled Git adapter helpers", () => {
   test("statSignature distinguishes present from missing paths", () => {
     const repo = createTempDir("hunk-git-statsig-");

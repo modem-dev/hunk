@@ -49,6 +49,8 @@ A `load` result is patch text plus how to label it. Everything else on it is opt
 
 `untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The other two are covered below.
 
+A `working-tree-diff` input can set `staged`, or `mergeBase` (API 34), which asks for the merge base of `range` and the checked-out revision as the old side. Throw a `HunkExtensionUserError` when your VCS cannot honor one of them; ignoring it shows a different comparison from the one requested.
+
 ## Detection order
 
 Hunk calls `detect` once with the directory Hunk was launched from, so your adapter must walk up to the checkout root itself, as the example above does. Detection then prefers the **nearest** checkout: a Git repository nested inside a jj workspace is reviewed as Git, whatever the priorities say. The same rule covers your adapter — a Mercurial checkout inside a Git repository is reviewed as Mercurial. `detectionPriority` only decides which backend wins when several recognize the _same_ directory — the colocated case, where one working copy carries two sets of markers.

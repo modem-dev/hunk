@@ -246,6 +246,7 @@ describe("parseResumeState", () => {
     const inputs: CliInput[] = [
       { kind: "vcs", staged: true, options },
       { kind: "vcs", rangeEndpoints: { from: "v1", to: "v2" }, staged: false, options },
+      { kind: "vcs", range: "main", mergeBase: true, staged: false, options },
       { kind: "show", ref: "HEAD~1", pathspecs: ["a b.txt"], options },
       { kind: "stash-show", ref: "stash@{1}", options },
       { kind: "diff", left: "a.txt", right: "b.txt", options },
@@ -269,6 +270,8 @@ describe("parseResumeState", () => {
       { input: { kind: "patch", text: "diff --git a b", options: {} } },
       { input: { kind: "vcs", staged: "yes", options: {} } },
       { input: { kind: "vcs", staged: false, range: 7, options: {} } },
+      { input: { kind: "vcs", staged: false, range: "a", mergeBase: "yes", options: {} } },
+      { input: { kind: "vcs", staged: false, mergeBase: true, options: {} } },
       {
         input: {
           kind: "vcs",

@@ -46,7 +46,7 @@ import type {
   ExtensionVcsFileBytesReader,
 } from "hunkdiff/extension";
 
-const apiVersion: 33 = HUNK_EXTENSION_API_VERSION;
+const apiVersion: 34 = HUNK_EXTENSION_API_VERSION;
 const document = {
   id: "generated",
   text: "const answer = 42;",

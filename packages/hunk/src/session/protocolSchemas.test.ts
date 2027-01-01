@@ -221,6 +221,11 @@ describe("session daemon request validation", () => {
         },
       },
       {
+        action: "reload",
+        selector: { sessionId: "s-1" },
+        nextInput: { kind: "vcs", range: "main", mergeBase: true, staged: false, options: {} },
+      },
+      {
         action: "comment-add",
         selector: { sessionId: "s-1" },
         filePath: "a.ts",

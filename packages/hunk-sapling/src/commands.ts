@@ -156,6 +156,14 @@ export function createSlStagedError(input: ExtensionVcsDiffInput) {
   );
 }
 
+/** Return the user-facing error when `--merge-base` is used with Sapling. */
+export function createSlMergeBaseError() {
+  return new HunkExtensionUserError(
+    "`hunk diff --merge-base` requires Git VCS mode; Hunk does not support it for Sapling.",
+    { suggestions: ['Remove `--merge-base`, or set `vcs = "git"` in Hunk config.'] },
+  );
+}
+
 function createInvalidRevsetError(input: SlBackedInput) {
   if (input.kind === "vcs" && input.rangeEndpoints) {
     const { from, to } = input.rangeEndpoints;

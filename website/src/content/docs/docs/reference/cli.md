@@ -99,6 +99,7 @@ review diffs or compare two concrete files
 hunk diff [target] [-- <pathspec...>]
 hunk diff <from> <to> [-- <pathspec...>]
 hunk diff --staged [-- <pathspec...>]
+hunk diff --merge-base <ref> [-- <pathspec...>]
 hunk diff --files <left> <right>
 ```
 
@@ -113,6 +114,7 @@ Use `--files <left> <right>` for concrete-file comparison; this replaces the for
 | `--files <paths...>`     | compare exactly two concrete files: --files &lt;left&gt; &lt;right&gt;                        |
 | `--staged`               | show staged changes instead of the working tree                                               |
 | `--cached`               | alias for --staged                                                                            |
+| `--merge-base`           | compare from the merge base of &lt;ref&gt; and HEAD instead of &lt;ref&gt; itself (git only)  |
 | `--exclude-untracked`    | exclude untracked files from working tree reviews                                             |
 | `--no-exclude-untracked` | include untracked files in working tree reviews Compatibility inverse; omitted from `--help`. |
 | `--web`                  | serve this review in the browser instead of the terminal                                      |

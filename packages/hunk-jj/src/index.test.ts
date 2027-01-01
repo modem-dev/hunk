@@ -87,6 +87,15 @@ describe("JjVcsAdapter", () => {
     JjAdapterIntegrationTestTimeoutMs,
   );
 
+  test("rejects merge-base diffs before spawning jj", async () => {
+    await expect(
+      JjVcsAdapter.operations["working-tree-diff"]!.load(
+        { kind: "vcs", range: "main", mergeBase: true, staged: false, options: {} },
+        { cwd: tmpdir() },
+      ),
+    ).rejects.toThrow("`hunk diff --merge-base` requires Git VCS mode");
+  });
+
   jjTest("rejects option-like endpoints from direct adapter callers", async () => {
     const repo = createTempJjRepo("hunk-jj-adapter-endpoint-trust-");
     const input = {

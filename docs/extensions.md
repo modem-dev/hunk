@@ -357,8 +357,9 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 adds `mergeBase` to VCS diff
+inputs for `hunk diff --merge-base`; version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -765,6 +766,11 @@ reports as unknown and Hunk synthesizes the added-file diffs for you, skipping
 binaries and files too large to render. Honor `input.options.excludeUntracked`
 when you do, so `--exclude-untracked` still means what it says. The other two
 are covered below.
+
+`working-tree-diff` inputs carry two flags a backend may be unable to honor: `staged`, and
+`mergeBase` (API version 34), which asks for the merge base of `range` and the checked-out revision
+as the old side. Throw a `HunkExtensionUserError` for an unsupported flag; ignoring it shows a
+different comparison from the one requested.
 
 #### Detection order
 

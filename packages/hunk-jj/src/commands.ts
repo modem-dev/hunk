@@ -168,6 +168,14 @@ export function createJjStagedError(input: ExtensionVcsDiffInput) {
   );
 }
 
+/** Return the user-facing error when `--merge-base` is used with Jujutsu. */
+export function createJjMergeBaseError() {
+  return new HunkExtensionUserError(
+    "`hunk diff --merge-base` requires Git VCS mode; Hunk does not support it for Jujutsu.",
+    { suggestions: ['Remove `--merge-base`, or set `vcs = "git"` in Hunk config.'] },
+  );
+}
+
 function createInvalidRevsetError(input: JjBackedInput) {
   if (input.kind === "vcs" && input.rangeEndpoints) {
     const { from, to } = input.rangeEndpoints;

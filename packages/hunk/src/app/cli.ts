@@ -241,6 +241,10 @@ const DIFF_OPTIONS = [
   },
   { flag: "--staged", description: "show staged changes instead of the working tree" },
   { flag: "--cached", description: "alias for --staged" },
+  {
+    flag: "--merge-base",
+    description: "compare from the merge base of <ref> and HEAD instead of <ref> itself (git only)",
+  },
   AUXILIARY_AGENT_OPTIONS.excludeUntracked,
   {
     flag: `--no-${AUXILIARY_AGENT_OPTIONS.excludeUntracked.flag.slice(2)}`,
@@ -289,6 +293,7 @@ export const CLI_REFERENCE_COMMANDS = {
       "hunk diff [target] [-- <pathspec...>]",
       "hunk diff <from> <to> [-- <pathspec...>]",
       "hunk diff --staged [-- <pathspec...>]",
+      "hunk diff --merge-base <ref> [-- <pathspec...>]",
       "hunk diff --files <left> <right>",
     ],
     details: [
@@ -849,6 +854,7 @@ function renderCliHelp() {
     "  hunk diff [target] [-- <pathspec...>]   review working tree changes or compare against a target",
     "  hunk diff <from> <to>                   compare two revisions",
     "  hunk diff --staged [-- <pathspec...>]   review staged changes",
+    "  hunk diff --merge-base <ref>            review a branch with its uncommitted changes (git only)",
     "  hunk diff --files <left> <right>        compare two concrete files",
     "  hunk show [target] [-- <pathspec...>]   review the last commit or a given target",
     "  hunk status [--static | --json]          inspect this workspace and sibling worktrees",
@@ -902,6 +908,7 @@ function renderCliHelp() {
     "",
     "Git diff options:",
     "  --staged, --cached                      review staged changes",
+    "  --merge-base                            compare from the merge base of <ref> and HEAD",
     "  --exclude-untracked                     hide untracked files in working tree reviews",
     "",
     "Notes:",
@@ -1193,6 +1200,7 @@ async function parseDiffCommand(tokens: string[], argv: string[]): Promise<Parse
   await parseStandaloneCommand(command, commandTokens);
 
   const staged = Boolean(parsedOptions.staged) || Boolean(parsedOptions.cached);
+  const mergeBase = Boolean(parsedOptions.mergeBase);
   const options = buildCommonOptions(parsedOptions, argv);
   const normalizedPathspecs = pathspecs.length > 0 ? pathspecs : undefined;
   const files = Array.isArray(parsedOptions.files)
@@ -1207,6 +1215,7 @@ async function parseDiffCommand(tokens: string[], argv: string[]): Promise<Parse
       files ||
       parsedTargets.length > 0 ||
       staged ||
+      mergeBase ||
       normalizedPathspecs
     ) {
       throw new Error("Invalid history review handoff for `hunk diff`.");
@@ -1220,12 +1229,36 @@ async function parseDiffCommand(tokens: string[], argv: string[]): Promise<Parse
   }
 
   if (files) {
-    if (files.length !== 2 || parsedTargets.length > 0 || staged || normalizedPathspecs) {
+    if (
+      files.length !== 2 ||
+      parsedTargets.length > 0 ||
+      staged ||
+      mergeBase ||
+      normalizedPathspecs
+    ) {
       throw new Error(
-        "Use `hunk diff --files <left> <right>` with exactly two file paths and no revision, staged, or pathspec arguments.",
+        "Use `hunk diff --files <left> <right>` with exactly two file paths and no revision, staged, merge-base, or pathspec arguments.",
       );
     }
     return { kind: "diff", left: files[0]!, right: files[1]!, options };
+  }
+
+  if (mergeBase) {
+    if (parsedTargets.length !== 1) {
+      throw new Error(
+        parsedTargets.length === 0
+          ? "`hunk diff --merge-base` needs a ref to find the merge base with, such as `hunk diff --merge-base main`."
+          : "`hunk diff --merge-base` takes exactly one ref. Use `hunk diff <a>...<b>` to compare two commits from their merge base, and put paths after `--`.",
+      );
+    }
+    return {
+      kind: "vcs",
+      range: parsedTargets[0]!,
+      mergeBase,
+      staged,
+      pathspecs: normalizedPathspecs,
+      options,
+    };
   }
 
   if (parsedTargets.length === 0) {
