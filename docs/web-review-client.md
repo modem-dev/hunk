@@ -53,6 +53,7 @@ packages/hunk/src/web/
   notes/noteProjection.ts      places a file's visible notes per line; titles and thread depth
   notes/noteCards.ts           note cards as DOM for Pierre's line annotations
   notes/stmlDom.ts             STML markup to DOM through the shared parser and roles
+  notes/stmlCodeHighlight.ts   Colors STML code blocks with the page's Shiki highlighter
   notes/noteTargets.ts         a picked line or range -> hunk, target, expanded-line proof
   notes/composerViewport.ts    the line `c` writes on; scrolling an open composer into view
   notes/composerStore.ts       open composers per tab; drafts in sessionStorage
