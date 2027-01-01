@@ -324,6 +324,8 @@ export function App({
   const layoutToggleScrollTopRef = useRef<number | null>(null);
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
+  // The menu controller is built after the command table, so the toggle command reaches it here.
+  const toggleMenuCommandRef = useRef<() => void>(() => {});
   // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
   // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
   useEffect(
@@ -1624,6 +1626,7 @@ export function App({
         toggleLineNumbers,
         toggleLineWrap,
         toggleMenuBar,
+        toggleMenu: () => toggleMenuCommandRef.current(),
         toggleFilesPane,
         triggerEditSelectedFile,
         triggerRefreshCurrentInput,
@@ -1651,6 +1654,7 @@ export function App({
     [deleteNoteKeyLabel, editNoteKeyLabel, replyNoteKeyLabel],
   );
   const draftSaveKeyLabel = findAppCommandById(appCommands, "hunk.review.saveNote")?.keyLabels[0];
+  const menuToggleKeyLabel = findAppCommandById(appCommands, "hunk.app.toggleMenu")?.keyLabels[0];
   useExtensionRuntimeBindings({
     commands: appCommands,
     navigation: extensionNavigationBindings,
@@ -1696,6 +1700,7 @@ export function App({
     activeMenuWidth,
     activateCurrentMenuItem,
     closeMenu,
+    getActiveMenuId,
     menuSpecs,
     moveMenuItem,
     openMenu,
@@ -1703,6 +1708,14 @@ export function App({
     switchMenu,
     toggleMenu,
   } = useMenuController(menus);
+
+  toggleMenuCommandRef.current = () => {
+    if (getActiveMenuId()) {
+      closeMenu();
+    } else {
+      openMenu("file");
+    }
+  };
 
   useAppKeyboardShortcuts({
     activeMenuId,
@@ -1739,7 +1752,6 @@ export function App({
     promptActive: statusLineState.prompt !== null,
     moveMenuItem,
     moveThemeSelector,
-    openMenu,
     reviewQuitConfirmOpen,
     confirmReviewQuit,
     cancelReviewQuit,
@@ -1904,6 +1916,7 @@ export function App({
           terminalWidth={terminal.width}
           theme={activeTheme}
           topTitle={topTitle}
+          menuToggleKeyLabel={menuToggleKeyLabel}
           onHoverMenu={(menuId) => {
             if (activeMenuId) {
               openMenu(menuId);

@@ -91,6 +91,21 @@ async function createTestKeyboardApp(keybindings: Record<string, UserKeyBinding>
   return { setup, controller, themeController, edit, list, quit, burst, clickMenuItem, close };
 }
 
+test("the menu toggle is remappable through the shared command catalog", async () => {
+  const app = await createTestKeyboardApp({ "hunk.app.toggleMenu": "x" });
+
+  try {
+    await app.burst("f10");
+    expect(app.setup.captureCharFrame()).not.toContain("Refresh documents");
+    await app.burst("x");
+    expect(app.setup.captureCharFrame()).toContain("Refresh documents");
+    await app.burst("x");
+    expect(app.setup.captureCharFrame()).not.toContain("Refresh documents");
+  } finally {
+    await app.close();
+  }
+});
+
 test("documents ignore all inactive review/history/status names while retaining unknown-command diagnostics and active remaps", async () => {
   const bindings: Record<string, UserKeyBinding> = {};
   const activeNames = new Set<string>();

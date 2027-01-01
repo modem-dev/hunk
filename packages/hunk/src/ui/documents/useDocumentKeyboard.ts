@@ -69,21 +69,15 @@ export function useDocumentKeyboard({
       return;
     }
 
-    if (key.name === "f10") {
-      if (menu.getActiveMenuId()) menu.closeMenu();
-      else menu.openMenu("file");
-      key.preventDefault();
-      return;
-    }
-
     if (menu.getActiveMenuId() && handleMenuKey(key, menu)) {
       key.preventDefault();
       return;
     }
 
-    // Like history menus, a matched document command closes the dropdown;
+    // Like history menus, a matched document command closes an open dropdown;
     // unbound or unknown keys neither run an action nor dismiss it.
+    const menuWasOpen = menu.getActiveMenuId() !== null;
     const command = dispatchAppCommand(commands, key);
-    if (command) menu.closeMenu();
+    if (command && menuWasOpen) menu.closeMenu();
   });
 }

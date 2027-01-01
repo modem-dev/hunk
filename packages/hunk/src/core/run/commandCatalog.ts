@@ -163,6 +163,14 @@ const BUILTIN_COMMANDS = [
     publicToExtensions: true,
   },
   {
+    id: "hunk.app.toggleMenu",
+    title: "Toggle menus",
+    category: "app",
+    defaultKeys: ["f10"],
+    locus: "client-local",
+    publicToExtensions: true,
+  },
+  {
     id: "hunk.review.focusFilter",
     title: "Focus the file filter",
     category: "review",

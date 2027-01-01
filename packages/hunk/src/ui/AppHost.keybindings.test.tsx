@@ -190,6 +190,62 @@ describe("user keybindings", () => {
     });
   });
 
+  test("the menu toggle is remappable through the command table", async () => {
+    const repo = createTestRepo("hunk-keybindings-menu-toggle-");
+    const bootstrap = await launchWithConfig(repo, '[keybindings]\n"hunk.app.toggleMenu" = "f6"\n');
+
+    await withAppHost(bootstrap, async (setup) => {
+      await act(async () => {
+        await setup.mockInput.pressKey("F10");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("Toggle files/filter focus");
+
+      await act(async () => {
+        await setup.mockInput.pressKey("F6");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).toContain("Toggle files/filter focus");
+
+      await act(async () => {
+        await setup.mockInput.pressKey("F6");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("Toggle files/filter focus");
+    });
+  });
+
+  test("a printable menu-toggle chord stays available to the focused filter", async () => {
+    const repo = createTestRepo("hunk-keybindings-menu-toggle-printable-");
+    const bootstrap = await launchWithConfig(repo, '[keybindings]\n"hunk.app.toggleMenu" = "z"\n');
+
+    await withAppHost(bootstrap, async (setup) => {
+      await act(async () => {
+        await setup.mockInput.typeText("z");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).toContain("Toggle files/filter focus");
+
+      await act(async () => {
+        await setup.mockInput.typeText("z");
+      });
+      await flush(setup);
+      expect(setup.captureCharFrame()).not.toContain("Toggle files/filter focus");
+
+      await act(async () => {
+        await setup.mockInput.pressTab();
+      });
+      await flush(setup);
+      await act(async () => {
+        await setup.mockInput.typeText("z");
+      });
+      await flush(setup);
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("filter: z");
+      expect(frame).not.toContain("Toggle files/filter focus");
+    });
+  });
+
   test("a legacy command id remaps the canonical files-pane command", async () => {
     const repo = createTestRepo("hunk-keybindings-files-pane-alias-");
     const bootstrap = await launchWithConfig(

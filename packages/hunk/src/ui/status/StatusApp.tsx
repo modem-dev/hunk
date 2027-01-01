@@ -204,6 +204,7 @@ export function StatusApp({
     if (keymap.issues.length)
       controller.setNotice(keymap.issues.map((issue) => issue.message).join(" · "));
   }, [controller, keymap]);
+  const menuRef = useRef<ReturnType<typeof useMenuController> | null>(null);
   const commands = buildStatusCommands(
     {
       "hunk.status.openSelection": openSelection,
@@ -232,6 +233,12 @@ export function StatusApp({
       "hunk.status.toggleWorktrees": () => controller.toggleWorktrees(),
       "hunk.view.openThemeSelector": themeSelector.openThemeSelector,
       "hunk.app.toggleHelp": () => setShowHelp(true),
+      "hunk.app.toggleMenu": () => {
+        const menu = menuRef.current;
+        if (!menu) return;
+        if (menu.getActiveMenuId()) menu.closeMenu();
+        else menu.openMenu("file");
+      },
       "hunk.app.quit": () => {
         void requestBack();
       },
@@ -292,6 +299,9 @@ export function StatusApp({
     help: [commandItem("hunk.app.toggleHelp")],
   };
   const menu = useMenuController(menus);
+  menuRef.current = menu;
+  const menuToggleKeyLabel = commands.find((command) => command.id === "hunk.app.toggleMenu")
+    ?.keyLabels[0];
   useEffect(() => {
     controller.resume();
     return () => {
@@ -363,11 +373,6 @@ export function StatusApp({
       consume();
       return;
     }
-    if (key.name === "f10") {
-      menu.openMenu("file");
-      consume();
-      return;
-    }
     if (dispatchAppCommand(commands, key)) consume();
   });
   const head =
@@ -394,6 +399,7 @@ export function StatusApp({
           terminalWidth={terminal.width}
           theme={theme}
           topTitle="Workspace status"
+          menuToggleKeyLabel={menuToggleKeyLabel}
           onHoverMenu={(id) => {
             if (menu.activeMenuId) menu.openMenu(id);
           }}
@@ -492,7 +498,7 @@ export function StatusApp({
             pending
               ? "Preparing… · Q cancel"
               : state.notice ||
-                  `${state.loading || state.siblingsLoading ? "Refreshing… · " : ""}${attention} · F10 menu`,
+                  `${state.loading || state.siblingsLoading ? "Refreshing… · " : ""}${attention}${menuToggleKeyLabel ? ` · ${menuToggleKeyLabel} menu` : ""}`,
           ),
           terminal.width,
         )}

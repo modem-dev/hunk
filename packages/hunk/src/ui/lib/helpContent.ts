@@ -10,9 +10,8 @@ import { isCommandEnabled, type AppCommand } from "./appCommands";
  * currently answer to. Remap a command and help says so; unbind it and its row
  * disappears rather than advertising a key that does nothing.
  *
- * A few rows document behavior that is not a command at all (the mouse wheel,
- * F10 opening the menus, which belong to the widgets that own them). Those
- * carry literal key text, and are the only place a key is written by hand.
+ * A few rows document behavior that is not a command at all (the mouse wheel). Those carry
+ * literal key text, and are the only place a key is written by hand.
  *
  * The sections themselves live in `core/run/helpSections.ts`, so the browser page's help
  * overlay groups and words its rows the same way.

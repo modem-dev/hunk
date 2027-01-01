@@ -81,7 +81,6 @@ describe("buildHelpSections", () => {
     const sections = helpSections();
 
     expect(keysFor(sections, "scroll vertically")).toBe("Wheel");
-    expect(keysFor(sections, "open menus")).toBe("F10");
   });
 
   test("a remapped command changes what help advertises", () => {
@@ -92,6 +91,7 @@ describe("buildHelpSections", () => {
 
     expect(keysFor(sections, "previous / next hunk")).toBe("[ / Ctrl+N");
     expect(keysFor(sections, "quit")).toBe("Ctrl+X");
+    expect(keysFor(helpSections({ "hunk.app.toggleMenu": "f2" }), "open menus")).toBe("F2");
     expect(keysFor(helpSections({ "hunk.review.saveNote": "ctrl+enter" }), "save draft note")).toBe(
       "Ctrl+Enter",
     );

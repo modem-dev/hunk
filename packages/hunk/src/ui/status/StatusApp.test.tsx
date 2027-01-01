@@ -67,6 +67,40 @@ test("status accepts every inactive catalog name and registered bundled/user com
   }
 });
 
+test("status opens and closes its menus through the shared remappable toggle command", async () => {
+  const runtime = createTestStatusRuntime();
+  runtime.keybindings = { "hunk.app.toggleMenu": "x" };
+  const controller = new StatusController(runtime);
+  controller.resume = () => {};
+  const outcome = mock(() => undefined);
+  const setup = await testRender(
+    <StatusApp
+      controller={controller}
+      runtime={runtime}
+      themeController={new ThemeController({ initialTheme: "nord" })}
+      sessionViewPreferences={runtime.initialViewPreferences}
+      onOutcome={outcome}
+    />,
+    { width: 120, height: 24 },
+  );
+  try {
+    await act(async () => setup.renderOnce());
+    await act(async () => setup.mockInput.pressKey("F10"));
+    await act(async () => setup.renderOnce());
+    expect(setup.captureCharFrame()).not.toContain("Refresh status");
+    await act(async () => setup.mockInput.pressKey("x"));
+    await act(async () => setup.renderOnce());
+    expect(setup.captureCharFrame()).toContain("Refresh status");
+    await act(async () => setup.mockInput.pressKey("x"));
+    await act(async () => setup.renderOnce());
+    expect(setup.captureCharFrame()).not.toContain("Refresh status");
+  } finally {
+    await act(async () => setup.renderer.destroy());
+    await controller.close();
+    await runtime.extensionSession.shutdown();
+  }
+});
+
 for (const scenario of ["staged", "unstaged", "mixed", "no-index"] as const) {
   test(`status Enter, shortcuts, menu and action strip share supported comparisons: ${scenario}`, async () => {
     const runtime = createTestStatusRuntime();

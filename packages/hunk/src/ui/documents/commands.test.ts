@@ -45,6 +45,7 @@ async function createTestDocumentCommands(treeFocused: boolean) {
       "hunk.app.refresh": () => {},
       "hunk.app.toggleFocusArea": () => {},
       "hunk.app.toggleHelp": () => {},
+      "hunk.app.toggleMenu": () => {},
       "hunk.view.openThemeSelector": () => {},
       "hunk.view.toggleFilesPane": () => {},
       "hunk.view.toggleLineNumbers": () => {},

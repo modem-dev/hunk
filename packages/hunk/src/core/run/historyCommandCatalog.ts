@@ -71,6 +71,7 @@ const HISTORY_COMMANDS = [
     defaultKeys: ["q", "ctrl+c"],
   },
   sharedHistoryCommand("hunk.view.openThemeSelector", "view", "Application"),
+  sharedHistoryCommand("hunk.app.toggleMenu", "view", "Application"),
   {
     id: "hunk.history.toggleGraph",
     title: "Graph view",

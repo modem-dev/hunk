@@ -32,6 +32,7 @@ export const STATUS_COMMAND_CATALOG = [
   },
   { ...builtinAppCommand("hunk.view.openThemeSelector"), id: "hunk.view.openThemeSelector" },
   { ...builtinAppCommand("hunk.app.toggleHelp"), id: "hunk.app.toggleHelp" },
+  { ...builtinAppCommand("hunk.app.toggleMenu"), id: "hunk.app.toggleMenu" },
   { ...builtinAppCommand("hunk.app.quit"), id: "hunk.app.quit" },
 ] as const;
 export type StatusCommandId = (typeof STATUS_COMMAND_CATALOG)[number]["id"];

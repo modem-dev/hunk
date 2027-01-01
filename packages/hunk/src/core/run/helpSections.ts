@@ -5,7 +5,7 @@
  * rather than their keys, so each surface renders the key column from its own live chords:
  * the terminal's help dialog (`ui/lib/helpContent.ts`) and the browser page's help overlay
  * (`web/palette/helpProjection.ts`). A row with literal `keys` documents behavior that is not
- * a command (the mouse wheel, F10).
+ * a command (the mouse wheel).
  */
 /** One documented row, as declared. */
 export type HelpEntrySpec = {
@@ -110,7 +110,7 @@ export const HELP_SECTIONS: readonly HelpSectionSpec[] = [
         description: "edit / reply / delete active note",
       },
       { commandIds: ["hunk.app.toggleFocusArea"], description: "toggle files/filter focus" },
-      { keys: "F10", description: "open menus", terminalOnly: true },
+      { commandIds: ["hunk.app.toggleMenu"], description: "open menus", terminalOnly: true },
       { commandIds: ["hunk.app.refresh"], description: "reload the review" },
       { commandIds: ["hunk.app.quit"], description: "quit" },
     ],
