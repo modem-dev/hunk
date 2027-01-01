@@ -128,6 +128,16 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     apiVersion: 32,
   },
   {
+    repo: "bottercode/hunk-semantic-search",
+    commit: "401b67b35943ca4e0229e2e7a33449cbcd375df5",
+    name: "hunk-semantic-search",
+    summary:
+      "Searches a review by meaning: ask a question and jump to the hunks that answer it, using a local Ollama embedding model.",
+    categories: ["Command", "Line highlighter"],
+    version: "0.1.0",
+    apiVersion: 27,
+  },
+  {
     repo: "bottercode/hunk-why",
     name: "hunk-why",
     summary:
@@ -144,6 +154,16 @@ export const EXTENSION_CATALOG: readonly ExtensionListing[] = [
     categories: ["Pane", "Command"],
     version: "0.1.0",
     apiVersion: 30,
+  },
+  {
+    repo: "danmestas/hunk-fossil",
+    commit: "95d495b56f1599beeff9fda2cca33c2286a6a6aa",
+    name: "hunk-fossil",
+    summary:
+      "Adds Fossil and zit support, so hunk diff and hunk show work inside a checkout of either.",
+    categories: ["VCS backend"],
+    version: "0.1.0",
+    apiVersion: 1,
   },
   {
     repo: "dorshinar/hunk-checkpoint",
