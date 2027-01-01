@@ -77,7 +77,7 @@ function createClient(overrides: Partial<HunkDaemonCliClient>): HunkDaemonCliCli
         "open",
       ],
     }),
-    listSessions: async () => [],
+    listSessions: async () => ({ sessions: [] }),
     getSession: async () => createTestListedSession("session-1"),
     getSelectedContext: async () => createTestSelectedSessionContext(),
     getSessionReview: async (input) => createTestSessionReview(input.includePatch),
@@ -229,7 +229,7 @@ describe("session command compatibility checks", () => {
           }),
           listSessions: async () => {
             listCalls += 1;
-            return [];
+            return { sessions: [] };
           },
         }),
       resolveDaemonAvailability: async () => true,
@@ -849,6 +849,43 @@ describe("session command compatibility checks", () => {
     expect(output).toBe("No active Hunk sessions.\n");
   });
 
+  // Intent: an open window the daemon turned away must not read as "nothing is running".
+  test("session list reports refused windows with the reason, in text and JSON", async () => {
+    const refused = [
+      {
+        sessionId: "session-9",
+        pid: 4321,
+        title: "vendor bump\u001b[31m",
+        cwd: "/repo",
+        repoRoot: "/repo",
+        reason: "This review has 6,000 files.",
+      },
+    ];
+    setSessionCommandTestHooks({
+      createClient: () => createClient({ listSessions: async () => ({ sessions: [], refused }) }),
+      resolveDaemonAvailability: async () => true,
+    });
+    const list = (output: "text" | "json") =>
+      runSessionCommand({ kind: "session", action: "list", output } satisfies SessionCommandInput);
+
+    expect(await list("text")).toBe(
+      [
+        "No active Hunk sessions.",
+        "",
+        "Not registered: vendor bump (pid 4321)",
+        "  path: /repo",
+        "  repo: /repo",
+        "  reason: This review has 6,000 files.",
+        "",
+      ].join("\n"),
+    );
+    expect(JSON.parse(await list("json"))).toEqual({
+      sessions: [],
+      refused,
+      daemon: { available: true },
+    });
+  });
+
   // Intent: the JSON list value must distinguish a down daemon (available: false) from a healthy
   // daemon with zero sessions (available: true). Text output stays unchanged in both states.
   test("list reports daemon unavailable in JSON when no daemon is present", async () => {
@@ -875,7 +912,7 @@ describe("session command compatibility checks", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [createTestListedSession("session-1")],
+          listSessions: async () => ({ sessions: [createTestListedSession("session-1")] }),
         }),
       resolveDaemonAvailability: async () => true,
     });
@@ -1172,7 +1209,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [session],
+          listSessions: async () => ({ sessions: [session] }),
         }),
       resolveDaemonAvailability: async () => true,
     });
@@ -1193,7 +1230,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [createTestListedSession("session-1")],
+          listSessions: async () => ({ sessions: [createTestListedSession("session-1")] }),
         }),
       resolveDaemonAvailability: async () => true,
     });
@@ -1255,7 +1292,7 @@ describe("session list includes terminal metadata", () => {
     setSessionCommandTestHooks({
       createClient: () =>
         createClient({
-          listSessions: async () => [session],
+          listSessions: async () => ({ sessions: [session] }),
         }),
       resolveDaemonAvailability: async () => true,
     });

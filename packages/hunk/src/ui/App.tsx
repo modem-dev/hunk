@@ -348,6 +348,7 @@ export function App({
         ? ({ open }: { open: boolean }) =>
             openSessionReview(hostClient.getRegistration().sessionId, {
               open,
+              offersReviewResources: hostClient.offersReviewResources(),
               openUrl: openReviewUrl,
             })
         : undefined,
@@ -357,12 +358,17 @@ export function App({
     () =>
       openReview
         ? () => {
-            void openReview({ open: true }).then((result) =>
-              showTransientNotice(
-                result.opened
-                  ? "Opened the review in your browser"
-                  : (result.failure ?? "Could not open a browser"),
-              ),
+            void openReview({ open: true }).then(
+              (result) =>
+                showTransientNotice(
+                  result.opened
+                    ? "Opened the review in your browser"
+                    : (result.failure ?? "Could not open a browser"),
+                ),
+              (error: unknown) =>
+                showTransientNotice(
+                  error instanceof Error ? error.message : "Could not open a browser",
+                ),
             );
           }
         : undefined,

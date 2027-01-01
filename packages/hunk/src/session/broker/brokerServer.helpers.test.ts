@@ -169,6 +169,7 @@ describe("handleSessionApiRequest", () => {
       };
     const state = {
       listSessions: record("listSessions", [createTestListedSession({ sessionId: "s-1" })]),
+      listRefusedSessions: record("listRefusedSessions", []),
       getSession: record("getSession", createTestListedSession({ sessionId: "s-1" })),
       getSelectedContext: record("getSelectedContext", { sessionId: "s-1" }),
       getSessionReviewWithResources: record("getSessionReviewWithResources", {
@@ -254,6 +255,7 @@ describe("handleSessionApiRequest", () => {
       expect(response.status).toBe(200);
     }
     expect(calls.map((c) => c.method)).toEqual([
+      "listRefusedSessions",
       "listSessions",
       "getSession",
       "getSelectedContext",

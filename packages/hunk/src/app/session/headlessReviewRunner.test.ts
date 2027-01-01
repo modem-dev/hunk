@@ -90,6 +90,7 @@ function createTestRuntime(
     waitForFirstRegistration: waitForRegistration,
     getRegistration: () => registration,
     getSnapshot: () => snapshots.at(-1)!,
+    offersReviewResources: () => true,
     getConnectionState: () => connectionState,
     replaceSession(next: typeof registration, snapshot: HunkSessionSnapshot) {
       registration = next;

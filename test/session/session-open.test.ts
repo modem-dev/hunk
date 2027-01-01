@@ -106,4 +106,21 @@ describe("hunk session open against a terminal session", () => {
       "Opened session session-open-1 in your browser.\n",
     );
   });
+
+  test("a review the daemon has no contents for is refused instead of opening a dead page", async () => {
+    const opened: string[] = [];
+    for (const open of [true, false]) {
+      await expect(
+        openSessionReview(SESSION_ID, {
+          open,
+          offersReviewResources: false,
+          openUrl: async (url) => {
+            opened.push(url);
+            return { ok: true };
+          },
+        }),
+      ).rejects.toThrow("too large to open in a browser");
+    }
+    expect(opened).toEqual([]);
+  });
 });

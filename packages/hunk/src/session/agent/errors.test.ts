@@ -11,6 +11,7 @@ import {
   noDiffFileMatchesMessage,
   noLiveCommentMatchesMessage,
   RELOAD_SEPARATOR_MESSAGE,
+  REVIEW_PATCHES_TOO_LARGE_MESSAGE,
   reviewResourceUnavailableMessage,
   userNoteNotEditableMessage,
 } from "./errors";
@@ -127,6 +128,7 @@ describe("agent error messages", () => {
         recommendedAction: "restart-daemon",
       }).message,
       reviewResourceUnavailableMessage("src/App.tsx"),
+      REVIEW_PATCHES_TOO_LARGE_MESSAGE,
       constraintViolationMessage(COMMENT_CHANGE_CONSTRAINT),
       noLiveCommentMatchesMessage("mcp:1"),
       userNoteNotEditableMessage("user:1"),

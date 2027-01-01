@@ -754,6 +754,50 @@ describe("Hunk session daemon client", () => {
     }
   });
 
+  // Notes share the per-session bound with the registration, so the catalog gives way to them and
+  // comes back when they are removed; the session stays registered throughout.
+  test("trades the resource catalog for notes as a large review's snapshot grows and shrinks", () => {
+    const registration = createRegistration();
+    const withCatalog = {
+      ...registration,
+      info: {
+        ...registration.info,
+        reviewCatalog: {
+          generation: "generation:test:0",
+          // Only its size matters here: with the large snapshot it passes the 4 MiB bound.
+          fileKeysByRuntimeId: { "file-1": "x".repeat(3 * 1024 * 1024) },
+          resources: [],
+        },
+      },
+    };
+    const client = new SessionBrokerClient(withCatalog, createSnapshot());
+    const sent: Array<{ kind: string; catalog?: boolean }> = [];
+    clientTestAccess(client).connection = {
+      stop() {},
+      updateSnapshot: () => sent.push({ kind: "snapshot" }),
+      replaceSession: (next: typeof registration) =>
+        sent.push({ kind: "register", catalog: next.info.reviewCatalog !== undefined }),
+    } as never;
+    const large = { ...createSnapshot(), updatedAt: "x".repeat(2 * 1024 * 1024) };
+
+    expect(client.offersReviewResources()).toBe(true);
+    client.updateSnapshot(createSnapshot());
+    client.updateSnapshot(large);
+    expect(client.offersReviewResources()).toBe(false);
+    client.updateSnapshot({ ...large });
+    client.updateSnapshot(createSnapshot());
+
+    expect(sent).toEqual([
+      { kind: "snapshot" },
+      { kind: "register", catalog: false },
+      { kind: "snapshot" },
+      { kind: "register", catalog: true },
+    ]);
+    // The host still owns the whole registration; only what is sent changes.
+    expect(client.getRegistration()).toBe(withCatalog);
+    client.stop();
+  });
+
   test("keeps a parser refusal waiting for a replacement review, whatever the snapshot", () => {
     const webSockets = installWebSocketObserverTest();
     captureBrokerWarningsTest();
@@ -871,6 +915,8 @@ describe("Hunk session daemon client", () => {
     const registration = createRegistration();
     const oversized = {
       ...registration,
+      // The daemon lists a refusal only while the refused window is running.
+      pid: process.pid,
       info: {
         ...registration.info,
         files: Array.from({ length: MAX_REGISTRATION_FILES + 1 }, (_, index) =>
@@ -907,16 +953,29 @@ describe("Hunk session daemon client", () => {
       expect(notices).toEqual(refusedNotices);
       expect(notices.at(-1)).toBe(HUNK_DAEMON_REGISTRATION_REJECTED_MESSAGE);
       expect(messages).toEqual([]);
-      expect(await createHttpHunkSessionCliClient().listSessions()).toHaveLength(0);
+      expect(await createHttpHunkSessionCliClient().listSessions()).toEqual({
+        sessions: [],
+        refused: [
+          {
+            sessionId: registration.sessionId,
+            pid: process.pid,
+            title: registration.info.title,
+            cwd: registration.cwd,
+            ...(registration.repoRoot ? { repoRoot: registration.repoRoot } : {}),
+            reason: expect.stringContaining("This review has 5,001 files"),
+          },
+        ],
+      });
 
-      client.replaceSession(registration, createSnapshot());
+      client.replaceSession({ ...registration, pid: process.pid }, createSnapshot());
       clock.advanceByTest(10);
       await waitUntil(
         "accepted smaller review",
-        async () => (await createHttpHunkSessionCliClient().listSessions()).length === 1,
+        async () => (await createHttpHunkSessionCliClient().listSessions()).sessions.length === 1,
         3_000,
         10,
       );
+      expect((await createHttpHunkSessionCliClient().listSessions()).refused).toBeUndefined();
       expect(clientTestAccess(client).connection).toBe(connection);
       expect(client.getConnectionState()).toEqual({ status: "connected" });
       expect(messages).toEqual([]);
@@ -1376,7 +1435,7 @@ describe("Hunk session daemon client", () => {
                 await createHttpHunkSessionCliClient({
                   timeoutMs: 250,
                 }).listSessions()
-              ).length === 1
+              ).sessions.length === 1
             );
           } catch {
             return false;
@@ -1474,7 +1533,7 @@ describe("Hunk session daemon client", () => {
                 await createHttpHunkSessionCliClient({
                   timeoutMs: 250,
                 }).listSessions()
-              ).length === 1
+              ).sessions.length === 1
             );
           } catch {
             return false;
@@ -1500,7 +1559,7 @@ describe("Hunk session daemon client", () => {
                 await createHttpHunkSessionCliClient({
                   timeoutMs: 250,
                 }).listSessions()
-              ).length === 1
+              ).sessions.length === 1
             );
           } catch {
             return false;

@@ -92,7 +92,8 @@ function resolveRuntimeBaseDir(env: NodeJS.ProcessEnv = process.env) {
   return typeof process.getuid === "function" ? join(homedir(), ".hunk") : tmpdir();
 }
 
-function isRunningPid(pid: number) {
+/** Report whether one process exists, counting one this user may not signal. */
+export function isRunningPid(pid: number) {
   if (!Number.isInteger(pid) || pid <= 0) {
     return false;
   }

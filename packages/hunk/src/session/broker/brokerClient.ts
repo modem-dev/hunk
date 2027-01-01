@@ -20,7 +20,7 @@ import {
 } from "./brokerLauncher";
 import { adaptWebSocket } from "./webSocketAdapter";
 import { hunkSessionProtocolParsers } from "./protocolParsers";
-import { assessSessionRegistration } from "./registrationAdmission";
+import { assessSessionRegistration, fitSessionRegistration } from "./registrationAdmission";
 import {
   loadOrCreateHunkSessionBrokerCredentials,
   type HunkSessionBrokerCredentials,
@@ -199,6 +199,8 @@ export class SessionBrokerClient {
   private credentials: HunkSessionBrokerCredentials | null = null;
   private incumbentWait: IncumbentWait | null = null;
   private connectionState: HunkDaemonConnectionState = { status: "connected" };
+  /** What the daemon is sent for `registration`: the same, or without a catalog it cannot hold. */
+  private publishedRegistration: SessionRegistration<HunkSessionInfo>;
   private readonly noticeListeners = new Set<(notice: string | null) => void>();
   private readonly lifecycleClock: SessionBrokerLifecycleClock;
   /** Whether a daemon has accepted this client once; settles every first-registration wait. */
@@ -215,6 +217,7 @@ export class SessionBrokerClient {
     private timing: SessionBrokerClientOptions = {},
   ) {
     this.lifecycleClock = timing.lifecycleClock ?? createNativeSessionBrokerLifecycleClock();
+    this.publishedRegistration = fitSessionRegistration(registration, snapshot);
   }
 
   start() {
@@ -271,6 +274,11 @@ export class SessionBrokerClient {
   /** The snapshot this client registers with and keeps the daemon updated to. */
   getSnapshot() {
     return this.snapshot;
+  }
+
+  /** Whether the daemon was offered this review's contents, which its browser page reads. */
+  offersReviewResources() {
+    return this.publishedRegistration.info.reviewCatalog !== undefined;
   }
 
   /**
@@ -370,7 +378,9 @@ export class SessionBrokerClient {
     // Let the connection validate/send first. If it throws, the client keeps
     // serving the previous registration and snapshot as one coherent pair.
     const wait = this.incumbentWait;
-    this.connection?.replaceSession(registration, snapshot);
+    const published = fitSessionRegistration(registration, snapshot);
+    this.connection?.replaceSession(published, snapshot);
+    this.publishedRegistration = published;
     this.registration = registration;
     this.snapshot = snapshot;
     // Release only the refusal this replacement retries, after the local pair commits. A newer
@@ -440,14 +450,22 @@ export class SessionBrokerClient {
 
   updateSnapshot(snapshot: SessionSnapshot<HunkSessionState>) {
     this.snapshot = snapshot;
-    this.connection?.updateSnapshot(snapshot);
+    // Notes count against the same bound as the registration, so adding or removing them can
+    // change whether the review's resource catalog still fits beside them.
+    const published = fitSessionRegistration(this.registration, snapshot);
+    if (published === this.publishedRegistration) {
+      this.connection?.updateSnapshot(snapshot);
+    } else {
+      this.connection?.replaceSession(published, snapshot);
+      this.publishedRegistration = published;
+    }
     // A size refusal outlives every snapshot that is still too large, but notes removed from a
     // review near the bound can bring the pair back under it; the next reconnect then registers.
     const wait = this.incumbentWait;
     if (
       wait?.kind === "payload" &&
       wait.oversized &&
-      assessSessionRegistration(this.registration, snapshot).ok
+      assessSessionRegistration(this.publishedRegistration, snapshot).ok
     ) {
       this.incumbentWait = null;
     }
@@ -482,7 +500,7 @@ export class SessionBrokerClient {
     >({
       url: `${config.wsOrigin}${SESSION_BROKER_SOCKET_PATH}`,
       createSocket: (url) => adaptWebSocket(new WebSocket(url)),
-      registration: this.registration,
+      registration: this.publishedRegistration,
       snapshot: this.snapshot,
       bridge: this.bridge,
       protocolParsers: hunkSessionProtocolParsers,
@@ -565,7 +583,7 @@ export class SessionBrokerClient {
         } else if (
           isRegistrationRejection(event) ||
           isOversizedRegistrationRejection(event, () =>
-            assessSessionRegistration(this.registration, this.snapshot),
+            assessSessionRegistration(this.publishedRegistration, this.snapshot),
           )
         ) {
           // Publish ownership before subscribers can synchronously replace the review or stop.

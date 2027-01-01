@@ -319,7 +319,9 @@ describe("text output formatting", () => {
           "comment-clear",
         ],
       }),
-      listSessions: async () => [createTestListedSession({ sessionId: "session-1" })],
+      listSessions: async () => ({
+        sessions: [createTestListedSession({ sessionId: "session-1" })],
+      }),
       reloadSession: async () => ({
         sessionId: "session-1",
         inputKind: "show",
