@@ -14,6 +14,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import { buildDiffFile, type BuildDiffFileOptions } from "./diffFile";
 import { splitPatchIntoFileChunks, findPatchChunk } from "../patch/chunks";
 import { sanitizePatch, stripTerminalControl } from "../patch/sanitize";
+import { applyPlainHeaderPaths } from "../patch/plainHeader";
 import { applySanitizedGitFilePaths, type SanitizedGitPatch } from "../patch/gitFormat";
 import type {
   Changeset,
@@ -183,20 +184,16 @@ export function changesetFromPatch(
     agentSummary: sidecar?.summary,
     files: metadataFiles.map((metadata, index) => {
       const decodedPaths = sanitizedPatch.filePaths[index];
-      const normalizedMetadata = applySanitizedGitFilePaths(metadata, decodedPaths);
+      const patch = findPatchChunk(metadata, chunks, index);
+      const normalizedMetadata = decodedPaths
+        ? applySanitizedGitFilePaths(metadata, decodedPaths)
+        : applyPlainHeaderPaths(metadata, patch);
 
-      return buildDiffFile(
-        normalizedMetadata,
-        findPatchChunk(metadata, chunks, index),
-        index,
-        sourceLabel,
-        sidecar,
-        {
-          ...perFileOptions,
-          pathsAreExact: Boolean(decodedPaths),
-          lineMoveKinds: hasLineMoveKinds(lineMoveKinds[index]) ? lineMoveKinds[index] : undefined,
-        },
-      );
+      return buildDiffFile(normalizedMetadata, patch, index, sourceLabel, sidecar, {
+        ...perFileOptions,
+        pathsAreExact: Boolean(decodedPaths),
+        lineMoveKinds: hasLineMoveKinds(lineMoveKinds[index]) ? lineMoveKinds[index] : undefined,
+      });
     }),
   };
 }
@@ -274,20 +271,16 @@ function changesetFromPatchChunks(
   /** Preserve exact paths and fetchers when recovering one parsed file. */
   const pushParsedFile = (metadata: FileDiffMetadata) => {
     const decodedPaths = sanitizedPatch.filePaths[index];
-    const normalizedMetadata = applySanitizedGitFilePaths(metadata, decodedPaths);
+    const patch = findPatchChunk(metadata, chunks, index);
+    const normalizedMetadata = decodedPaths
+      ? applySanitizedGitFilePaths(metadata, decodedPaths)
+      : applyPlainHeaderPaths(metadata, patch);
     files.push(
-      buildDiffFile(
-        normalizedMetadata,
-        findPatchChunk(metadata, chunks, index),
-        index,
-        sourceLabel,
-        sidecar,
-        {
-          ...perFileOptions,
-          pathsAreExact: Boolean(decodedPaths),
-          lineMoveKinds: hasLineMoveKinds(lineMoveKinds[index]) ? lineMoveKinds[index] : undefined,
-        },
-      ),
+      buildDiffFile(normalizedMetadata, patch, index, sourceLabel, sidecar, {
+        ...perFileOptions,
+        pathsAreExact: Boolean(decodedPaths),
+        lineMoveKinds: hasLineMoveKinds(lineMoveKinds[index]) ? lineMoveKinds[index] : undefined,
+      }),
     );
     index += 1;
   };
