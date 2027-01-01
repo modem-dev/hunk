@@ -29,6 +29,7 @@ import {
   lowerAppCommandToReviewIntent,
   type AppCommandCatalogEntry,
 } from "../../core/run/commandCatalog";
+import { reviewNoteLocationWords } from "../../core/review/noteLabels";
 import type { ReviewSharedState } from "../../session/reviewSharedState";
 import { reviewActionFailure } from "../actions/reviewActions";
 import { REVIEW_SESSION_ENDED_MESSAGE } from "../session/failureMessages";
@@ -43,7 +44,6 @@ import { reviewNoteLineTarget, reviewNoteRangeTarget } from "../notes/noteTarget
 import type { ReviewSession } from "../session/reviewSession";
 import { planReviewFileRender } from "../stream/fileProjection";
 import type { ReviewStreamController } from "../stream/ReviewStream";
-import { webNoteLocationLabel } from "../format/noteLocation";
 import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { FilterEditSequence } from "./filterEdits";
 import { focusIsWithin, focusNoteCard, focusReviewStream } from "./focusReturn";
@@ -54,8 +54,8 @@ export const FILTER_DEBOUNCE_MS = 300;
 /** Where one composer goes, in the words its header shows. */
 function composerLocation(composer: NoteComposer) {
   if (composer.target && "preferred" in composer.target)
-    return webNoteLocationLabel(composer.target);
-  return webNoteLocationLabel(
+    return reviewNoteLocationWords(composer.target);
+  return reviewNoteLocationWords(
     composer.side === "old"
       ? { oldRange: [composer.line, composer.line] }
       : { newRange: [composer.line, composer.line] },

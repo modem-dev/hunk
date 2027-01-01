@@ -8,7 +8,6 @@ import {
   planReviewFileNotes,
   reviewComposerPlacement,
   reviewNotePlacement,
-  webNoteAuthor,
 } from "./noteProjection";
 
 /** Two hunks: new lines 10–14 and 40–44. */
@@ -89,7 +88,7 @@ describe("reviewComposerPlacement", () => {
   });
 });
 
-describe("webNoteAuthor", () => {
+describe("note card authors", () => {
   test("names a note written through the review link as a reviewer from a browser", () => {
     const fromLink = createTestNote("link", 12, {
       source: "user",
@@ -102,24 +101,6 @@ describe("webNoteAuthor", () => {
       sidecar: [],
     }).flatMap((group) => group.cards);
     expect(card!.author).toEqual({ kind: "person", name: "Reviewer", role: "browser" });
-  });
-
-  test("uses the author name, else the origin's word, and drops a chip that repeats it", () => {
-    expect(webNoteAuthor(createTestNote("a", 12, { author: "sonnet" }))).toEqual({
-      kind: "agent",
-      name: "sonnet",
-      role: "agent",
-    });
-    expect(webNoteAuthor(createTestNote("b", 12))).toEqual({ kind: "agent", name: "Agent" });
-    expect(webNoteAuthor(createTestNote("c", 12, { source: "user", author: "user" }))).toEqual({
-      kind: "person",
-      name: "Reviewer",
-    });
-    expect(
-      webNoteAuthor(
-        createTestNote("d", 12, { source: "user", originalSource: "browser", author: "Ana" }),
-      ),
-    ).toEqual({ kind: "person", name: "Ana", role: "browser" });
   });
 });
 
