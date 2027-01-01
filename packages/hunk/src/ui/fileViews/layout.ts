@@ -24,6 +24,7 @@ export const FILE_VIEW_MAX_CODE_DOCUMENT_LANGUAGE_LENGTH = 100;
 export const FILE_VIEW_MAX_LAYOUT_HEIGHT = 100_000;
 
 const FILE_VIEW_TONES = new Set(["muted", "accent", "accent-muted", "syntax", "added", "removed"]);
+const FILE_VIEW_ROW_BACKGROUNDS = new Set(["added", "removed"]);
 const FILE_VIEW_TEXT_ATTRIBUTES = new Set(["bold", "italic", "underline", "strikethrough"]);
 
 export interface ValidatedFileViewLayout {
@@ -220,6 +221,10 @@ function validateFileViewLayoutWithMeasurer(
       return { valid: false, issue: `rows[${index}] repeats id "${row.id}"` };
     }
     ids.add(row.id);
+    const background = row.background;
+    if (background !== undefined && !FILE_VIEW_ROW_BACKGROUNDS.has(background)) {
+      return { valid: false, issue: `rows[${index}] contains an invalid background` };
+    }
     const component = row.component;
     let componentSnapshot: ExtensionFileViewRow["component"];
     if (component !== undefined) {
@@ -442,6 +447,7 @@ function validateFileViewLayoutWithMeasurer(
       Object.freeze({
         id: row.id,
         spans: Object.freeze(spans),
+        ...(background === undefined ? {} : { background }),
         ...(sourceRangesSnapshot === undefined ? {} : { sourceRanges: sourceRangesSnapshot }),
         ...(componentSnapshot === undefined ? {} : { component: componentSnapshot }),
       }),

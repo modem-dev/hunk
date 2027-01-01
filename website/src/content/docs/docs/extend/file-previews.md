@@ -7,7 +7,7 @@ description: Add opt-in file presentations that keep Hunk's review navigation, s
 
 A preview is still part of Hunk's normal review stream. Hunk keeps control of file ordering, measurement, scrolling, windowing, hunk navigation, selection, and inline notes. The extension describes deterministic rows; it does not replace the review pane.
 
-The base file-view API is experimental and requires extension API version 2. Host-owned syntax paint for file-view code documents requires API version 28.
+The base file-view API is experimental and requires extension API version 2. Host-owned syntax paint for file-view code documents requires API version 28, and row backgrounds require API version 34.
 
 ## What users see
 
@@ -118,6 +118,21 @@ Each row needs a stable `id` and a symbolic `spans` array. A span contains text 
 ```
 
 Tones are `muted`, `accent`, `accent-muted`, `syntax`, `added`, and `removed`. Attributes are `bold`, `italic`, `underline`, and `strikethrough`. Span text cannot contain newlines; create a separate row for each line. Hunk maps tones to the active theme while painting, so changing themes does not require a new layout.
+
+Set a row's optional `background` to `added` or `removed` (API version 34) to paint the complete row with the background the raw diff uses for that kind of line:
+
+```ts
+{
+  id: "new:12",
+  background: "added",
+  spans: [
+    { text: "12 + ", tone: "muted" },
+    { text: newLine, syntax: { documentId: "new", line: 12 } },
+  ],
+}
+```
+
+This keeps changed code recognizable when syntax colors replace span tones. The selected-hunk background replaces the tint and the current-line highlight shifts it, so keep a `+`/`-` marker in the row too. The background covers the whole row, including one that shows old and new code side by side, and never changes layout.
 
 `hunkRows` has one entry for every item in `input.file.hunks`, in the same order. Each entry is an inclusive, zero-based extent into `rows`. Hunk uses these extents for `[`/`]` navigation and selected-hunk highlighting even when several preview rows represent one source hunk.
 
