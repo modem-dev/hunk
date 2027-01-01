@@ -1,0 +1,10 @@
+{
+  "name": "hunk-coverage-lens-extension",
+  "private": true,
+  "hunk": {
+    "extensions": [
+      "./index.tsx"
+    ],
+    "apiVersion": 26
+  }
+}
