@@ -26,7 +26,7 @@ Hunk navigation stays review-wide: hunk and file shortcuts move through the same
 
 `/` opens a `less`-style prompt on the status row. Enter jumps to the next hunk containing the text (case-insensitive until the query has an uppercase letter), `n` / `N` repeat in either direction and wrap, the status row reports `[i/n] path:line`, and every match is marked inside the diff with the landed line inverted. Reopening `/` shows the last query: Escape clears it, and submitting the emptied prompt ends the search.
 
-`↑` / `↓` and `k` / `j` move a highlighted current line, and the view scrolls only far enough to keep it visible. Paging or scrolling past it moves it to the nearest line still on screen, and `c` anchors a note on it. Pick the marker from the View menu, or set [`cursor_line`](/docs/configure/layout-and-display/): `number` marks only the line number, and `off` turns the marker off and lets `↑` / `↓` and `k` / `j` scroll the view one row at a time instead.
+`↑` / `↓` and `k` / `j` move a highlighted current line, and the view scrolls only far enough to keep it visible. `d` / `u` move it by half a screen of rendered rows, and `g` / `G` move it to the first or last line, with the view following in the same way; pressing `u` after `d` returns to the line you left. Where no line is within a screen, such as inside a tall note, `d` / `u` scroll the view instead. Paging with `Space`, `f`, or `b`, or scrolling past the current line, moves it to the nearest line still on screen, and `c` anchors a note on it. Pick the marker from the View menu, or set [`cursor_line`](/docs/configure/layout-and-display/): `number` marks only the line number, and `off` turns the marker off and lets these keys scroll the view instead.
 
 ## Change the view
 

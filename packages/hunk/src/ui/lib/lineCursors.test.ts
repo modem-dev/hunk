@@ -16,6 +16,7 @@ import {
   createLineCursorStabilizer,
   EMPTY_LINE_CURSORS,
   findLineCursorAt,
+  findLineCursorByRows,
   firstLineCursorInHunk,
   resolveLineCursor,
   type LineCursor,
@@ -382,6 +383,63 @@ describe("resolveLineCursor", () => {
 
   test("gives up when there is no cursor to resolve", () => {
     expect(resolveLineCursor(cursors, null)).toBeNull();
+  });
+});
+
+describe("findLineCursorByRows", () => {
+  /** Lay out stops at explicit stream rows and jump between them. */
+  function jump(rowsByLine: { top: number; height?: number }[], fromTop: number, rows: number) {
+    const stops = rowsByLine.map(
+      (_, index): LineCursor => ({
+        fileId: "alpha",
+        hunkIndex: 0,
+        stableKey: `line:0:new:${index + 1}`,
+        target: { side: "new", line: index + 1 },
+      }),
+    );
+    const boundsOf = (cursor: LineCursor) => {
+      const { top, height = 1 } = rowsByLine[cursor.target.line - 1]!;
+      return { top, height };
+    };
+    return (
+      findLineCursorByRows({
+        boundsOf,
+        cursors: createTestLineCursorList(stops),
+        fromTop,
+        maxGap: 10,
+        rows,
+        sectionBoundsOf: () => ({ top: 0, height: 1000 }),
+      })?.target.line ?? null
+    );
+  }
+
+  test("counts the rows that wrapped lines and notes draw", () => {
+    // Line 2 wraps over four rows, and a six-row note sits below line 3.
+    const lines = [{ top: 0 }, { top: 1, height: 4 }, { top: 5 }, { top: 12 }, { top: 13 }];
+
+    expect(jump(lines, 0, 5)).toBe(3);
+    expect(jump(lines, 5, 5)).toBe(4);
+    expect(jump(lines, 13, -5)).toBe(3);
+    // The wrapped line starts exactly four rows up, although it ends below that row.
+    expect(jump(lines, 5, -4)).toBe(2);
+  });
+
+  test("stops at the ends and reports when no line lies further that way", () => {
+    const lines = [{ top: 2 }, { top: 3 }, { top: 4 }];
+
+    expect(jump(lines, 3, 5)).toBe(3);
+    expect(jump(lines, 3, -5)).toBe(1);
+    expect(jump(lines, 4, 5)).toBeNull();
+    expect(jump(lines, 2, -5)).toBeNull();
+  });
+
+  test("refuses to pass over more rows than one screen shows", () => {
+    // A tall note, then a wrapped line taller than the screen.
+    const lines = [{ top: 0 }, { top: 40 }, { top: 41, height: 30 }, { top: 71 }];
+
+    expect(jump(lines, 0, 10)).toBeNull();
+    expect(jump(lines, 40, -10)).toBeNull();
+    expect(jump(lines, 40, 1)).toBeNull();
   });
 });
 

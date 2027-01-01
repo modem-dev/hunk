@@ -18,6 +18,9 @@ export type ReviewVerticalStop =
       stableKey: string;
     };
 
+/** Find the source line a number of rendered rows away from one stop, if the view can follow it. */
+export type LineByRowsLookup = (from: ReviewVerticalStop, rows: number) => LineCursor | null;
+
 type ReviewNoteStop = Extract<ReviewVerticalStop, { kind: "note" }>;
 
 /** Mixed stops in rendered order, enumerated file by file as each is visited. */

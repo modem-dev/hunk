@@ -278,6 +278,27 @@ function firstCursorFrom(
   return cursors.last();
 }
 
+/** Find the last cursor that starts above `edge` and whose rows do not reach past it. */
+function lastCursorBefore(
+  cursors: LineCursorList,
+  boundsOf: LineCursorBoundsLookup,
+  sectionBoundsOf: FileSectionBoundsLookup,
+  edge: number,
+  reachesPast: (bounds: VerticalBounds) => boolean,
+) {
+  const { fileIds } = cursors;
+  // Sections that start below the edge cannot hold it, so their rows are never measured.
+  let fileIndex = firstIndexWhere(fileIds, sectionBoundsOf, (bounds) => bounds.top >= edge) - 1;
+
+  for (; fileIndex >= 0; fileIndex -= 1) {
+    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
+    const index = firstIndexWhere(fileCursors, boundsOf, reachesPast);
+    if (index > 0) return fileCursors[index - 1];
+  }
+
+  return cursors.first();
+}
+
 /** Find the last cursor whose row ends at or above the viewport's bottom edge. */
 function lastCursorWithin(
   cursors: LineCursorList,
@@ -285,22 +306,56 @@ function lastCursorWithin(
   sectionBoundsOf: FileSectionBoundsLookup,
   viewportBottom: number,
 ) {
-  const { fileIds } = cursors;
-  // Sections that start below the edge cannot hold it, so their rows are never measured.
-  let fileIndex =
-    firstIndexWhere(fileIds, sectionBoundsOf, (bounds) => bounds.top >= viewportBottom) - 1;
+  return lastCursorBefore(
+    cursors,
+    boundsOf,
+    sectionBoundsOf,
+    viewportBottom,
+    (bounds) => bounds.top + bounds.height > viewportBottom,
+  );
+}
 
-  for (; fileIndex >= 0; fileIndex -= 1) {
-    const fileCursors = cursors.inFile(fileIds[fileIndex]!);
-    const index = firstIndexWhere(
-      fileCursors,
-      boundsOf,
-      (bounds) => bounds.top + bounds.height > viewportBottom,
-    );
-    if (index > 0) return fileCursors[index - 1];
-  }
+/**
+ * Find the line a jump of `rows` rendered rows lands on: the nearest one at least that far away,
+ * or the last one before the end of the stream.
+ *
+ * Wrapped lines, note cards, and headers all count by the rows they draw. Returns null when no line
+ * lies that way, or when reaching the next one would pass over more than `maxGap` further rows that
+ * the reviewer has not seen, so the caller can scroll through them instead.
+ */
+export function findLineCursorByRows({
+  boundsOf,
+  cursors,
+  fromTop,
+  maxGap,
+  rows,
+  sectionBoundsOf,
+}: {
+  boundsOf: LineCursorBoundsLookup;
+  cursors: LineCursorList;
+  fromTop: number;
+  maxGap: number;
+  rows: number;
+  sectionBoundsOf: FileSectionBoundsLookup;
+}): LineCursor | null {
+  const targetTop = fromTop + rows;
+  const cursor =
+    rows > 0
+      ? firstCursorFrom(cursors, boundsOf, sectionBoundsOf, targetTop)
+      : // Where a line starts decides how far away it is, however many rows it wraps over.
+        lastCursorBefore(
+          cursors,
+          boundsOf,
+          sectionBoundsOf,
+          targetTop + 1,
+          (bounds) => bounds.top > targetTop,
+        );
+  const bounds = cursor && boundsOf(cursor);
+  if (!bounds) return null;
 
-  return cursors.first();
+  if (rows > 0 ? bounds.top <= fromTop : bounds.top >= fromTop) return null;
+  const farRow = rows > 0 ? bounds.top + bounds.height - 1 : bounds.top;
+  return Math.abs(farRow - fromTop) <= Math.abs(rows) + maxGap ? cursor : null;
 }
 
 /** Keep the current line inside the viewport after the reviewer scrolls past it. */

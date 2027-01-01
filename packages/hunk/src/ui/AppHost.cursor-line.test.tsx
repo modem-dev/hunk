@@ -257,4 +257,48 @@ describe("current line highlight", () => {
       });
     }
   });
+
+  test("half pages move the current line, or scroll while the marker is off", async () => {
+    /** Press `d` on a file taller than the view and return the first line still on screen. */
+    async function firstLineAfterHalfPage(cursorLine: CursorLine) {
+      const content = Array.from({ length: 60 }, (_, index) => `const row${index} = 1;`);
+      const setup = await testRender(
+        <AppHost
+          bootstrap={
+            {
+              ...createTestVcsAppBootstrap({
+                files: [
+                  createTestDiffFile({
+                    id: "tall",
+                    path: "tall.ts",
+                    before: "",
+                    after: lines(...content),
+                  }),
+                ],
+                initialMode: "unified",
+              }),
+              initialCursorLine: cursorLine,
+            } as never
+          }
+        />,
+        { width: 120, height: 40 },
+      );
+
+      try {
+        await flush(setup);
+        await act(async () => {
+          await Bun.sleep(60);
+          await setup.renderOnce();
+          await setup.mockInput.typeText("d");
+        });
+        await flush(setup);
+        return /row(\d+) /.exec(setup.captureCharFrame())?.[1];
+      } finally {
+        await act(async () => setup.renderer.destroy());
+      }
+    }
+
+    expect(await firstLineAfterHalfPage("row")).toBe("0");
+    expect(Number(await firstLineAfterHalfPage("off"))).toBeGreaterThan(10);
+  });
 });

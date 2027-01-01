@@ -1436,6 +1436,8 @@ export default function (hunk) {
       );
       expect(commandTop).toContain("first.ts");
 
+      // The first half page moves the current line within the screen; the second takes the view along.
+      await session.press(["ctrl", "d"]);
       const controlDown = await harness.pressAndWaitForSnapshot(
         session,
         ["ctrl", "d"],
@@ -1443,6 +1445,7 @@ export default function (hunk) {
         20_000,
       );
       expect(controlDown).toContain("first.ts");
+      await session.press(["ctrl", "u"]);
       await harness.pressAndWaitForSnapshot(
         session,
         ["ctrl", "u"],

@@ -128,6 +128,8 @@ describe("PTY pager", () => {
       expect(initial).toContain("before_01");
       expect(initial).not.toContain("before_12");
 
+      // The first half page moves the current line within the screen; the second takes the view along.
+      await session.press(["ctrl", "d"]);
       const halfPaged = await harness.pressAndWaitForSnapshot(
         session,
         ["ctrl", "d"],

@@ -117,7 +117,7 @@ import {
 } from "./lib/sessionRegistrations";
 import type { CurrentLineAlignment } from "./lib/hunkScroll";
 import { EMPTY_LINE_CURSORS } from "./lib/lineCursors";
-import { EMPTY_REVIEW_VERTICAL_STOPS } from "./lib/reviewVerticalStops";
+import { EMPTY_REVIEW_VERTICAL_STOPS, type LineByRowsLookup } from "./lib/reviewVerticalStops";
 import { useFilePresentationController } from "./fileViews/useFilePresentationController";
 import { useFilePresentationRendering } from "./fileViews/useFilePresentationRendering";
 import { mergeLineHighlightMaps } from "./highlights/merge";
@@ -321,6 +321,7 @@ export function App({
   const layoutToggleScrollTopRef = useRef<number | null>(null);
   const cancelCopySelectionRef = useRef<(() => void) | null>(null);
   const selectionActionsRef = useRef<ReviewSelectionActionsHandle | null>(null);
+  const lineByRowsRef = useRef<LineByRowsLookup | null>(null);
   // A VTE terminal sends its Ctrl-Shift-C copy shortcut as Ctrl-C, so copy a held selection
   // instead of ending the session and its notes. Clearing it leaves the next Ctrl-C to quit.
   useEffect(
@@ -1087,17 +1088,21 @@ export function App({
     };
   }, [onFirstFrameReady, renderer]);
 
-  /** Scroll the main review pane by line steps, viewport fractions, or whole-content jumps. */
+  /**
+   * Scroll the main review pane by line steps, viewport fractions, or whole-content jumps.
+   *
+   * While the current-line marker is on, half pages and whole-content jumps move that line and the
+   * view follows. The other units scroll first and leave DiffPane to keep the line on screen.
+   */
   const scrollDiff = (
     delta: number,
     unit: "step" | "viewport" | "content" | "half" = "viewport",
   ) => {
     if (unit === "content") {
       if (delta !== 0) {
-        setScrollEdgeRequest((current) => ({
-          id: current.id + 1,
-          edge: delta > 0 ? "bottom" : "top",
-        }));
+        const edge = delta > 0 ? "bottom" : "top";
+        review.moveLineCursorToEdge(edge);
+        setScrollEdgeRequest((current) => ({ id: current.id + 1, edge }));
       }
       return;
     }
@@ -1105,13 +1110,11 @@ export function App({
       const scrollBox = diffScrollRef.current;
       if (!scrollBox) return;
 
-      // Calculate half the viewport height
-      const viewportHeight = scrollBox.viewport?.height ?? 20;
-      const scrollAmount = Math.floor(viewportHeight / 2);
+      const rows = delta * Math.floor((scrollBox.viewport?.height ?? 20) / 2);
+      const findLine = cursorLine === "off" ? null : lineByRowsRef.current;
+      if (findLine && review.moveLineCursorByRows(rows, findLine)) return;
 
-      // Use scrollTo with current position + delta * amount
-      const currentScroll = scrollBox.scrollTop;
-      scrollBox.scrollTo(currentScroll + delta * scrollAmount);
+      scrollBox.scrollTo(scrollBox.scrollTop + rows);
       return;
     }
     diffScrollRef.current?.scrollBy(delta, unit);
@@ -1936,6 +1939,7 @@ export function App({
           <DiffPane
             cancelCopySelectionRef={cancelCopySelectionRef}
             selectionActionsRef={selectionActionsRef}
+            lineByRowsRef={lineByRowsRef}
             selectionCommentKeyLabel={selectionCommentKeyLabel}
             selectionCopyKeyLabel={selectionCopyKeyLabel}
             codeHorizontalOffset={codeHorizontalOffset}
