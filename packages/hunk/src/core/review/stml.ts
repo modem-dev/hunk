@@ -135,6 +135,60 @@ export function isRawTextStmlTag(tag: string) {
   return role !== undefined && RAW_TEXT_ROLES.has(role);
 }
 
+// -- Code blocks ------------------------------------------------------------------------
+
+/** Most code blocks one note may have syntax highlighted; later blocks stay plain. */
+export const STML_MAX_HIGHLIGHTED_CODE_BLOCKS = 16;
+
+/** `lang` values that ask for no highlighting, as Shiki names them. */
+const PLAIN_CODE_LANGUAGES: ReadonlySet<string> = new Set(["text", "txt", "plain", "plaintext"]);
+
+/** One `<code>`/`<pre>` body as every renderer shows it. */
+export interface StmlCodeBlock {
+  readonly lines: readonly string[];
+  /** Lowercase grammar name or alias, unverified; absent when the block stays plain. */
+  readonly language?: string;
+}
+
+/**
+ * Read one raw code body: drop the leading newline, trailing space, and shared indentation, so
+ * agents can indent a block to match its surrounding markup, and normalize its `lang` value.
+ */
+export function stmlCodeBlock(rawText: string, lang: string | undefined): StmlCodeBlock {
+  const lines = rawText.replace(/^\n/, "").replace(/\s+$/, "").split("\n");
+  let indent = Infinity;
+  for (const line of lines) {
+    if (line.trim() === "") continue;
+    indent = Math.min(indent, line.length - line.trimStart().length);
+  }
+
+  const language = lang?.trim().toLowerCase();
+  return {
+    lines: (Number.isFinite(indent) ? lines.map((line) => line.slice(indent)) : lines).map((line) =>
+      line.replaceAll("\t", "  "),
+    ),
+    ...(language && !PLAIN_CODE_LANGUAGES.has(language) ? { language } : {}),
+  };
+}
+
+/**
+ * Return the grammar one block needs, or nothing when it stays plain or colors itself.
+ *
+ * `diff` blocks take their colors from `stmlCodeLineColor` instead: several bundled themes give
+ * added and removed lines no color of their own in the `diff` grammar.
+ */
+export function stmlCodeGrammar(block: StmlCodeBlock): string | undefined {
+  return block.language === "diff" ? undefined : block.language;
+}
+
+/** Return the STML color word for one line of a block, set only for `diff` change and hunk lines. */
+export function stmlCodeLineColor(block: StmlCodeBlock, line: string): string | undefined {
+  if (block.language !== "diff") return undefined;
+  if (line.startsWith("+")) return "success";
+  if (line.startsWith("-")) return "danger";
+  return line.startsWith("@@") ? "muted" : undefined;
+}
+
 // -- Colors -----------------------------------------------------------------------------
 
 /** Fixed fallback palette for ANSI-style color names in agent markup. */

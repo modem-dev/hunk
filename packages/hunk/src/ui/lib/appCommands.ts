@@ -155,6 +155,7 @@ export interface BuildAppCommandsOptions {
   /** True when the selected hunk has raw patch text to copy. */
   canCopySelectedHunk?: boolean;
   copySelectedHunk?: () => void;
+  copyReviewerNotes?: () => void;
   clearSelection?: () => void;
   saveDraftNote: () => void;
   startUserNote: () => void;
@@ -226,6 +227,7 @@ function builtinCommandHandlers(
       isEnabled: () => Boolean(options.canCopySelectedHunk),
       run: () => options.copySelectedHunk?.(),
     },
+    "hunk.review.copyReviewerNotes": { run: () => options.copyReviewerNotes?.() },
     "hunk.review.clearSelection": {
       isEnabled: () => options.hasVisualSelection?.() ?? false,
       run: () => options.clearSelection?.(),
@@ -412,6 +414,7 @@ const NOOP_COMMAND_OPTIONS: BuildAppCommandsOptions = (() => {
     copySelection: noop,
     canCopySelectedHunk: false,
     copySelectedHunk: noop,
+    copyReviewerNotes: noop,
     clearSelection: noop,
     saveDraftNote: noop,
     startUserNote: noop,

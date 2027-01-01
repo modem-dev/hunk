@@ -57,10 +57,12 @@ function loadAppBootstrap(...args: Parameters<typeof loadCoreAppBootstrap>): Pro
 const tempDirs: string[] = [];
 const originalXdgConfigHome = process.env.XDG_CONFIG_HOME;
 const originalXdgStateHome = process.env.XDG_STATE_HOME;
+const originalXdgDataHome = process.env.XDG_DATA_HOME;
 
 beforeEach(() => {
-  // Trust decisions live in the global state file; keep every test off the developer's real one.
+  // Trust decisions and extensions are global; keep every test off the developer's real ones.
   process.env.XDG_STATE_HOME = createTempDir("hunk-apphost-state-");
+  process.env.XDG_DATA_HOME = createTempDir("hunk-apphost-data-");
 });
 
 afterEach(async () => {
@@ -76,6 +78,11 @@ afterEach(async () => {
     delete process.env.XDG_STATE_HOME;
   } else {
     process.env.XDG_STATE_HOME = originalXdgStateHome;
+  }
+  if (originalXdgDataHome === undefined) {
+    delete process.env.XDG_DATA_HOME;
+  } else {
+    process.env.XDG_DATA_HOME = originalXdgDataHome;
   }
 });
 

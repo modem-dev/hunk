@@ -29,6 +29,7 @@ import {
   lowerAppCommandToReviewIntent,
   type AppCommandCatalogEntry,
 } from "../../core/run/commandCatalog";
+import { reviewNoteLocationWords } from "../../core/review/noteLabels";
 import type { ReviewSharedState } from "../../session/reviewSharedState";
 import { reviewActionFailure } from "../actions/reviewActions";
 import { REVIEW_SESSION_ENDED_MESSAGE } from "../session/failureMessages";
@@ -43,7 +44,6 @@ import { reviewNoteLineTarget, reviewNoteRangeTarget } from "../notes/noteTarget
 import type { ReviewSession } from "../session/reviewSession";
 import { planReviewFileRender } from "../stream/fileProjection";
 import type { ReviewStreamController } from "../stream/ReviewStream";
-import { webNoteLocationLabel } from "../format/noteLocation";
 import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { FilterEditSequence } from "./filterEdits";
 import { focusIsWithin, focusNoteCard, focusReviewStream } from "./focusReturn";
@@ -54,12 +54,26 @@ export const FILTER_DEBOUNCE_MS = 300;
 /** Where one composer goes, in the words its header shows. */
 function composerLocation(composer: NoteComposer) {
   if (composer.target && "preferred" in composer.target)
-    return webNoteLocationLabel(composer.target);
-  return webNoteLocationLabel(
+    return reviewNoteLocationWords(composer.target);
+  return reviewNoteLocationWords(
     composer.side === "old"
       ? { oldRange: [composer.line, composer.line] }
       : { newRange: [composer.line, composer.line] },
   );
+}
+
+/** How soon after a tap the browser sends the mouse events it makes up for it. */
+const TAP_MOUSE_EVENTS_MS = 100;
+
+/**
+ * Keep the focus a tap's composer takes. A line is picked when the finger lifts; the browser then
+ * sends a made-up `mousedown` at the same spot, which would move focus from the new composer to
+ * the stream. A real mouse has pressed already by then, so nothing of its own is cancelled.
+ */
+function keepFocusAfterTap() {
+  const keep = (event: MouseEvent) => event.preventDefault();
+  window.addEventListener("mousedown", keep, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("mousedown", keep, true), TAP_MOUSE_EVENTS_MS);
 }
 
 /** The drawn stream, as far as placing composers needs it. */
@@ -158,6 +172,7 @@ export function useReviewInteraction(
       if (!view) return;
       const pick = reviewNoteRangeTarget(view.file, view.plan.gaps, side, start, end);
       if (!pick) return;
+      keepFocusAfterTap();
       showFileDiff?.(fileKey);
       openComposer({
         kind: "new",

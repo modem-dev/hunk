@@ -67,6 +67,7 @@ async function launchHunkForCapture(options: { args: string[]; cols: number; row
     env: {
       ...process.env,
       XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: configHome,
       HUNK_MCP_DISABLE: "1",
       HUNK_DISABLE_UPDATE_NOTICE: "1",
     },

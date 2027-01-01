@@ -7,6 +7,7 @@
 // guide.test.ts lays out every ```stml fence at the reference width, so the
 // guide can never drift from what the renderer accepts.
 
+import { STML_MAX_HIGHLIGHTED_CODE_BLOCKS } from "../../../core/review/stml";
 import { STML_REFERENCE_WIDTH } from "./layout";
 
 export const STML_GUIDE = `# STML — terminal markup for Hunk agent notes
@@ -50,7 +51,11 @@ hr · spacer · code pre
 Inline: b i u s dim · c/color · kbd · badge · a · br
 box/card attrs: border, border-style (single|rounded|double|heavy),
 border-color, title, title-color, bg, padding[-x|-y], width (cells or %).
-row: gap. list: marker. spacer: size. code: title.
+row: gap. list: marker. spacer: size. code/pre: title, lang.
+code lang: a language name or alias (ts, tsx, py, go, rust, sh, json …) colors
+the block in the user's syntax theme; \`diff\` colors + and - lines. Only color
+changes, never size. An unknown name stays plain and \`markup render\` flags it.
+Only a note's first ${STML_MAX_HIGHLIGHTED_CODE_BLOCKS} such blocks get color.
 Colors: theme tokens accent success warning danger info muted subtle heading
 (preferred — they follow the user's theme), ANSI names, or #hex.
 
@@ -121,7 +126,19 @@ Verbatim block (clips, never wraps):
 
 \`\`\`stml
 <code title="output">
-const value = compute();
+3 passed, 0 failed
+</code>
+\`\`\`
+
+Suggested code, and the same change as a diff:
+
+\`\`\`stml
+<code title="suggestion" lang="ts">
+const value: number = compute();
+</code>
+<code title="change" lang="diff">
+-const value = compute();
++const value: number = compute();
 </code>
 \`\`\`
 

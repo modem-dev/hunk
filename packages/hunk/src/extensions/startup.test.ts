@@ -62,6 +62,30 @@ describe("extension startup", () => {
     expect(result.pendingTrustRepoRoot).toBeUndefined();
   });
 
+  test("loads the data directory's copy of an id and reports the skipped legacy copy", async () => {
+    const root = createTempDir("hunk-startup-duplicate-");
+    const env = { XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data") };
+    const legacyPath = writeGlobalExtension(
+      env.XDG_CONFIG_HOME,
+      "twice.ts",
+      "throw new Error('legacy copy ran');\n",
+    );
+    const path = writeGlobalExtension(env.XDG_DATA_HOME, "twice.ts", "export default () => {};\n");
+
+    const result = await loadStartupExtensions({
+      extensions: createExtensionsConfig(),
+      cwd: root,
+      env,
+    });
+
+    expect(result.loaded.filter(({ origin }) => origin === "global")).toEqual([
+      { id: "twice", sourcePath: path, origin: "global" },
+    ]);
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toMatchObject({ extensionId: "twice", path: legacyPath });
+    expect(result.issues[0]?.message).toContain(path);
+  });
+
   test("does not run a config-disabled bundled factory and permits a CLI enable", async () => {
     const home = createTempDir("hunk-startup-bundled-selection-");
     const disabled = await loadStartupExtensions({

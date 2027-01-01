@@ -64,6 +64,8 @@ Hunk may offer to save view changes on quit. Saving writes personal preferences 
 
 Press `c` or use a visible add-note affordance with the mouse. While editing, app shortcuts are suspended so normal text entry works. Press `Ctrl+S` to save or Escape to cancel.
 
+**File → Copy all your notes** copies every note you saved in the terminal, with its replies, file, lines, and code, as Markdown to paste into a chat or an AI prompt. It has no default key; bind `hunk.review.copyReviewerNotes` in [`[keybindings]`](/docs/configure/keybindings/) to give it one.
+
 Copying goes through the terminal clipboard protocol (OSC 52). If your terminal or multiplexer blocks it, Hunk reports that the clipboard is unavailable; see [terminal compatibility](/docs/help/compatibility/).
 
 ## Mouse behavior
