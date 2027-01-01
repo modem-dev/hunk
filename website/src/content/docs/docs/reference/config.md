@@ -217,6 +217,14 @@ Show the files pane if it fits, keep it closed, or let the responsive layout dec
 - **Accepted:** `"auto"`, `true`, or `false`
 - **Built-in default:** `auto`
 
+#### `review_info`
+
+Open the review info panes when a review starts. Set `false` to start with the commit summary and commit list closed.
+
+- **Type:** boolean
+- **Accepted:** `true` or `false`
+- **Built-in default:** `true`
+
 #### `transparent_background`
 
 Let the terminal background show through Hunk surfaces.

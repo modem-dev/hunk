@@ -54,6 +54,7 @@ export interface AppBootstrap<ExtensionState = unknown> {
   initialShowHunkHeaders?: boolean;
   initialShowMenuBar?: boolean;
   initialSidebar?: SidebarVisibility;
+  initialReviewInfo?: boolean;
   initialShowAgentNotes?: boolean;
   initialCopyDecorations?: boolean;
   initialCursorLine?: CursorLine;

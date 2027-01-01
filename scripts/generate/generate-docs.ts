@@ -343,6 +343,7 @@ export const CONFIG_REFERENCE_GROUPS = {
     "menu_bar",
     "animations",
     "sidebar",
+    "review_info",
     "transparent_background",
     "color_moved",
   ],
