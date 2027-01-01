@@ -121,7 +121,9 @@ hunk gh pr 123 --web               # review it in the browser instead of the ter
 ```
 
 Public repositories work anonymously. Set `GH_TOKEN`, or `GITHUB_TOKEN` when it is absent, for
-private repositories and higher API limits. GitHub Enterprise is not currently supported.
+private repositories and higher API limits. GitHub Enterprise Cloud with data residency
+(`<tenant>.ghe.com`) works through its URLs, a ghe.com `origin`, `--repo host/owner/repo`, or
+`GH_HOST`; GitHub Enterprise Server is not currently supported.
 
 ### Working with Jujutsu and Sapling
 
