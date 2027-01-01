@@ -1,6 +1,6 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
-import type { ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 import {
   installJobControlInterruptSupport,
   installJobControlSuspendSupport,
@@ -97,6 +97,31 @@ export interface HunkSessionRunnerDeps {
 }
 
 /**
+ * Reports a render error to the session runner and draws nothing in its place.
+ *
+ * OpenTUI's own root boundary would keep the renderer open with the session host unmounted, and
+ * only the host can answer a quit key, a signal, or a closed terminal.
+ */
+class SessionErrorBoundary extends Component<
+  { children: ReactNode; onError: (error: unknown) => void },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
  * Call `listener` after every renderer resume.
  *
  * OpenTUI emits no resume event, and both paths that give the terminal away (Ctrl-Z job control
@@ -116,6 +141,7 @@ function observeRendererResume(renderer: Pick<Renderer, "resume">, listener: () 
  *
  * Surface hosts acknowledge graceful completion with `finish`; signals only request that
  * completion, so extension retirement and started writes settle before terminal teardown.
+ * A render error that no surface contains ends the session and rejects with that error.
  */
 export async function runHunkSession(
   options: HunkSessionRunnerOptions,
@@ -139,11 +165,17 @@ export async function runHunkSession(
   let settled = false;
   let requestedExitCode: number | undefined;
   let finishOutcome!: (exitCode?: number) => void;
-  const outcome = new Promise<number | undefined>((resolve) => {
+  let failOutcome!: (error: unknown) => void;
+  const outcome = new Promise<number | undefined>((resolve, reject) => {
     finishOutcome = (exitCode) => {
       if (settled) return;
       settled = true;
       resolve(exitCode ?? requestedExitCode);
+    };
+    failOutcome = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
     };
   });
   const requestQuit = (exitCode?: number) => {
@@ -215,10 +247,12 @@ export async function runHunkSession(
     );
     for (const [signal, handler] of signalHandlers) onSignal(signal, handler);
     root.render(
-      options.render({
-        externalQuitSignal: quitController.signal,
-        finish: finishOutcome,
-      }),
+      <SessionErrorBoundary onError={failOutcome}>
+        {options.render({
+          externalQuitSignal: quitController.signal,
+          finish: finishOutcome,
+        })}
+      </SessionErrorBoundary>,
     );
     result = await outcome;
   } catch (error) {

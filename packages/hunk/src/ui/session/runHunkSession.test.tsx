@@ -1,6 +1,8 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { CliRenderer } from "@opentui/core";
-import type { createRoot } from "@opentui/react";
+import { createTestRenderer } from "@opentui/core/testing";
+import { createRoot } from "@opentui/react";
+import { useEffect, useState } from "react";
 import { runHunkSession, type HunkSessionRunnerDeps } from "./runHunkSession";
 
 /** Build injected renderer/root dependencies without starting a terminal. */
@@ -279,6 +281,63 @@ describe("runHunkSession", () => {
     ).rejects.toThrow("renderer failed");
     expect(events).toEqual(["worker"]);
   });
+});
+
+describe("runHunkSession render errors", () => {
+  /** Draw one frame, then fail the next render the way a state change in a live review would. */
+  function FailsAfterFirstFrameTest() {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => setFailed(true), []);
+    if (failed) throw new Error("update failed");
+    return <text>first frame</text>;
+  }
+
+  /** Fail before the session draws anything. */
+  function FailsOnFirstFrameTest(): never {
+    throw new Error("first render failed");
+  }
+
+  for (const { name, surface, message } of [
+    { name: "first", surface: <FailsOnFirstFrameTest />, message: "first render failed" },
+    { name: "later", surface: <FailsAfterFirstFrameTest />, message: "update failed" },
+  ]) {
+    test(`ends the session and restores the terminal when the ${name} render throws`, async () => {
+      const events: string[] = [];
+      const { deps } = createTestDeps(events);
+      // A real root is needed: OpenTUI wraps it in the boundary that used to swallow the error.
+      const { renderer } = await createTestRenderer({ width: 40, height: 10 });
+      deps.createRenderer = (async () => renderer) as never;
+      deps.createReactRoot = createRoot;
+      const reactError = spyOn(console, "error").mockImplementation(() => undefined);
+
+      try {
+        const running = runHunkSession(
+          {
+            stdin,
+            stdout,
+            useMouse: false,
+            signals: [],
+            onFailure: () => void events.push("failure"),
+            render: () => surface,
+          },
+          deps,
+        ).then(
+          () => "finished",
+          (error: unknown) => error,
+        );
+        // Bounded so a session that never settles fails here instead of timing out the test.
+        const outcome = await Promise.race([running, Bun.sleep(2_000).then(() => "still running")]);
+
+        expect(outcome).toBeInstanceOf(Error);
+        expect((outcome as Error).message).toBe(message);
+        expect(events).toEqual(["failure", "interrupt", "suspend", "disconnect", "worker"]);
+        expect(renderer.isDestroyed).toBe(true);
+      } finally {
+        reactError.mockRestore();
+        if (!renderer.isDestroyed) renderer.destroy();
+      }
+    });
+  }
 });
 
 describe("runHunkSession terminal ownership reports", () => {
