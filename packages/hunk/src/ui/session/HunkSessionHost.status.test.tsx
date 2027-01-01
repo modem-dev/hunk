@@ -5,6 +5,7 @@ import { createTestStatusRuntime } from "../../../../../test/helpers/status-runt
 import type { AppBootstrap } from "../../core/bootstrap";
 import { StatusController } from "../status/controller";
 import { HunkSessionHost } from "./HunkSessionHost";
+import { orderThemesBySection } from "../hooks/useThemeSelectorController";
 import { availableThemes } from "../themes";
 
 /** Flush route preparation and the existing review commit/quit lifecycle. */
@@ -105,9 +106,12 @@ test("custom theme and review preferences seed subsequent reviews in both route 
   try {
     await act(async () => setup.mockInput.pressKey("t"));
     await setup.renderOnce();
-    const index = availableThemes().findIndex((theme) => theme.id === "nord");
+    // The selector lists a custom theme at the end of its light or dark section.
+    const themes = orderThemesBySection(availableThemes(runtime.initialization.theme.customThemes));
+    const index = themes.findIndex((theme) => theme.id === "nord");
+    const customIndex = themes.findIndex((theme) => theme.id === "status-custom");
     await act(async () => {
-      for (let i = 0; i <= index; i++) setup.mockInput.pressArrow("up");
+      for (let i = index; i < customIndex; i++) setup.mockInput.pressArrow("down");
     });
     await setup.renderOnce();
     expect(setup.captureCharFrame()).toContain("Status custom");

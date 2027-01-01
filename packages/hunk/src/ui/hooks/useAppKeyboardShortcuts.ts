@@ -18,6 +18,8 @@ import type { ExtensionDialogRequest } from "../lib/extensionDialogs";
 import { toExtensionKeyEvent } from "../lib/extensionKeyEvent";
 import { isEscapeKey, noteComposerSaveOwner, printableKeyText } from "../lib/keyboard";
 import { routeKeyOwnership, type KeyOwner } from "../lib/keyRouting";
+import type { ThemeSelectorSection } from "../components/chrome/ThemeSelectorDialog";
+import { themeSelectorSectionForKey } from "./useThemeSelectorController";
 import { handleViewPreferenceQuitPromptKey } from "../lib/viewPreferenceQuitKeys";
 
 type FocusArea = "files" | "filter" | "note";
@@ -79,6 +81,7 @@ export interface UseAppKeyboardShortcutsOptions {
   promptActive: boolean;
   moveMenuItem: (delta: number) => void;
   moveThemeSelector: (delta: number) => void;
+  jumpThemeSelectorToSection: (section: ThemeSelectorSection) => void;
   openMenu: (menuId: MenuId) => void;
   reviewQuitConfirmOpen: boolean;
   confirmReviewQuit: () => void;
@@ -149,6 +152,7 @@ export function useAppKeyboardShortcuts({
   promptActive,
   moveMenuItem,
   moveThemeSelector,
+  jumpThemeSelectorToSection,
   openMenu,
   reviewQuitConfirmOpen,
   confirmReviewQuit,
@@ -471,6 +475,12 @@ export function useAppKeyboardShortcuts({
 
     if (key.name === "return" || key.name === "enter") {
       acceptThemeSelector();
+      return "mine";
+    }
+
+    const section = themeSelectorSectionForKey(key);
+    if (section) {
+      jumpThemeSelectorToSection(section);
       return "mine";
     }
 

@@ -47,17 +47,17 @@ describe("PTY chrome", () => {
       const themeSelector = await harness.clickAndWaitForText(
         session,
         /Themes…/,
-        /github-light-default/,
+        /github-dark-dimmed/,
         { timeout: 5_000 },
       );
       expect(themeSelector).toContain("Theme selector");
 
-      await session.click(/github-light-default/);
+      await session.click(/github-dark-dimmed/);
       const themeSelected = await harness.waitForSnapshot(
         session,
         (text) =>
           text.includes("Adds bonus export.") &&
-          text.includes("Theme: github-light-default") &&
+          text.includes("Theme: github-dark-dimmed") &&
           !text.includes("Theme selector"),
         5_000,
       );
