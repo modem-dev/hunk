@@ -64,6 +64,7 @@ function createTestCommands(overrides: Partial<BuildAppCommandsOptions> = {}) {
     toggleLineNumbers: noop,
     toggleLineWrap: noop,
     toggleMenuBar: noop,
+    toggleMenu: noop,
     toggleFilesPane: record("toggleFilesPane"),
     triggerEditSelectedFile: noop,
     triggerRefreshCurrentInput: noop,

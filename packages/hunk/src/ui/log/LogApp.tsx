@@ -308,11 +308,18 @@ export function LogApp({
         if (query !== null) void controller.search(query);
       });
   };
+  const menuRef = useRef<ReturnType<typeof useMenuController> | null>(null);
   const commandHandlers: HistoryCommandHandlers = {
     "hunk.history.openSelection": () => void requestOpenSelected(),
     "hunk.history.copyRevision": () => copySelected(),
     "hunk.history.refresh": () => void controller.refresh(),
     "hunk.app.quit": (key) => requestLogQuit(key.ctrl && key.name === "c" ? 130 : undefined),
+    "hunk.app.toggleMenu": () => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      if (menu.getActiveMenuId()) menu.closeMenu();
+      else menu.openMenu("file");
+    },
     "hunk.view.openThemeSelector": () => themeSelector.openThemeSelector(),
     "hunk.history.toggleGraph": () => controller.togglePresentation("graph"),
     "hunk.history.toggleUnicode": () => controller.togglePresentation("unicode"),
@@ -436,6 +443,7 @@ export function LogApp({
     help: [commandItem("hunk.app.toggleHelp"), commandItem("hunk.history.showAbout")],
   };
   const menu = useMenuController(menus);
+  menuRef.current = menu;
 
   useEffect(() => {
     void controller.loadMore();
@@ -501,8 +509,10 @@ export function LogApp({
         else if (name === "down") menu.moveMenuItem(1);
         else if (name === "return" || name === "enter") menu.activateCurrentMenuItem();
         else {
+          const toggle = findAppCommandById(commands, "hunk.app.toggleMenu");
           const quit = findAppCommandById(commands, "hunk.app.quit");
-          if (quit?.match(key)) {
+          if (toggle?.match(key)) executeAppCommand(commands, "hunk.app.toggleMenu");
+          else if (quit?.match(key)) {
             menu.closeMenu();
             quit.run(key, 1);
           }
@@ -510,8 +520,10 @@ export function LogApp({
         consume();
         return;
       }
-      if (name === "f10") menu.openMenu("file");
-      else {
+      const toggle = findAppCommandById(commands, "hunk.app.toggleMenu");
+      if (toggle?.match(key)) {
+        executeAppCommand(commands, "hunk.app.toggleMenu");
+      } else {
         const quit = findAppCommandById(commands, "hunk.app.quit");
         if (quit?.match(key)) quit.run(key, 1);
       }
@@ -576,16 +588,10 @@ export function LogApp({
       }
       return;
     }
-    if (name === "f10") {
-      menu.openMenu("file");
-      consume();
-      return;
-    }
     const command = dispatchAppCommand(commands, key);
     if (!command) return;
     consume();
   });
-
   const viewportGeometry = planLogViewportGeometry({
     rows: snapshot.rows,
     selected: snapshot.selected,
@@ -596,11 +602,13 @@ export function LogApp({
   const visible = viewportGeometry.entries;
   const visualSelectionKey = findAppCommandById(commands, "hunk.history.startVisualSelection")
     ?.keyLabels[0];
+  const menuToggleKeyLabel = findAppCommandById(commands, "hunk.app.toggleMenu")?.keyLabels[0];
+  const menuHint = menuToggleKeyLabel ? ` · ${menuToggleKeyLabel} menu` : "";
   const statusHint =
     terminal.width >= 120
-      ? `↑↓ move · ${visualSelectionKey ? `${visualSelectionKey} or ` : ""}Shift-↑↓ select · Enter open · / search · F10 menu`
+      ? `↑↓ move · ${visualSelectionKey ? `${visualSelectionKey} or ` : ""}Shift-↑↓ select · Enter open · / search${menuHint}`
       : terminal.width >= 60
-        ? `${visualSelectionKey ? `${visualSelectionKey} select · ` : ""}Enter open · F10 menu`
+        ? `${visualSelectionKey ? `${visualSelectionKey} select · ` : ""}Enter open${menuHint}`
         : "";
   const statusText =
     transientNotice ||
@@ -644,6 +652,7 @@ export function LogApp({
         terminalWidth={terminal.width}
         theme={theme}
         topTitle={topTitle}
+        menuToggleKeyLabel={menuToggleKeyLabel}
         onHoverMenu={(id) => {
           if (menu.activeMenuId) menu.openMenu(id);
         }}

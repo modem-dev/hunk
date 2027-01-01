@@ -76,6 +76,7 @@ export function DocumentApp({
 
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const visibleLineRef = useRef(() => 1);
+  const menuRef = useRef<ReturnType<typeof useMenuController> | null>(null);
 
   const themeSelector = useThemeSelectorController({
     themeController,
@@ -140,6 +141,12 @@ export function DocumentApp({
         })),
       "hunk.app.toggleHelp": () =>
         interaction.update((current) => ({ ...current, help: !current.help })),
+      "hunk.app.toggleMenu": () => {
+        const menu = menuRef.current;
+        if (!menu) return;
+        if (menu.getActiveMenuId()) menu.closeMenu();
+        else menu.openMenu("file");
+      },
       "hunk.view.openThemeSelector": themeSelector.openThemeSelector,
       "hunk.view.toggleFilesPane": () =>
         interaction.update((current) => ({ ...current, sidebar: !current.sidebar })),
@@ -155,6 +162,9 @@ export function DocumentApp({
     showExcluded: snapshot.showExcluded,
   });
   const menu = useMenuController(menus);
+  menuRef.current = menu;
+  const menuToggleKeyLabel = commands.find((command) => command.id === "hunk.app.toggleMenu")
+    ?.keyLabels[0];
 
   useDocumentKeyboard({
     isHelpOpen: () => interaction.getSnapshot().help,
@@ -173,6 +183,7 @@ export function DocumentApp({
         terminalWidth={terminal.width}
         theme={theme}
         topTitle={`Open · ${sanitizeTerminalLine(controller.source.root.name)}`}
+        menuToggleKeyLabel={menuToggleKeyLabel}
         onHoverMenu={(id) => {
           if (menu.getActiveMenuId()) menu.openMenu(id);
         }}

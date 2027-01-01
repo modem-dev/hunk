@@ -79,7 +79,6 @@ export interface UseAppKeyboardShortcutsOptions {
   promptActive: boolean;
   moveMenuItem: (delta: number) => void;
   moveThemeSelector: (delta: number) => void;
-  openMenu: (menuId: MenuId) => void;
   reviewQuitConfirmOpen: boolean;
   confirmReviewQuit: () => void;
   cancelReviewQuit: () => void;
@@ -149,7 +148,6 @@ export function useAppKeyboardShortcuts({
   promptActive,
   moveMenuItem,
   moveThemeSelector,
-  openMenu,
   reviewQuitConfirmOpen,
   confirmReviewQuit,
   cancelReviewQuit,
@@ -254,26 +252,26 @@ export function useAppKeyboardShortcuts({
     return true;
   };
 
-  /** F10 toggles the menu bar, except while a note draft outranks it. */
+  /** Toggle the menus through the remappable command, except while a note draft outranks it. */
   const handleMenuToggleShortcut = (key: KeyEvent): KeyOwner => {
-    if (key.name !== "f10") {
+    const command = findAppCommandById(commandsRef.current, "hunk.app.toggleMenu");
+    if (!command || !command.match(key)) {
       return "notMine";
     }
 
-    // The note composer owns the whole keyboard except its own escape
-    // hatches; popping the menu bar over an in-progress draft would route the
-    // next keystrokes away from the user's text. Swallow rather than forward:
-    // the textarea has no use for F10 as text.
+    // A printable chord belongs to the focused text inputs and extension modes first; the
+    // command table still runs it when nothing else owns the key.
+    if (printableKeyText(key) !== undefined) {
+      return "notMine";
+    }
+
+    // The note composer owns the whole keyboard except its own escape hatches; popping a menu
+    // bar over an in-progress draft would route the next keystrokes away from the user's text.
     if (focusAreaRef.current === "note") {
       return "mine";
     }
 
-    if (activeMenuIdRef.current) {
-      closeMenu();
-    } else {
-      openMenu("file");
-    }
-
+    executeAppCommand(commandsRef.current, "hunk.app.toggleMenu");
     return "mine";
   };
 

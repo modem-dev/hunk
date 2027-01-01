@@ -98,6 +98,9 @@ describe("history command authority", () => {
     expect(matchCommand(key("u", "", true))).toBe("hunk.history.halfPageUp");
     expect(matchCommand(key("c", "\x03", true))).toBe("hunk.app.quit");
     expect(matchCommand(key("t"))).toBe("hunk.view.openThemeSelector");
+    expect(matchCommand(key("f10"))).toBe("hunk.app.toggleMenu");
+    expect(matchCommand(key("f1"), { "hunk.app.toggleMenu": "f1" })).toBe("hunk.app.toggleMenu");
+    expect(matchCommand(key("f10"), { "hunk.app.toggleMenu": "f1" })).toBeUndefined();
     expect(historyCommand("hunk.history.openFirstParent").title).toBe("Compare with first parent");
 
     const { keys } = resolveCommandKeys({

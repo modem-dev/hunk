@@ -81,6 +81,7 @@ function createTestCommands(
     toggleLineNumbers: record("toggleLineNumbers"),
     toggleLineWrap: record("toggleLineWrap"),
     toggleMenuBar: record("toggleMenuBar"),
+    toggleMenu: record("toggleMenu"),
     toggleFilesPane: record("toggleFilesPane"),
     triggerEditSelectedFile: record("triggerEditSelectedFile"),
     triggerRefreshCurrentInput: record("triggerRefreshCurrentInput"),

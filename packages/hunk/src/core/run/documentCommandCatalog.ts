@@ -25,6 +25,7 @@ export const DOCUMENT_COMMAND_CATALOG = [
   sharedDocumentCommand("hunk.app.quit"),
   sharedDocumentCommand("hunk.app.refresh", "Refresh documents"),
   sharedDocumentCommand("hunk.app.toggleFocusArea", "Switch tree / document focus"),
+  sharedDocumentCommand("hunk.app.toggleMenu"),
   sharedDocumentCommand("hunk.app.toggleHelp", "Controls help"),
   sharedDocumentCommand("hunk.view.openThemeSelector"),
   sharedDocumentCommand("hunk.view.toggleFilesPane", "Directory tree"),

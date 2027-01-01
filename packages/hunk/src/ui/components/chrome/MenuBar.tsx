@@ -9,6 +9,7 @@ export function MenuBar({
   terminalWidth,
   theme,
   topTitle,
+  menuToggleKeyLabel,
   onHoverMenu,
   onToggleMenu,
 }: {
@@ -17,6 +18,8 @@ export function MenuBar({
   terminalWidth: number;
   theme: AppTheme;
   topTitle: string;
+  /** Resolved chord that toggles the menus, shown when the bar has no room for menu labels. */
+  menuToggleKeyLabel?: string;
   onHoverMenu: (menuId: MenuId) => void;
   onToggleMenu: (menuId: MenuId) => void;
 }) {
@@ -38,7 +41,12 @@ export function MenuBar({
           ...visibleMenuSpecs,
           { id: "help" as const, left: responsive.overflowLeft, width: 3, label: "…" },
         ];
-  const title = visibleMenuSpecs.length === 0 ? "F10 menu" : topTitle;
+  const title =
+    visibleMenuSpecs.length === 0
+      ? menuToggleKeyLabel
+        ? `${menuToggleKeyLabel} menu`
+        : "Menu"
+      : topTitle;
   return (
     // The outer row paints the app background so the bar keeps the same
     // one-column gutter the body panes have; only the inner band is chrome.

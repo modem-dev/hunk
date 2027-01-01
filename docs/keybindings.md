@@ -65,7 +65,7 @@ The built-in commands and the keys they ship with:
 On a terminal, `hunk log` opens its read-only history browser automatically. Its `hunk.history.*`
 commands use the same configurable keybinding resolver as review while retaining history-specific effects.
 Shared application commands such as `hunk.app.quit`, `hunk.app.toggleHelp`, and
-`hunk.view.openThemeSelector` keep the same ids on both surfaces. `F10` opens File, View, Navigate, Commit, and Help menus;
+`hunk.view.openThemeSelector` keep the same ids on both surfaces. `hunk.app.toggleMenu` (`F10` by default) opens File, View, Navigate, Commit, and Help menus;
 View includes Hunk's shared theme selector and an optional **Graph view** that replaces the default
 day-grouped timeline with commit-topology lanes. It uses `Up`/`Down` or `j`/`k` to move; press `v` first to
 extend a contiguous commit selection with those same keys. `Shift+Up`/`Shift+Down` or uppercase `K`/`J` extend
@@ -122,6 +122,7 @@ Review and shared commands:
 | `hunk.app.refresh`                             | Refresh the review                             | `r`                          |
 | `hunk.app.toggleFocusArea`                     | Switch focus between files and filter          | `tab`                        |
 | `hunk.app.toggleHelp`                          | Toggle help                                    | `?`                          |
+| `hunk.app.toggleMenu`                          | Toggle the menus                               | `f10`                        |
 | `hunk.imagePreview.toggle`                     | Toggle image preview                           | `i`                          |
 | `hunk.review.alignCurrentLineBottom`           | Align current line to viewport bottom          | _(none)_                     |
 | `hunk.review.alignCurrentLineCenter`           | Center current line in viewport                | _(none)_                     |

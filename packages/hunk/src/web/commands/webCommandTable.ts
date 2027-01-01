@@ -62,6 +62,7 @@ export const WEB_COMMAND_SUPPORT = {
   "hunk.app.toggleFocusArea": terminalOnly(
     "Tab moves focus natively in the browser: toolbar, sidebar, then the review stream.",
   ),
+  "hunk.app.toggleMenu": terminalOnly("The page has no menu bar to open or close."),
   "hunk.review.focusFilter": IMPLEMENTED,
   "hunk.review.startVisualSelection": terminalOnly(
     "The browser selects text natively with the mouse or Shift and the arrow keys.",

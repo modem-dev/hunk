@@ -164,6 +164,8 @@ export interface BuildAppCommandsOptions {
   toggleLineNumbers: () => void;
   toggleLineWrap: () => void;
   toggleMenuBar: () => void;
+  /** Open the File menu, or close whichever menu is open. */
+  toggleMenu: () => void;
   toggleFilesPane: () => void;
   triggerEditSelectedFile: () => void;
   triggerRefreshCurrentInput: () => void;
@@ -213,6 +215,7 @@ function builtinCommandHandlers(
       isEnabled: () => options.openInBrowser !== undefined,
     },
     "hunk.app.toggleFocusArea": { run: () => options.toggleFocusArea() },
+    "hunk.app.toggleMenu": { run: () => options.toggleMenu() },
     "hunk.review.focusFilter": { run: () => options.focusFilter() },
     "hunk.review.startVisualSelection": { run: () => options.startVisualSelection?.() },
     "hunk.review.copySelection": {
@@ -417,6 +420,7 @@ const NOOP_COMMAND_OPTIONS: BuildAppCommandsOptions = (() => {
     toggleLineNumbers: noop,
     toggleLineWrap: noop,
     toggleMenuBar: noop,
+    toggleMenu: noop,
     toggleFilesPane: noop,
     triggerEditSelectedFile: noop,
     triggerRefreshCurrentInput: noop,
