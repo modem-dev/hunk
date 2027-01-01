@@ -73,7 +73,7 @@ Copying goes through the terminal clipboard protocol (OSC 52). If your terminal 
 - Click a sidebar file to jump to it in the review stream.
 - Click menus and dialog actions instead of their key equivalents.
 - Use the wheel or scrollbar to move through the review; hold Shift while scrolling to move horizontally through unwrapped code.
-- Drag across diff rows to select them, then copy or comment from the selection's action bar.
+- Drag across diff rows to select them, then copy or comment from the selection's action bar. Set `copy_on_select = true` in your config to copy as soon as you release the button instead.
 
 ## Remap the defaults
 

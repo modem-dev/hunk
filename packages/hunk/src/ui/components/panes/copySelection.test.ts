@@ -118,7 +118,6 @@ describe("selectionInvalidationIdentity", () => {
     layout: "unified" as const,
     wrapLines: false,
     width: 80,
-    viewportHeight: 20,
     codeHorizontalOffset: 0,
     showLineNumbers: true,
     showHunkHeaders: true,
@@ -126,10 +125,7 @@ describe("selectionInvalidationIdentity", () => {
     rowLayoutIdentities: ["row:a:1"],
   };
 
-  test("changes for semantic content and height-only resize facts", () => {
-    expect(selectionInvalidationIdentity({ ...base, viewportHeight: 19 })).not.toBe(
-      selectionInvalidationIdentity(base),
-    );
+  test("changes when a file's content identity changes", () => {
     expect(
       selectionInvalidationIdentity({ ...base, fileIdentities: ["file:key:content-b"] }),
     ).not.toBe(selectionInvalidationIdentity(base));

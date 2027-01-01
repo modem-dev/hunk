@@ -43,6 +43,7 @@ animations = true
 sidebar = "auto"
 agent_notes = false
 copy_decorations = false
+copy_on_select = false
 transparent_background = false
 cursor_line = "row"
 ```

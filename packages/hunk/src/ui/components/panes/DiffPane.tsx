@@ -348,6 +348,7 @@ export function DiffPane({
   pagerMode = false,
   scrollFocused = pagerMode,
   copyDecorations = false,
+  copyOnSelect = false,
   screenTop = 0,
   showTopChrome,
   showTopBorder,
@@ -441,6 +442,7 @@ export function DiffPane({
   /** Give the scrollbox keyboard focus only while the host review owns input. */
   scrollFocused?: boolean;
   copyDecorations?: boolean;
+  copyOnSelect?: boolean;
   screenTop?: number;
   showTopChrome?: boolean;
   /** Draw the top rule; hosts disable it when a planned pane divider already owns that edge. */
@@ -1380,9 +1382,6 @@ export function DiffPane({
         layout,
         wrapLines,
         width: diffContentWidth,
-        // The pane's planned height is stable from first paint; OpenTUI publishes its smaller
-        // content viewport asynchronously, which is measurement settling rather than a resize.
-        viewportHeight: height ?? scrollViewport.height,
         codeHorizontalOffset,
         showLineNumbers,
         showHunkHeaders,
@@ -1392,9 +1391,7 @@ export function DiffPane({
     [
       codeHorizontalOffset,
       diffContentWidth,
-      height,
       layout,
-      scrollViewport.height,
       sectionGeometry,
       selectionContentIdentities,
       showHunkHeaders,
@@ -1656,6 +1653,7 @@ export function DiffPane({
     selectionActionsRef,
     selectionGeometryKey,
     context: copySelectionContext,
+    copyOnSelect,
     effectiveScrollTop,
     height,
     lineCursorBoundsOf,

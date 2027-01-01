@@ -58,6 +58,8 @@ interface UseDiffSelectionControllerOptions {
   selectionActionsRef?: RefObject<ReviewSelectionActionsHandle | null>;
   selectionGeometryKey: string;
   context: CopySelectionContext;
+  /** Copy each finished pointer selection instead of opening the action bar for it. */
+  copyOnSelect: boolean;
   effectiveScrollTop: number;
   height?: number;
   lineCursorBoundsOf: LineCursorBoundsLookup;
@@ -84,6 +86,7 @@ export function useDiffSelectionController({
   selectionActionsRef,
   selectionGeometryKey,
   context,
+  copyOnSelect,
   effectiveScrollTop,
   height,
   lineCursorBoundsOf,
@@ -506,13 +509,17 @@ export function useDiffSelectionController({
           onViewportLineCursorChange(clickedCursor);
           return;
         }
-        if (!current.moved) return;
+        // A slipped click must not replace the clipboard.
+        if (!current.moved || copyOnSelect) return;
       }
-      // Mouse-up only commits; Copy and Comment remain explicit actions.
+      // Mouse-up only commits unless copy-on-select is on; Comment always stays explicit.
       committedSelectionRef.current = current;
       setSelectionDrag(current);
+      if (copyOnSelect) copyCommittedSelection();
     },
     [
+      copyCommittedSelection,
+      copyOnSelect,
       diffContentWidth,
       fileSectionLayouts,
       layout,
@@ -566,6 +573,7 @@ export function useDiffSelectionController({
   );
   const actionBarModel = useMemo<SelectionActionBarViewModel | null>(() => {
     if (!selectionDrag || committedSelectionRef.current === null) return null;
+    if (copyOnSelect && keyboardSelectionRef.current === null) return null;
     const focusVisualRow =
       selectionDrag.focus.kind === "review-row"
         ? selectionDrag.focus.visualRow
@@ -600,6 +608,7 @@ export function useDiffSelectionController({
     commentLabel,
     commentSelection,
     copyLabel,
+    copyOnSelect,
     diffContentWidth,
     effectiveScrollTop,
     height,

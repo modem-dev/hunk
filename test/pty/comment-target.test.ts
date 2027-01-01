@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createPtyHarness, lineIndexOf, moveMouse, rowCellBackgrounds, sleep } from "./harness";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  createPtyHarness,
+  dragMouse,
+  lineIndexOf,
+  moveMouse,
+  rowCellBackgrounds,
+  sleep,
+} from "./harness";
 
 const harness = createPtyHarness();
 
@@ -294,6 +303,37 @@ describe("PTY comment target", () => {
 
       // The first row's paint changed: the drag committed as a real selection.
       expect(rowCellBackgrounds(session, startRow)).not.toEqual(before);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("copy_on_select copies a released drag without opening the selection actions", async () => {
+    const fixture = harness.createScrollableFilePair();
+    const configHome = harness.createIsolatedConfigHome();
+    mkdirSync(join(configHome, "hunk"));
+    writeFileSync(join(configHome, "hunk", "config.toml"), "copy_on_select = true\n");
+    const session = await harness.launchHunk({
+      args: ["diff", "--files", fixture.before, fixture.after, "--mode", "split"],
+      cols: 120,
+      rows: 16,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      const initial = await session.waitForText(/export const line06 = 6;/, { timeout: 15_000 });
+      await session.waitIdle({ timeout: 300 });
+      const startRow = lineIndexOf(initial, "export const line02 = 2;") - 1;
+      expect(startRow).toBeGreaterThan(0);
+
+      await dragMouse(session, 30, startRow, 30, startRow + 1);
+
+      // Either notice proves the release reached the clipboard; support varies by terminal.
+      const copied = await session.waitForText(
+        /Copied selection to clipboard|Clipboard copy unsupported/,
+        { timeout: 5_000 },
+      );
+      expect(copied).not.toContain("Esc Clear");
     } finally {
       session.close();
     }

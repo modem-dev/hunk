@@ -550,6 +550,15 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     description: "Include diff signs and line numbers in copied selections.",
   },
   {
+    key: "copy_on_select",
+    property: "copyOnSelect",
+    type: "boolean",
+    accepted: "`true` or `false`",
+    runtimeDefault: false,
+    description:
+      "Copy a mouse selection to the clipboard when you release the button, instead of opening the selection action bar.",
+  },
+  {
     key: VIEW_PREFERENCES_PROMPT_CONFIG_KEY,
     property: "promptSaveViewPreferences",
     type: "boolean",
@@ -1193,6 +1202,7 @@ function mergeOptions(base: CommonOptions, overrides: CommonOptions): CommonOpti
     sidebar: overrides.sidebar ?? base.sidebar,
     agentNotes: overrides.agentNotes ?? base.agentNotes,
     copyDecorations: overrides.copyDecorations ?? base.copyDecorations,
+    copyOnSelect: overrides.copyOnSelect ?? base.copyOnSelect,
     promptSaveViewPreferences:
       overrides.promptSaveViewPreferences ?? base.promptSaveViewPreferences,
     transparentBackground: overrides.transparentBackground ?? base.transparentBackground,
@@ -1537,6 +1547,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     sidebar: resolvedOptions.sidebar ?? "auto",
     agentNotes: resolvedOptions.agentNotes ?? DEFAULT_VIEW_PREFERENCES.showAgentNotes,
     copyDecorations: resolvedOptions.copyDecorations ?? DEFAULT_VIEW_PREFERENCES.copyDecorations,
+    copyOnSelect: resolvedOptions.copyOnSelect ?? false,
     promptSaveViewPreferences: resolvedOptions.promptSaveViewPreferences ?? true,
     transparentBackground: resolvedOptions.transparentBackground ?? false,
     colorMoved: resolvedOptions.colorMoved,

@@ -72,6 +72,7 @@ export interface CommonOptions {
   sidebar?: SidebarVisibility;
   agentNotes?: boolean;
   copyDecorations?: boolean;
+  copyOnSelect?: boolean;
   promptSaveViewPreferences?: boolean;
   transparentBackground?: boolean;
   colorMoved?: boolean;
